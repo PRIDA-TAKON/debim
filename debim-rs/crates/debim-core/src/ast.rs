@@ -1,0 +1,186 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProjectUnits {
+    #[serde(default = "default_meter")]
+    pub length: String,
+    #[serde(default = "default_sqm")]
+    pub area: String,
+    #[serde(default = "default_cum")]
+    pub volume: String,
+}
+
+fn default_meter() -> String { "METER".to_string() }
+fn default_sqm() -> String { "SQUARE_METER".to_string() }
+fn default_cum() -> String { "CUBIC_METER".to_string() }
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProjectInfo {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub crs: Option<String>,
+    #[serde(default)]
+    pub units: ProjectUnits,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Storey {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub elevation: f64,
+    #[serde(default = "default_storey_height")]
+    pub height: f64,
+}
+
+fn default_storey_height() -> f64 { 3.5 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SpatialStructure {
+    #[serde(default)]
+    pub storeys: Vec<Storey>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Grids {
+    #[serde(default)]
+    pub axes_x: HashMap<String, f64>,
+    #[serde(default)]
+    pub axes_y: HashMap<String, f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Material {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub unit_cost_ref: Option<String>,
+    #[serde(default)]
+    pub unit_cost: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    #[serde(default)]
+    pub shape: Option<String>,
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub depth: Option<f64>,
+    #[serde(default)]
+    pub diameter: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Placement {
+    pub grid: Option<serde_json::Value>,
+    pub from_grid: Option<serde_json::Value>,
+    pub to_grid: Option<serde_json::Value>,
+    pub boundary: Option<Vec<serde_json::Value>>,
+    pub boundary_points: Option<Vec<[f64; 2]>>,
+    pub storey: Option<String>,
+    pub base_storey: Option<String>,
+    pub top_storey: Option<String>,
+    #[serde(default)]
+    pub offset_x: f64,
+    #[serde(default)]
+    pub offset_y: f64,
+    #[serde(default)]
+    pub offset_z: f64,
+    pub inset: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WallLayer {
+    #[serde(default)]
+    pub name: String,
+    pub material: String,
+    pub thickness: f64,
+    #[serde(default)]
+    pub function: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoofFraming {
+    #[serde(default)]
+    pub rafter_spacing: Option<f64>,
+    #[serde(default)]
+    pub purlin_spacing: Option<f64>,
+    #[serde(default)]
+    pub material: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Element {
+    pub class: String,
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub material: Option<String>,
+    #[serde(default)]
+    pub profile: Option<Profile>,
+    #[serde(default)]
+    pub placement: Option<Placement>,
+    #[serde(default)]
+    pub height: Option<f64>,
+    #[serde(default)]
+    pub thickness: Option<f64>,
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub depth: Option<f64>,
+    #[serde(default)]
+    pub layers: Option<Vec<WallLayer>>,
+    #[serde(default)]
+    pub roof_type: Option<String>,
+    #[serde(default)]
+    pub pitch_deg: Option<f64>,
+    #[serde(default)]
+    pub framing: Option<RoofFraming>,
+    #[serde(default)]
+    pub stair_type: Option<String>,
+    #[serde(default)]
+    pub flight_steps: Option<Vec<usize>>,
+    #[serde(default)]
+    pub landing_elevation: Option<f64>,
+    #[serde(default)]
+    pub waist_thickness: Option<f64>,
+    #[serde(default)]
+    pub host_wall: Option<String>,
+    #[serde(default)]
+    pub sill_height: Option<f64>,
+    #[serde(default)]
+    pub overall_width: Option<f64>,
+    #[serde(default)]
+    pub overall_height: Option<f64>,
+    #[serde(default)]
+    pub properties: Option<serde_json::Value>,
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProjectManifest {
+    #[serde(default)]
+    pub schema: Option<String>,
+    pub project: ProjectInfo,
+    #[serde(default)]
+    pub spatial_structure: SpatialStructure,
+    #[serde(default)]
+    pub grids: Grids,
+    #[serde(default)]
+    pub materials: Vec<Material>,
+    #[serde(default)]
+    pub elements: Vec<Element>,
+    #[serde(default)]
+    pub includes: Option<Vec<String>>,
+}

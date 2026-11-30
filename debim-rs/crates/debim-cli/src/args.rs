@@ -1,0 +1,126 @@
+use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "debim",
+    version = "2.0.0-alpha.1",
+    about = "High-Performance Rust Core & Extensible OpenBIM CLI for AI Agents and Engineers",
+    long_about = "debim CLI v2.0 - Powered by a high-performance Rust micro-core and pluggable multi-language extension ecosystem."
+)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Commands,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Commands {
+    /// Validates a .debim or project.yaml manifest for structural and schema integrity
+    Validate {
+        /// Path to the project manifest (e.g. project.yaml or house.debim)
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+    },
+
+    /// Performs structural continuity, floating column, and building code compliance audit
+    Audit {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+    },
+
+    /// Computes Quantitative Take-Off (QTO) for concrete, rebar, and formwork
+    Qto {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output format: table, json, csv
+        #[arg(short = 'f', long = "format", default_value = "table")]
+        format: String,
+    },
+
+    /// Computes Bill of Quantities (BOQ) with pricing catalog and Thai Factor F
+    Boq {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Path to price catalog (YAML/JSON)
+        #[arg(short = 'p', long = "prices")]
+        prices: Option<PathBuf>,
+
+        /// Custom Factor F multiplier (defaults to Thai CGD standard table)
+        #[arg(long = "factor-f")]
+        factor_f: Option<f64>,
+
+        /// Output CSV file path (prints table to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+    },
+
+    /// Emits the Intermediate Representation (JSON IR) to STDOUT or a file
+    Ir {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output path for JSON IR (defaults to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+
+        /// Format output with pretty indentation
+        #[arg(long = "pretty", default_value_t = true)]
+        pretty: bool,
+    },
+
+    /// Compiles manifest to ISO 19650 IFC4 building model (Native Rust or ifcopenshell)
+    Compile {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output IFC file path
+        #[arg(short = 'o', long = "output", default_value = "model.ifc")]
+        output: PathBuf,
+
+        /// Compilation backend: native (Rust fast STEP writer) or ifcopenshell (extension)
+        #[arg(short = 'b', long = "backend", default_value = "native")]
+        backend: String,
+    },
+
+    /// Manages debim community extensions and plugins
+    Ext {
+        #[command(subcommand)]
+        subcmd: ExtCommands,
+    },
+
+    /// External subcommand fallback: dispatches to debim-<name> extension
+    #[command(external_subcommand)]
+    External(Vec<String>),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ExtCommands {
+    /// Lists all installed extensions
+    List,
+
+    /// Installs an extension from a GitHub repository, local path, or registry
+    Install {
+        /// Repository (e.g. prida/debim-ext-ifc) or URL
+        target: String,
+    },
+
+    /// Links a local development directory as an extension
+    Link {
+        /// Path to the extension directory
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+
+    /// Uninstalls an extension
+    Uninstall {
+        /// Name of the extension
+        name: String,
+    },
+}

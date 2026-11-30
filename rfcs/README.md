@@ -17,4 +17,5 @@
 
 | RFC # | ชื่อข้อเสนอ | ผู้เสนอ | สถานะ | สรุป |
 |---|---|---|---|---|
-| [0001](file:///C:/Users/takon/OneDrive/Desktop/da/43-debim/rfcs/0001-debim-dsl-v1-core.md) | debim DSL v1.0 Core Specification | debim Core Team | Active / Living | โครงสร้างหลักของภาษา debim: Project, Grids, Storeys, Elements, และ Compliances |
+| [0001](file:///C:/Users/takon/OneDrive/Desktop/da/project-debim/43-debim/rfcs/0001-debim-dsl-v1-core.md) | debim DSL v1.0 Core Specification | debim Core Team | Active / Living | โครงสร้างหลักของภาษา debim: Project, Grids, Storeys, Elements, และ Compliances |
+| [0002](file:///C:/Users/takon/OneDrive/Desktop/da/project-debim/43-debim/rfcs/0002-debim-cli-next-rust-core-and-extension-ecosystem.md) | debim-next: Rust Core & Pluggable Extension Ecosystem | debim Core Architecture Team | Proposed / Draft | สถาปัตยกรรม CLI v2.0: Rust Micro-Core ความเร็วสูง และระบบส่วนขยายแบบไร้ศูนย์กลาง (Extensions & Community Registry) |

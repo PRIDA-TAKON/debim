@@ -1,0 +1,56 @@
+use colored::Colorize;
+use debim_core::{load_manifest, resolve_manifest, run_full_audit, IssueSeverity};
+use std::path::Path;
+use std::time::Instant;
+
+pub fn execute_audit(manifest_path: &Path) -> Result<(), String> {
+    let t0 = Instant::now();
+
+    if !manifest_path.exists() {
+        return Err(format!("Manifest file not found: {}", manifest_path.display()));
+    }
+
+    let manifest = load_manifest(manifest_path).map_err(|e| format!("Failed to parse manifest: {}", e))?;
+    let resolved = resolve_manifest(&manifest);
+    let report = run_full_audit(&resolved);
+    let elapsed = t0.elapsed();
+
+    println!("{}", "=========================================================================".dimmed());
+    println!("{} COMPLIANCE & CONTINUITY AUDIT: {}", "⚖️ ".yellow().bold(), resolved.project_name.bold().cyan());
+    println!("{}", "=========================================================================".dimmed());
+
+    if report.issues.is_empty() {
+        println!("{} All structural continuity and building code compliance checks passed!", "✓".green().bold());
+        println!("  • No floating columns detected.");
+        println!("  • No geometric AABB clashes detected.");
+        println!("  • All room ceiling heights meet minimum clearance (≥ 2.40m).");
+    } else {
+        for issue in &report.issues {
+            match issue.severity {
+                IssueSeverity::Error => {
+                    println!("{} [{}] {}", "✖ ERROR  ".red().bold(), issue.rule_id.bold(), issue.message);
+                }
+                IssueSeverity::Warning => {
+                    println!("{} [{}] {}", "▲ WARNING".yellow().bold(), issue.rule_id.bold(), issue.message);
+                }
+                IssueSeverity::Pass => {
+                    println!("{} [{}] {}", "✓ PASS   ".green().bold(), issue.rule_id.bold(), issue.message);
+                }
+            }
+        }
+    }
+
+    println!("{}", "=========================================================================".dimmed());
+    println!("{} AUDIT SUMMARY:", "📊".bold());
+    println!("  • Errors   : {}", if report.error_count > 0 { report.error_count.to_string().red().bold() } else { "0".green().bold() });
+    println!("  • Warnings : {}", if report.warning_count > 0 { report.warning_count.to_string().yellow().bold() } else { "0".green().bold() });
+    println!("{}", "-------------------------------------------------------------------------".dimmed());
+    println!("Audit completed in {}{}", format!("{:.2?}", elapsed).bold().green(), " (Rust Micro-Core)".dimmed());
+    println!("{}", "=========================================================================".dimmed());
+
+    if report.error_count > 0 {
+        return Err(format!("Audit failed with {} error(s).", report.error_count));
+    }
+
+    Ok(())
+}

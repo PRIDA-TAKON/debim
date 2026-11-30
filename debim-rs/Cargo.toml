@@ -1,0 +1,25 @@
+[workspace]
+members = [
+    "crates/debim-core",
+    "crates/debim-cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "2.0.0-alpha.1"
+authors = ["debim Architecture Team", "PRIDA-TAKON"]
+edition = "2021"
+license = "MIT"
+description = "High-Performance Rust Core Engine and Extensible CLI for debim"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_yaml = "0.9"
+serde_json = "1.0"
+clap = { version = "4.5", features = ["derive", "env"] }
+rayon = "1.10"
+thiserror = "1.0"
+walkdir = "2.5"
+tempfile = "3.10"
+which = "6.0"
+colored = "2.1"

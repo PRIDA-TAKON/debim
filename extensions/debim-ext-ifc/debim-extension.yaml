@@ -1,0 +1,21 @@
+schema: debim-extension/v1
+name: ifc
+version: 1.0.0
+description: "Professional ISO 19650 IFC4/IFC4.3 compiler powered by ifcopenshell"
+author: "debim-openbim-team"
+license: MIT
+repository: "https://github.com/project-debim/debim-ext-ifc"
+
+commands:
+  - name: ifc
+    description: "Compile ResolvedManifest JSON IR into international standard IFC format"
+    usage: "debim ifc <manifest> [options]"
+
+runtime:
+  type: python
+  entrypoint: "main.py"
+  python:
+    version: ">=3.10"
+    dependencies:
+      - "ifcopenshell>=0.7.0"
+    isolated_env: false
