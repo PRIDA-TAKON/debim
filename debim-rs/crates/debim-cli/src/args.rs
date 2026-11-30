@@ -89,6 +89,17 @@ pub enum Commands {
         backend: String,
     },
 
+    /// Imports an IFC file (IFC4/IFC2X3) and converts it to declarative .debim / project.yaml
+    Import {
+        /// Path to the input IFC file
+        #[arg(short = 'i', long = "input")]
+        input: PathBuf,
+
+        /// Output path for the converted manifest (e.g. project.yaml or model.debim)
+        #[arg(short = 'o', long = "output", default_value = "project.yaml")]
+        output: PathBuf,
+    },
+
     /// Manages debim community extensions and plugins
     Ext {
         #[command(subcommand)]

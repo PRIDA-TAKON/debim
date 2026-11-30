@@ -127,10 +127,64 @@ def compile_ifc_from_ir(ir_data: dict, output_file: str):
     return True
 
 
+def import_ifc_to_yaml(ifc_file_path: str, output_yaml_path: str):
+    import yaml
+    # Add project root and src to sys.path to find debim.importer
+    current_dir = Path(__file__).resolve().parent
+    for p in [current_dir.parent.parent / "src", current_dir.parent.parent]:
+        if p.exists() and str(p) not in sys.path:
+            sys.path.insert(0, str(p))
+
+    try:
+        from debim.importer import import_ifc_to_manifest
+        print(f"\033[1;36m[debim-ext-ifc]\033[0m Importing IFC model from '{ifc_file_path}'...")
+        manifest = import_ifc_to_manifest(Path(ifc_file_path))
+        data = json.loads(manifest.model_dump_json(by_alias=True, exclude_none=True))
+        
+        out_path = Path(output_yaml_path)
+        with open(out_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+            
+        print(f"\033[1;32m✓ Successfully imported IFC into declarative manifest:\033[0m {out_path} ({len(manifest.elements)} elements)")
+        return True
+    except Exception as e:
+        print(f"\033[1;31m[debim-ext-ifc] Import failed:\033[0m {e}", file=sys.stderr)
+        return False
+
+
 def main():
     cli_version = os.environ.get("DEBIM_CLI_VERSION", "2.0.0")
     ir_version = os.environ.get("DEBIM_IR_VERSION", "1.0.0")
 
+    args = sys.argv[1:]
+
+    # Check if this is an "import" command: `debim ifc import <file.ifc> -o <out.yaml>`
+    if args and args[0] == "import":
+        input_ifc = None
+        output_yaml = "project.yaml"
+        i = 1
+        while i < len(args):
+            arg = args[i]
+            if arg in ("-i", "--input") and i + 1 < len(args):
+                input_ifc = args[i + 1]
+                i += 2
+            elif arg in ("-o", "--output") and i + 1 < len(args):
+                output_yaml = args[i + 1]
+                i += 2
+            elif not arg.startswith("-") and input_ifc is None:
+                input_ifc = arg
+                i += 1
+            else:
+                i += 1
+
+        if not input_ifc:
+            print("[debim-ext-ifc] Error: No input IFC file specified", file=sys.stderr)
+            sys.exit(1)
+
+        success = import_ifc_to_yaml(input_ifc, output_yaml)
+        sys.exit(0 if success else 1)
+
+    # Otherwise, compilation mode: read JSON IR from STDIN
     raw_input = sys.stdin.read()
     if not raw_input.strip():
         print("[debim-ext-ifc] Error: No JSON IR received via STDIN", file=sys.stderr)
@@ -141,7 +195,6 @@ def main():
 
     # Parse output argument from CLI args
     output_file = "model.ifc"
-    args = sys.argv[1:]
     for i, arg in enumerate(args):
         if arg in ("-o", "--output") and i + 1 < len(args):
             output_file = args[i + 1]

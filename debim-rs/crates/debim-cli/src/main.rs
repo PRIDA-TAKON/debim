@@ -20,6 +20,9 @@ fn main() {
         Commands::Compile { manifest, output, backend } => {
             commands::execute_compile(&manifest, &output, &backend)
         }
+        Commands::Import { input, output } => {
+            commands::execute_import(&input, &output)
+        }
         Commands::Ir { manifest, output, pretty } => commands::execute_ir(&manifest, output.as_deref(), pretty),
         Commands::Ext { subcmd } => commands::execute_ext(subcmd),
         Commands::External(args) => {
