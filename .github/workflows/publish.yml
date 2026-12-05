@@ -106,7 +106,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build wheel
           python -m build --wheel
-          python -m wheel tags --remove --python-tag py3 --abi-tag none --platform-tag "${{ matrix.plat_tag }}" dist/*.whl
+          python -c "import glob, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'wheel', 'tags', '--remove', '--python-tag', 'py3', '--abi-tag', 'none', '--platform-tag', sys.argv[1], *glob.glob('dist/*.whl')])" "${{ matrix.plat_tag }}"
 
       - name: Upload Wheel Artifact
         uses: actions/upload-artifact@v4
