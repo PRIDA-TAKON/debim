@@ -1,17 +1,27 @@
 pub mod audit;
 pub mod boq;
+pub mod calc;
 pub mod compile;
+pub mod diff;
 pub mod ext;
 pub mod import;
+pub mod init;
 pub mod ir;
 pub mod qto;
+pub mod schema;
+pub mod spec;
 pub mod validate;
 
 pub use audit::*;
 pub use boq::*;
+pub use calc::*;
 pub use compile::*;
+pub use diff::*;
 pub use ext::*;
 pub use import::*;
+pub use init::*;
 pub use ir::*;
 pub use qto::*;
+pub use schema::*;
+pub use spec::*;
 pub use validate::*;

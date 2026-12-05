@@ -1,0 +1,23 @@
+# deBIM v2.0.0 Starter Price Catalog (THB / Thailand Benchmark)
+currency: THB
+items:
+  MAT-CONC-01:
+    name: "งานคอนกรีตผสมเสร็จ 240 ksc (Ready-Mix Concrete 240 ksc)"
+    unit: "m³"
+    material_cost: 2150.0
+    labor_cost: 395.0
+  MAT-FORMWORK:
+    name: "งานไม้แบบหล่อคอนกรีต (Concrete Formwork)"
+    unit: "m²"
+    material_cost: 350.0
+    labor_cost: 133.0
+  MAT-REBAR-DB12:
+    name: "งานเหล็กเสริมโครงสร้าง คสล. (Structural Rebar + Tie Wire)"
+    unit: "kg"
+    material_cost: 28.5
+    labor_cost: 4.3
+  MAT-BRICK-01:
+    name: "งานก่ออิฐมวลเบา/อิฐมอญ (Masonry Wall)"
+    unit: "m²"
+    material_cost: 260.0
+    labor_cost: 120.0

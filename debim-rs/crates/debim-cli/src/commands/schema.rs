@@ -1,0 +1,124 @@
+use serde_json::json;
+
+const COMPACT_AI_SCHEMA: &str = r#"# deBIM v2.0.0 — Compact AI Specification (Zero-Shot Reference)
+
+## Top-Level YAML Keys
+- `project`: `{ id, name, crs?, units? }`
+- `spatial_structure`: `{ storeys: [ { id, name, elevation, height } ] }`
+- `grids`:
+  - Cartesian: `axes_x: { "1": 0.0, "2": 4.0 }`, `axes_y: { "A": 0.0, "B": 4.0 }`
+  - Radial (optional): `radial: { origin: [0,0], axes_r: { R1: 5.0 }, axes_theta: { T0: 0.0 } }`
+  - Multi-zone radial (optional): `radial_grids: { zone_name: { origin, axes_r, axes_theta } }`
+- `materials`: `[ { id, name, category? } ]`
+- `components` (optional): `{ comp_id: { elements: [...] } }` — reusable parametric modules
+- `repeat_storeys` (optional): `[ { template_storey: L2, prefix: L, from: 3, to: 20, height: 3.2 } ]`
+- `elements`: list of IFC4 elements
+
+## Supported Element Classes & Placements
+1. `IfcColumn`: `profile: { width, depth }`, `placement: { grid: ["1","A"] | { r, theta }, storey }`
+2. `IfcBeam`:   `profile: { width, depth }`, `placement: { from_grid, to_grid, storey }`
+3. `IfcWall`:   `thickness`, `height?`, `placement: { from_grid, to_grid, storey }`
+4. `IfcSlab`:   `thickness`, `placement: { boundary: [pt1, pt2, pt3, ...], storey }`
+5. `IfcSpace`:  `name`, `height`, `placement: { boundary: [pt1, pt2, pt3, ...], storey }`
+6. `IfcRoof`:   `roof_type: GABLE|HIP|SHED`, `pitch_deg`, `placement: { boundary, storey }`
+7. `IfcStair`:  `width`, `flight_steps: [9, 9]`, `waist_thickness`, `placement: { storey }`
+8. `IfcDoor` / `IfcWindow`: `host_wall`, `overall_width`, `overall_height`, `sill_height?`, `placement: { storey }`
+9. `ComponentInstance`: `component: <comp_id>`, `placement: { grid, storey, rotation_deg? }`
+
+## Grid Offset Expressions
+- Axis arithmetic: `"1 + 0.50"`, `"B - 0.25"`, `"R1 + 1.0"`, `"T2 - 15"`
+
+## 1-Page Working Example
+```yaml
+project: { id: P1, name: "Demo Pavilion" }
+spatial_structure:
+  storeys: [{ id: L1, name: Ground, elevation: 0.0, height: 3.2 }]
+grids:
+  axes_x: { "1": 0.0, "2": 5.0 }
+  axes_y: { "A": 0.0, "B": 4.0 }
+materials:
+  - { id: CONC_240, name: "Concrete 240 ksc", category: concrete }
+elements:
+  - { class: IfcColumn, tag: C1, material: CONC_240, profile: { width: 0.3, depth: 0.3 }, placement: { grid: ["1", "A"], storey: L1 } }
+  - { class: IfcWall, tag: W1, material: CONC_240, thickness: 0.15, placement: { from_grid: ["1", "A"], to_grid: ["2", "A"], storey: L1 } }
+  - { class: IfcSlab, tag: S1, material: CONC_240, thickness: 0.15, placement: { boundary: [["1","A"],["2","A"],["2","B"],["1","B"]], storey: L1 } }
+  - { class: IfcSpace, tag: SP1, name: Living, height: 2.8, placement: { boundary: [["1","A"],["2","A"],["2","B"],["1","B"]], storey: L1 } }
+```
+
+## Self-Healing AI Loop
+1. `debim validate -m project.debim --format json` -> inspect `code` + `hint`, fix errors
+2. `debim audit -m project.debim --rules rules.yaml` -> verify building code compliance
+3. `debim compile -m project.debim -o model.ifc` -> zero-defect IFC4 STEP output
+"#;
+
+pub fn execute_schema(format: &str) -> Result<(), String> {
+    if format.eq_ignore_ascii_case("json") {
+        let schema = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "deBIM v2.0.0 ProjectManifest",
+            "type": "object",
+            "required": ["project", "spatial_structure", "elements"],
+            "properties": {
+                "project": {
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string" },
+                        "crs": { "type": "string" }
+                    }
+                },
+                "spatial_structure": {
+                    "type": "object",
+                    "properties": {
+                        "storeys": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["id", "elevation", "height"],
+                                "properties": {
+                                    "id": { "type": "string" },
+                                    "name": { "type": "string" },
+                                    "elevation": { "type": "number" },
+                                    "height": { "type": "number" }
+                                }
+                            }
+                        }
+                    }
+                },
+                "grids": {
+                    "type": "object",
+                    "properties": {
+                        "axes_x": { "type": "object", "additionalProperties": { "type": "number" } },
+                        "axes_y": { "type": "object", "additionalProperties": { "type": "number" } },
+                        "radial": { "type": "object" },
+                        "radial_grids": { "type": "object" }
+                    }
+                },
+                "materials": { "type": "array" },
+                "components": { "type": "object" },
+                "repeat_storeys": { "type": "array" },
+                "elements": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["class"],
+                        "properties": {
+                            "class": {
+                                "type": "string",
+                                "enum": ["IfcColumn", "IfcBeam", "IfcWall", "IfcSlab", "IfcSpace", "IfcRoof", "IfcStair", "IfcDoor", "IfcWindow", "ComponentInstance"]
+                            },
+                            "tag": { "type": "string" },
+                            "material": { "type": "string" },
+                            "placement": { "type": "object" }
+                        }
+                    }
+                }
+            }
+        });
+        println!("{}", serde_json::to_string_pretty(&schema).map_err(|e| e.to_string())?);
+    } else {
+        print!("{}", COMPACT_AI_SCHEMA);
+    }
+    Ok(())
+}

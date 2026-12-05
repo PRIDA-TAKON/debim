@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "debim"
-version = "1.4.0"
+version = "2.0.0rc1"
 description = "A minimal, Git-native, declarative BIM engine & Model Context Protocol (MCP) Server for AI agents and humans."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -66,7 +66,7 @@ debim-rs = "debim.rust_bridge:main_rust"
 where = ["src"]
 
 [tool.setuptools.package-data]
-debim = ["*.html", "*.css", "**/templates/*.html", "**/styles/*.css", "_bin/*"]
+debim = ["*.html", "*.css", "**/templates/*.html", "templates/*.yaml", "templates/*.debim", "**/styles/*.css", "_bin/*", "_core.*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

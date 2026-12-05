@@ -17,22 +17,27 @@ jobs:
             os: windows-latest
             bin_name: debim.exe
             plat_tag: win_amd64
+            build_py_core: true
           - target: x86_64-unknown-linux-musl
-            os: ubuntu-latest
+            os: ubuntu-22.04
             bin_name: debim
             plat_tag: manylinux_2_17_x86_64.musllinux_1_2_x86_64
+            build_py_core: true
           - target: aarch64-unknown-linux-musl
-            os: ubuntu-latest
+            os: ubuntu-22.04
             bin_name: debim
             plat_tag: manylinux_2_17_aarch64.musllinux_1_2_aarch64
+            build_py_core: false
           - target: aarch64-apple-darwin
             os: macos-latest
             bin_name: debim
             plat_tag: macosx_11_0_arm64
+            build_py_core: true
           - target: x86_64-apple-darwin
             os: macos-latest
             bin_name: debim
             plat_tag: macosx_10_12_x86_64
+            build_py_core: false
 
     steps:
       - name: Checkout repository
@@ -44,7 +49,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install Linux musl / cross-compile tools
-        if: matrix.os == 'ubuntu-latest'
+        if: startsWith(matrix.os, 'ubuntu-')
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools gcc-aarch64-linux-gnu
@@ -66,19 +71,34 @@ jobs:
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
 
-      - name: Bundle Rust Binary into Python Package (Unix)
+      - name: Build Native PyO3 Extension (debim._core abi3-py311)
+        if: matrix.build_py_core == true
+        run: cargo build --release -p debim-py
+        working-directory: debim-rs
+
+      - name: Bundle Rust Binary & PyO3 Core into Python Package (Unix)
         if: matrix.os != 'windows-latest'
         run: |
           mkdir -p src/debim/_bin
           cp "debim-rs/target/${{ matrix.target }}/release/${{ matrix.bin_name }}" "src/debim/_bin/${{ matrix.bin_name }}"
           chmod +x "src/debim/_bin/${{ matrix.bin_name }}"
+          if [ "${{ matrix.build_py_core }}" = "true" ]; then
+            if [ -f "debim-rs/target/release/lib_core.so" ]; then
+              cp "debim-rs/target/release/lib_core.so" "src/debim/_core.abi3.so"
+            elif [ -f "debim-rs/target/release/lib_core.dylib" ]; then
+              cp "debim-rs/target/release/lib_core.dylib" "src/debim/_core.abi3.so"
+            fi
+          fi
 
-      - name: Bundle Rust Binary into Python Package (Windows)
+      - name: Bundle Rust Binary & PyO3 Core into Python Package (Windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "src/debim/_bin" | Out-Null
           Copy-Item "debim-rs/target/${{ matrix.target }}/release/${{ matrix.bin_name }}" "src/debim/_bin/${{ matrix.bin_name }}"
+          if ("${{ matrix.build_py_core }}" -eq "true" -and (Test-Path "debim-rs/target/release/_core.dll")) {
+            Copy-Item "debim-rs/target/release/_core.dll" "src/debim/_core.pyd"
+          }
 
       - name: Build Platform-Tagged Hybrid Wheel
         run: |

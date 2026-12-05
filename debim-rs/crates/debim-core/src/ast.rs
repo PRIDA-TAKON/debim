@@ -108,6 +108,8 @@ pub struct Placement {
     pub offset_y: f64,
     #[serde(default)]
     pub offset_z: f64,
+    #[serde(default)]
+    pub rotation_deg: f64,
     pub inset: Option<f64>,
 }
 
@@ -177,9 +179,48 @@ pub struct Element {
     #[serde(default)]
     pub overall_height: Option<f64>,
     #[serde(default)]
+    pub component: Option<String>,
+    #[serde(default)]
     pub properties: Option<serde_json::Value>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
+}
+
+/// Definition of a reusable parametric component (e.g. standard bathroom, hotel room, core).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ComponentDefinition {
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub elements: Vec<Element>,
+}
+
+/// Typical-floor repetition rule for compressing multi-storey buildings (e.g. L3..L20).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RepeatStoreyRule {
+    /// Source storey ID whose elements are cloned onto target storeys
+    pub template_storey: String,
+    /// Explicit list of target storey IDs (e.g. ["L3", "L4", "L5"])
+    #[serde(default)]
+    pub targets: Vec<String>,
+    /// Optional range shorthand prefix (e.g. "L") combined with `from`..=`to`
+    #[serde(default)]
+    pub prefix: Option<String>,
+    /// Optional inclusive start floor number for range shorthand
+    #[serde(default)]
+    pub from: Option<usize>,
+    /// Optional inclusive end floor number for range shorthand
+    #[serde(default)]
+    pub to: Option<usize>,
+    /// Floor-to-floor height for auto-generated storeys (defaults to template storey height)
+    #[serde(default)]
+    pub height: Option<f64>,
+    /// Optional starting elevation for the first auto-generated target storey
+    #[serde(default)]
+    pub start_elevation: Option<f64>,
+    /// Optional tag pattern using {tag} and {storey} placeholders (default: "{tag}_{storey}")
+    #[serde(default)]
+    pub tag_pattern: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -193,6 +234,10 @@ pub struct ProjectManifest {
     pub grids: Grids,
     #[serde(default)]
     pub materials: Vec<Material>,
+    #[serde(default)]
+    pub components: HashMap<String, ComponentDefinition>,
+    #[serde(default)]
+    pub repeat_storeys: Vec<RepeatStoreyRule>,
     #[serde(default)]
     pub elements: Vec<Element>,
     #[serde(default)]

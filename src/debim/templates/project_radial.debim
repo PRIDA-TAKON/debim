@@ -1,0 +1,59 @@
+# deBIM v2.0.0 Starter Project (Radial Pavilion)
+project:
+  id: "RADIAL-001"
+  name: "Radial Pavilion"
+
+spatial_structure:
+  storeys:
+    - { id: L1, name: "Pavilion Floor", elevation: 0.0, height: 4.0 }
+
+grids:
+  radial:
+    origin: [0.0, 0.0]
+    axes_r:
+      R1: 4.0
+      R2: 8.0
+    axes_theta:
+      T0: 0.0
+      T1: 60.0
+      T2: 120.0
+      T3: 180.0
+      T4: 240.0
+      T5: 300.0
+
+materials:
+  - { id: CONC_240, name: "Architectural Concrete 240 ksc", category: concrete }
+
+elements:
+  - { class: IfcColumn, tag: C-R2-T0, material: CONC_240, profile: { width: 0.30, depth: 0.30 }, placement: { grid: { r: "R2", theta: "T0" }, storey: L1 } }
+  - { class: IfcColumn, tag: C-R2-T1, material: CONC_240, profile: { width: 0.30, depth: 0.30 }, placement: { grid: { r: "R2", theta: "T1" }, storey: L1 } }
+  - { class: IfcColumn, tag: C-R2-T2, material: CONC_240, profile: { width: 0.30, depth: 0.30 }, placement: { grid: { r: "R2", theta: "T2" }, storey: L1 } }
+  - { class: IfcColumn, tag: C-R2-T3, material: CONC_240, profile: { width: 0.30, depth: 0.30 }, placement: { grid: { r: "R2", theta: "T3" }, storey: L1 } }
+  - { class: IfcColumn, tag: C-R2-T4, material: CONC_240, profile: { width: 0.30, depth: 0.30 }, placement: { grid: { r: "R2", theta: "T4" }, storey: L1 } }
+  - { class: IfcColumn, tag: C-R2-T5, material: CONC_240, profile: { width: 0.30, depth: 0.30 }, placement: { grid: { r: "R2", theta: "T5" }, storey: L1 } }
+  - class: IfcSlab
+    tag: S-PAVILION
+    material: CONC_240
+    thickness: 0.20
+    placement:
+      storey: L1
+      boundary:
+        - { r: "R2", theta: "T0" }
+        - { r: "R2", theta: "T1" }
+        - { r: "R2", theta: "T2" }
+        - { r: "R2", theta: "T3" }
+        - { r: "R2", theta: "T4" }
+        - { r: "R2", theta: "T5" }
+  - class: IfcSpace
+    tag: SP-ATRIUM
+    name: "Atrium"
+    height: 3.8
+    placement:
+      storey: L1
+      boundary:
+        - { r: "R1", theta: "T0" }
+        - { r: "R1", theta: "T1" }
+        - { r: "R1", theta: "T2" }
+        - { r: "R1", theta: "T3" }
+        - { r: "R1", theta: "T4" }
+        - { r: "R1", theta: "T5" }

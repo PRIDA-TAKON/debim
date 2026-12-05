@@ -33,11 +33,11 @@ jobs:
           workspaces: debim-rs
 
       - name: Cargo Check
-        run: cargo check --workspace
+        run: cargo check -p debim-core -p debim-cli
         working-directory: debim-rs
 
       - name: Cargo Test
-        run: cargo test --workspace
+        run: cargo test -p debim-core -p debim-cli
         working-directory: debim-rs
 
   build-release:

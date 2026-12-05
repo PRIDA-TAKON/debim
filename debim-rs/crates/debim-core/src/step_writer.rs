@@ -1,27 +1,52 @@
 use crate::ast::RadialGrid;
-use crate::spatial::{ResolvedColumn, ResolvedManifest, ResolvedWall};
+use crate::spatial::{
+    ResolvedBeam, ResolvedColumn, ResolvedManifest, ResolvedRoof, ResolvedSlab, ResolvedSpace,
+    ResolvedWall,
+};
+use std::collections::HashMap;
 use std::fmt::Write;
 
+/// Generates a deterministic, collision-free 22-character IFC base64 GUID.
 pub fn generate_ifc_guid(counter: usize) -> String {
-    let chars: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
-    let mut val = counter;
+    const CHARS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
+    // Mix counter with a simple SplitMix64-style bijective hash for unique 128-bit-like spread
+    let mut x = (counter as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
     let mut s = String::with_capacity(22);
-    s.push_str("2vJ_");
-    for _ in 0..18 {
-        s.push(chars[val % 64] as char);
-        val = val / 64 + 7;
+    // First char in IFC GUID is limited to '0'..'3' (2 bits)
+    s.push(CHARS[(x & 0x3) as usize] as char);
+    for _ in 0..21 {
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        x = x ^ (x >> 31);
+        s.push(CHARS[(x & 0x3F) as usize] as char);
     }
     s
 }
 
+fn escape_step_str(s: &str) -> String {
+    s.replace('\'', "''")
+}
+
 pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
     let mut out = String::with_capacity(65536);
-    let mut id = 1;
+    let mut id: usize = 1;
+    let mut guid_counter: usize = 1;
+    let mut next_guid = || {
+        let g = generate_ifc_guid(guid_counter);
+        guid_counter += 1;
+        g
+    };
+
+    let proj_name = escape_step_str(&resolved.project_name);
 
     // STEP Header
     out.push_str("ISO-10303-21;\nHEADER;\n");
-    out.push_str("FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');\n");
-    let _ = writeln!(out, "FILE_NAME('{}.ifc','2026-11-30',('deBIM Rust Core'),('deBIM'),'debim-next 2.0.0','debim-rs','');", resolved.project_name);
+    out.push_str("FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]'),'2;1');\n");
+    let _ = writeln!(
+        out,
+        "FILE_NAME('{}.ifc','2026-12-05T00:00:00',('deBIM Rust Core'),('deBIM'),'debim-rs 2.0.0','debim-rs','');",
+        proj_name
+    );
     out.push_str("FILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n");
 
     // Standard Project Preamble
@@ -38,7 +63,7 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
     let _ = writeln!(out, "#{}=IFCPERSONANDORGANIZATION(#{},#{},$);", person_org_id, person_id, org_id);
 
     let owner_hist_id = id; id += 1;
-    let _ = writeln!(out, "#{}=IFCOWNERHISTORY(#{},#{},$,.ADDED.,$,$,$,$);", owner_hist_id, person_org_id, app_id);
+    let _ = writeln!(out, "#{}=IFCOWNERHISTORY(#{},#{},$,.ADDED.,$,$,$,0);", owner_hist_id, person_org_id, app_id);
 
     let unit_l = id; id += 1;
     let _ = writeln!(out, "#{}=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);", unit_l);
@@ -62,114 +87,342 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
     let _ = writeln!(out, "#{}=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#{},$);", ctx_id, axis3d);
 
     let proj_id = id; id += 1;
-    let _ = writeln!(out, "#{}=IFCPROJECT('{}',#{},'{}',$,$,$,$,(#{}) ,#{});", proj_id, generate_ifc_guid(1), owner_hist_id, resolved.project_name, ctx_id, units_id);
+    let _ = writeln!(
+        out,
+        "#{}=IFCPROJECT('{}',#{},'{}',$,$,$,$,(#{}),#{});",
+        proj_id, next_guid(), owner_hist_id, proj_name, ctx_id, units_id
+    );
 
+    let site_loc = id; id += 1;
+    let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", site_loc, axis3d);
     let site_id = id; id += 1;
-    let _ = writeln!(out, "#{}=IFCSITE('{}',#{},'Default Site',$,$,#{},$,$,.ELEMENT.,$,$,$,$,$);", site_id, generate_ifc_guid(2), owner_hist_id, axis3d);
+    let _ = writeln!(
+        out,
+        "#{}=IFCSITE('{}',#{},'Default Site',$,$,#{},$,$,.ELEMENT.,$,$,$,$,$);",
+        site_id, next_guid(), owner_hist_id, site_loc
+    );
 
+    let bldg_loc = id; id += 1;
+    let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT(#{},#{});", bldg_loc, site_loc, axis3d);
     let bldg_id = id; id += 1;
-    let _ = writeln!(out, "#{}=IFCBUILDING('{}',#{},'Default Building',$,$,#{},$,$,.ELEMENT.,$,$,$);", bldg_id, generate_ifc_guid(3), owner_hist_id, axis3d);
+    let _ = writeln!(
+        out,
+        "#{}=IFCBUILDING('{}',#{},'Default Building',$,$,#{},$,$,.ELEMENT.,$,$,$);",
+        bldg_id, next_guid(), owner_hist_id, bldg_loc
+    );
 
-    let mut storey_ids = Vec::new();
-    for (s_idx, s) in resolved.storeys.iter().enumerate() {
-        let pt_s = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.,{:.3}));", pt_s, s.elevation);
-        let ax_s = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", ax_s, pt_s, dir_z, dir_x);
+    // Spatial Hierarchy: Project -> Site -> Building
+    let rel_proj_site = id; id += 1;
+    let _ = writeln!(
+        out,
+        "#{}=IFCRELAGGREGATES('{}',#{},'ProjectSite',$,#{},(#{}));",
+        rel_proj_site, next_guid(), owner_hist_id, proj_id, site_id
+    );
+    let rel_site_bldg = id; id += 1;
+    let _ = writeln!(
+        out,
+        "#{}=IFCRELAGGREGATES('{}',#{},'SiteBuilding',$,#{},(#{}));",
+        rel_site_bldg, next_guid(), owner_hist_id, site_id, bldg_id
+    );
+
+    // Building Storeys
+    let mut storey_ids: Vec<usize> = Vec::new();
+    let mut storey_id_map: HashMap<String, usize> = HashMap::new();
+    let mut storey_elements: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut storey_spaces: HashMap<usize, Vec<usize>> = HashMap::new();
+
+    if resolved.storeys.is_empty() {
+        let s_loc = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT(#{},#{});", s_loc, bldg_loc, axis3d);
         let s_id = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCBUILDINGSTOREY('{}',#{},'{}',$,$,#{},$,$,.ELEMENT.,{:.3});", s_id, generate_ifc_guid(10 + s_idx), owner_hist_id, s.name, ax_s, s.elevation);
+        let _ = writeln!(
+            out,
+            "#{}=IFCBUILDINGSTOREY('{}',#{},'L1',$,$,#{},$,$,.ELEMENT.,0.);",
+            s_id, next_guid(), owner_hist_id, s_loc
+        );
         storey_ids.push(s_id);
+        storey_id_map.insert("L1".to_string(), s_id);
+    } else {
+        for s in &resolved.storeys {
+            let pt_s = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.,{:.3}));", pt_s, s.elevation);
+            let ax_s = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", ax_s, pt_s, dir_z, dir_x);
+            let s_loc = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT(#{},#{});", s_loc, bldg_loc, ax_s);
+            let s_id = id; id += 1;
+            let s_name = if s.name.is_empty() { &s.id } else { &s.name };
+            let _ = writeln!(
+                out,
+                "#{}=IFCBUILDINGSTOREY('{}',#{},'{}',$,$,#{},$,$,.ELEMENT.,{:.3});",
+                s_id, next_guid(), owner_hist_id, escape_step_str(s_name), s_loc, s.elevation
+            );
+            storey_ids.push(s_id);
+            storey_id_map.insert(s.id.clone(), s_id);
+        }
     }
 
-    let mut elem_counter = 100;
+    let default_storey_id = storey_ids[0];
+    let rel_bldg_storeys = id; id += 1;
+    let storey_refs: Vec<String> = storey_ids.iter().map(|sid| format!("#{}", sid)).collect();
+    let _ = writeln!(
+        out,
+        "#{}=IFCRELAGGREGATES('{}',#{},'BuildingStoreys',$,#{},({}));",
+        rel_bldg_storeys, next_guid(), owner_hist_id, bldg_id, storey_refs.join(",")
+    );
 
-    // Helper macro for extruded solid
-    let mut write_column = |col: &ResolvedColumn| {
-        let pt = id; id += 1;
+    // Helper: write extruded polygon solid from 2D boundary
+    let write_polygon_extrusion =
+        |out: &mut String, id: &mut usize, boundary: &[[f64; 2]], elevation: f64, depth: f64| -> Option<(usize, usize)> {
+            if boundary.len() < 3 || depth.abs() < 1e-6 {
+                return None;
+            }
+            let pt = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.,{:.3}));", pt, elevation);
+            let pl_axis = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, dir_x);
+            let loc = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
+
+            let mut pt_ids: Vec<usize> = Vec::with_capacity(boundary.len() + 1);
+            for p in boundary {
+                let pid = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3}));", pid, p[0], p[1]);
+                pt_ids.push(pid);
+            }
+            // Close the polyline
+            pt_ids.push(pt_ids[0]);
+            let pt_refs: Vec<String> = pt_ids.iter().map(|pid| format!("#{}", pid)).collect();
+            let poly = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCPOLYLINE(({}));", poly, pt_refs.join(","));
+
+            let prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{});", prof, poly);
+
+            let solid = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, depth);
+
+            let shape_rep = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
+
+            let prod_shape = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
+            Some((loc, prod_shape))
+        };
+
+    // 1. Columns
+    let write_column = |out: &mut String, id: &mut usize, guid: String, col: &ResolvedColumn| -> usize {
+        let pt = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, col.x, col.y, col.z);
         let col_dir_x = if col.rotation_deg.abs() > 1e-6 {
             let rad = col.rotation_deg.to_radians();
-            let d_id = id; id += 1;
+            let d_id = *id; *id += 1;
             let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},0.));", d_id, rad.cos(), rad.sin());
             d_id
         } else {
             dir_x
         };
-        let pl_axis = id; id += 1;
+        let pl_axis = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, col_dir_x);
-        let loc = id; id += 1;
+        let loc = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
 
-        let pt_prof = id; id += 1;
+        let pt_prof = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.));", pt_prof);
-        let ax_prof = id; id += 1;
+        let ax_prof = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
 
-        let prof = id; id += 1;
+        let prof = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'ColProfile',#{},{:.3},{:.3});", prof, ax_prof, col.width, col.depth);
 
-        let solid = id; id += 1;
+        let solid = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, col.height);
 
-        let shape_rep = id; id += 1;
+        let shape_rep = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
 
-        let prod_shape = id; id += 1;
+        let prod_shape = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
 
-        let col_id = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCCOLUMN('{}',#{},'{}',$,$,#{},#{},$);", col_id, generate_ifc_guid(elem_counter), owner_hist_id, col.tag, loc, prod_shape);
-        elem_counter += 1;
+        let col_id = *id; *id += 1;
+        let tag = escape_step_str(&col.tag);
+        let _ = writeln!(
+            out,
+            "#{}=IFCCOLUMN('{}',#{},'{}',$,$,#{},#{},'{}',.COLUMN.);",
+            col_id, guid, owner_hist_id, tag, loc, prod_shape, tag
+        );
+        col_id
     };
 
     for col in &resolved.columns {
-        write_column(col);
+        let cid = write_column(&mut out, &mut id, next_guid(), col);
+        let sid = storey_id_map.get(&col.storey).copied().unwrap_or(default_storey_id);
+        storey_elements.entry(sid).or_default().push(cid);
     }
 
-    let mut write_wall = |w: &ResolvedWall| {
-        let pt = id; id += 1;
+    // 2. Beams
+    let write_beam = |out: &mut String, id: &mut usize, guid: String, b: &ResolvedBeam| -> Option<usize> {
+        if b.length < 1e-4 {
+            return None;
+        }
+        let dx = b.end[0] - b.start[0];
+        let dy = b.end[1] - b.start[1];
+        let pt = *id; *id += 1;
+        // Beam top sits at storey elevation, extrude downwards by depth via local Z offset
+        let _ = writeln!(
+            out,
+            "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));",
+            pt, b.start[0], b.start[1], b.start[2] - b.depth
+        );
+        let beam_dir_x = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},0.));", beam_dir_x, dx / b.length, dy / b.length);
+        let pl_axis = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, beam_dir_x);
+        let loc = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
+
+        // Shift profile center to (length/2, 0) so beam starts at start_point and ends at end_point
+        let pt_prof = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},0.));", pt_prof, b.length / 2.0);
+        let ax_prof = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
+
+        let prof = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'BeamProfile',#{},{:.3},{:.3});", prof, ax_prof, b.length, b.width);
+
+        let solid = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, b.depth);
+
+        let shape_rep = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
+
+        let prod_shape = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
+
+        let beam_id = *id; *id += 1;
+        let tag = escape_step_str(&b.tag);
+        let _ = writeln!(
+            out,
+            "#{}=IFCBEAM('{}',#{},'{}',$,$,#{},#{},'{}',.BEAM.);",
+            beam_id, guid, owner_hist_id, tag, loc, prod_shape, tag
+        );
+        Some(beam_id)
+    };
+
+    for beam in &resolved.beams {
+        if let Some(bid) = write_beam(&mut out, &mut id, next_guid(), beam) {
+            let sid = storey_id_map.get(&beam.storey).copied().unwrap_or(default_storey_id);
+            storey_elements.entry(sid).or_default().push(bid);
+        }
+    }
+
+    // 3. Walls
+    let write_wall = |out: &mut String, id: &mut usize, guid: String, w: &ResolvedWall| -> Option<usize> {
+        if w.length < 1e-4 {
+            return None;
+        }
+        let pt = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, w.start[0], w.start[1], w.start[2]);
         let dx = w.end[0] - w.start[0];
         let dy = w.end[1] - w.start[1];
-        let wall_dir_x = if w.length > 1e-6 {
-            let d_id = id; id += 1;
-            let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},0.));", d_id, dx / w.length, dy / w.length);
-            d_id
-        } else {
-            dir_x
-        };
-        let pl_axis = id; id += 1;
+        let wall_dir_x = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},0.));", wall_dir_x, dx / w.length, dy / w.length);
+        let pl_axis = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, wall_dir_x);
-        let loc = id; id += 1;
+        let loc = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
 
-        let pt_prof = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.));", pt_prof);
-        let ax_prof = id; id += 1;
+        let pt_prof = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},0.));", pt_prof, w.length / 2.0);
+        let ax_prof = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
 
-        let prof = id; id += 1;
+        let prof = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'WallProfile',#{},{:.3},{:.3});", prof, ax_prof, w.length, w.thickness);
 
-        let solid = id; id += 1;
+        let solid = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, w.height);
 
-        let shape_rep = id; id += 1;
+        let shape_rep = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
 
-        let prod_shape = id; id += 1;
+        let prod_shape = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
 
-        let wall_id = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCWALL('{}',#{},'{}',$,$,#{},#{},$);", wall_id, generate_ifc_guid(elem_counter), owner_hist_id, w.tag, loc, prod_shape);
-        elem_counter += 1;
+        let wall_id = *id; *id += 1;
+        let tag = escape_step_str(&w.tag);
+        let _ = writeln!(
+            out,
+            "#{}=IFCWALL('{}',#{},'{}',$,$,#{},#{},'{}',.STANDARD.);",
+            wall_id, guid, owner_hist_id, tag, loc, prod_shape, tag
+        );
+        Some(wall_id)
     };
 
     for wall in &resolved.walls {
-        write_wall(wall);
+        if let Some(wid) = write_wall(&mut out, &mut id, next_guid(), wall) {
+            let sid = storey_id_map.get(&wall.storey).copied().unwrap_or(default_storey_id);
+            storey_elements.entry(sid).or_default().push(wid);
+        }
     }
 
-    // Emit IFCGRID for radial grids (circles for UAxes, spokes for VAxes)
+    // 4. Slabs
+    for slab in &resolved.slabs {
+        let s: &ResolvedSlab = slab;
+        if let Some((loc, prod_shape)) = write_polygon_extrusion(&mut out, &mut id, &s.boundary, s.elevation - s.thickness, s.thickness) {
+            let slab_id = id; id += 1;
+            let tag = escape_step_str(&s.tag);
+            let _ = writeln!(
+                out,
+                "#{}=IFCSLAB('{}',#{},'{}',$,$,#{},#{},'{}',.FLOOR.);",
+                slab_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag
+            );
+            let sid = storey_id_map.get(&s.storey).copied().unwrap_or(default_storey_id);
+            storey_elements.entry(sid).or_default().push(slab_id);
+        }
+    }
+
+    // 5. Roofs
+    for roof in &resolved.roofs {
+        let r: &ResolvedRoof = roof;
+        if let Some((loc, prod_shape)) = write_polygon_extrusion(&mut out, &mut id, &r.boundary, r.elevation, 0.20) {
+            let roof_id = id; id += 1;
+            let tag = escape_step_str(&r.tag);
+            let _ = writeln!(
+                out,
+                "#{}=IFCROOF('{}',#{},'{}',$,$,#{},#{},'{}',.FLAT_ROOF.);",
+                roof_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag
+            );
+            let sid = storey_id_map.get(&r.storey).copied().unwrap_or(default_storey_id);
+            storey_elements.entry(sid).or_default().push(roof_id);
+        }
+    }
+
+    // 6. Spaces (aggregated into Storeys per IFC4 schema)
+    let storey_elev_map: HashMap<String, f64> = resolved
+        .storeys
+        .iter()
+        .map(|s| (s.id.clone(), s.elevation))
+        .collect();
+    for space in &resolved.spaces {
+        let sp: &ResolvedSpace = space;
+        let elev = storey_elev_map.get(&sp.storey).copied().unwrap_or(0.0);
+        if let Some((loc, prod_shape)) = write_polygon_extrusion(&mut out, &mut id, &sp.boundary, elev, sp.height) {
+            let sp_id = id; id += 1;
+            let tag = escape_step_str(&sp.tag);
+            let name = escape_step_str(&sp.name);
+            let _ = writeln!(
+                out,
+                "#{}=IFCSPACE('{}',#{},'{}',$,$,#{},#{},'{}',.ELEMENT.,.INTERNAL.,{:.3});",
+                sp_id, next_guid(), owner_hist_id, tag, loc, prod_shape, name, elev
+            );
+            let sid = storey_id_map.get(&sp.storey).copied().unwrap_or(default_storey_id);
+            storey_spaces.entry(sid).or_default().push(sp_id);
+        }
+    }
+
+    // 7. Radial Grids (contained in Building)
+    let mut grid_ids: Vec<usize> = Vec::new();
     let mut write_radial_grid = |grid_name: &str, rg: &RadialGrid| {
         if rg.axes_r.is_empty() && rg.axes_theta.is_empty() {
             return;
@@ -191,7 +444,7 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
             let circle_id = id; id += 1;
             let _ = writeln!(out, "#{}=IFCCIRCLE(#{},{:.3});", circle_id, ax_2d, radius);
             let axis_id = id; id += 1;
-            let _ = writeln!(out, "#{}=IFCGRIDAXIS('{}',#{},.T.);", axis_id, label, circle_id);
+            let _ = writeln!(out, "#{}=IFCGRIDAXIS('{}',#{},.T.);", axis_id, escape_step_str(label), circle_id);
             u_axes.push(format!("#{}", axis_id));
         }
 
@@ -207,25 +460,29 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
             let poly_id = id; id += 1;
             let _ = writeln!(out, "#{}=IFCPOLYLINE((#{},#{}));", poly_id, origin_2d, end_pt);
             let axis_id = id; id += 1;
-            let _ = writeln!(out, "#{}=IFCGRIDAXIS('{}',#{},.T.);", axis_id, label, poly_id);
+            let _ = writeln!(out, "#{}=IFCGRIDAXIS('{}',#{},.T.);", axis_id, escape_step_str(label), poly_id);
             v_axes.push(format!("#{}", axis_id));
         }
 
+        if u_axes.is_empty() || v_axes.is_empty() {
+            return;
+        }
+
         let grid_loc = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", grid_loc, axis3d);
+        let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT(#{},#{});", grid_loc, bldg_loc, axis3d);
         let grid_id = id; id += 1;
         let _ = writeln!(
             out,
             "#{}=IFCGRID('{}',#{},'{}',$,$,#{},$,({}),({}),$,.RADIAL.);",
             grid_id,
-            generate_ifc_guid(elem_counter),
+            next_guid(),
             owner_hist_id,
-            grid_name,
+            escape_step_str(grid_name),
             grid_loc,
             u_axes.join(","),
             v_axes.join(",")
         );
-        elem_counter += 1;
+        grid_ids.push(grid_id);
     };
 
     if let Some(rg) = &resolved.grids.radial {
@@ -235,6 +492,42 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
     named_radials.sort_by(|a, b| a.0.cmp(b.0));
     for (name, rg) in named_radials {
         write_radial_grid(name, rg);
+    }
+
+    // 8. Spatial Containment & Space Aggregation Relationships
+    for &sid in &storey_ids {
+        if let Some(elems) = storey_elements.get(&sid) {
+            if !elems.is_empty() {
+                let rel_id = id; id += 1;
+                let refs: Vec<String> = elems.iter().map(|eid| format!("#{}", eid)).collect();
+                let _ = writeln!(
+                    out,
+                    "#{}=IFCRELCONTAINEDINSPATIALSTRUCTURE('{}',#{},'StoreyElements',$,({}),#{});",
+                    rel_id, next_guid(), owner_hist_id, refs.join(","), sid
+                );
+            }
+        }
+        if let Some(spaces) = storey_spaces.get(&sid) {
+            if !spaces.is_empty() {
+                let rel_id = id; id += 1;
+                let refs: Vec<String> = spaces.iter().map(|eid| format!("#{}", eid)).collect();
+                let _ = writeln!(
+                    out,
+                    "#{}=IFCRELAGGREGATES('{}',#{},'StoreySpaces',$,#{},({}));",
+                    rel_id, next_guid(), owner_hist_id, sid, refs.join(",")
+                );
+            }
+        }
+    }
+
+    if !grid_ids.is_empty() {
+        let rel_id = id;
+        let refs: Vec<String> = grid_ids.iter().map(|gid| format!("#{}", gid)).collect();
+        let _ = writeln!(
+            out,
+            "#{}=IFCRELCONTAINEDINSPATIALSTRUCTURE('{}',#{},'BuildingGrids',$,({}),#{});",
+            rel_id, next_guid(), owner_hist_id, refs.join(","), bldg_id
+        );
     }
 
     out.push_str("ENDSEC;\nEND-ISO-10303-21;\n");

@@ -26,12 +26,18 @@ _BIN_NAME = "debim.exe" if sys.platform == "win32" else "debim"
 # Allowed flags per subcommand for safe Rust dispatch.
 # If the user passes a Python-only flag, we fall back to Python automatically.
 _RUST_SUPPORTED_FLAGS = {
-    "validate": {"-m", "--manifest"},
+    "init": {"-t", "--template", "--force"},
+    "schema": {"-f", "--format"},
+    "validate": {"-m", "--manifest", "-f", "--format"},
     "audit": {"-m", "--manifest", "-r", "--rules"},
-    "qto": {"-m", "--manifest", "-f", "--format"},
+    "qto": {"-m", "--manifest", "-f", "--format", "--formulas"},
     "boq": {"-m", "--manifest", "-p", "--prices", "--factor-f", "-o", "--output"},
     "ir": {"-m", "--manifest", "-o", "--output", "--pretty"},
     "compile": {"-m", "--manifest", "-o", "--output", "-b", "--backend"},
+    "diff": {"-p", "--prices", "-f", "--format"},
+    "calc": {"-m", "--manifest", "-c", "--config", "-f", "--format", "-o", "--output"},
+    "spec": {"compile", "-m", "--manifest", "--map", "-o", "--output"},
+    "import": {"-i", "--input", "-o", "--output"},
     "ext": {"list", "install", "link", "uninstall"},
 }
 

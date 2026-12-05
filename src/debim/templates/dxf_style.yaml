@@ -1,0 +1,68 @@
+# deBIM v2.0.0 CAD-Standard-as-Code DXF Style Configuration
+units: mm           # Output DXF units: mm or m
+scale: 100          # Drawing scale denominator (e.g. 100 for 1:100)
+
+text_style:
+  name: "THAI_STD"
+  font: "TH Sarabun New"
+  room_label_height: 250.0
+  grid_bubble_height: 300.0
+  dim_text_height: 180.0
+  room_label_template: "{name}\n{area:.1f} m²"
+
+layers:
+  grid_line:
+    name: "A-GRID"
+    color: 8
+    linetype: "CENTER"
+    lineweight: 18
+  column_cut:
+    name: "S-COLS"
+    color: 1
+    linetype: "CONTINUOUS"
+    lineweight: 50
+  wall_cut:
+    name: "A-WALL"
+    color: 7
+    linetype: "CONTINUOUS"
+    lineweight: 35
+  beam_above:
+    name: "S-BEAM"
+    color: 3
+    linetype: "DASHED"
+    lineweight: 25
+  slab_outline:
+    name: "S-SLAB"
+    color: 9
+    linetype: "CONTINUOUS"
+    lineweight: 18
+  opening:
+    name: "A-DOOR-WIND"
+    color: 4
+    linetype: "CONTINUOUS"
+    lineweight: 25
+  room_label:
+    name: "A-ANNO-TEXT"
+    color: 2
+    linetype: "CONTINUOUS"
+    lineweight: 18
+  dimension:
+    name: "A-ANNO-DIMS"
+    color: 6
+    linetype: "CONTINUOUS"
+    lineweight: 18
+
+hatches:
+  IfcColumn:
+    pattern: "SOLID"
+    scale: 1.0
+    color: 8
+  IfcWall:
+    pattern: "ANSI31"
+    scale: 20.0
+    color: 8
+
+blocks:
+  library_dxf: null   # Optional path to office_blocks.dxf
+  IfcDoor: "DOOR_900"
+  IfcWindow: "WIN_1200"

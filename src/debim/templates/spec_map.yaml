@@ -1,0 +1,42 @@
+# deBIM v2.0.0 Specification Book Mapping (MasterFormat -> Markdown)
+document:
+  title: "Architectural & Structural Outline Specification"
+  standard: "CSI MasterFormat / DPT Thailand"
+  author: "deBIM Spec Compiler"
+
+materials:
+  CONC_240:
+    division: "03 30 00"
+    title: "Cast-in-Place Concrete (240 ksc)"
+    standard: "TIS 213-2560 / ACI 318"
+    description: "Normal-weight structural concrete with minimum 28-day cylinder compressive strength fc' = 240 ksc (24 MPa), slump 100 ± 25 mm."
+    execution:
+      - "Vibrate continuously during placement to eliminate honeycombing."
+      - "Cure continuously for minimum 7 days using wet burlap or curing compound."
+  BRICK_WALL:
+    division: "04 22 00"
+    title: "Autoclaved Aerated Concrete (AAC) Masonry"
+    standard: "TIS 1505-2541"
+    description: "Lightweight AAC masonry blocks, nominal thickness 100 mm, laid with thin-bed polymer-modified mortar."
+    execution:
+      - "Install lintel beams and stiffener columns at openings and every 3.0 m span."
+      - "Apply 2 coats of cement-sand plaster (15 mm) on both faces."
+  STEEL_ROOF:
+    division: "05 12 00"
+    title: "Structural Steel Roof Framing"
+    standard: "TIS 1227 / ASTM A36"
+    description: "Cold-formed / hot-rolled structural steel trusses and purlins coated with 2 coats of zinc-chromate primer."
+    execution:
+      - "All field welds to be full-penetration or continuous fillet per structural drawings."
+
+classes:
+  IfcDoor:
+    division: "08 11 00"
+    title: "Doors and Frames"
+    standard: "TIS / ANSI A250.8"
+    description: "Complete door assemblies including frame, leaf, hinges, and lever lockset."
+  IfcWindow:
+    division: "08 51 00"
+    title: "Aluminum Windows & Glazing"
+    standard: "TIS 218 / ASTM E1300"
+    description: "Powder-coated aluminum frames (1.5 mm min wall thickness) with 6 mm tempered clear glass."

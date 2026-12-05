@@ -1,0 +1,197 @@
+use debim_core::{
+    calculate_qto, calculate_qto_with_formulas, compile_spec_markdown, compile_to_native_ifc4,
+    diff_manifests, export_qto_csv, format_diff_markdown, generate_boq, resolve_manifest,
+    run_calc, run_full_audit, run_full_audit_with_rules, to_json_ir_string, validate_manifest,
+    CalcConfig, ComplianceRules, PriceCatalog, ProjectManifest, QtoFormulas, SpecMap,
+};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+
+fn parse_manifest_str(yaml_str: &str) -> PyResult<ProjectManifest> {
+    serde_yaml::from_str::<ProjectManifest>(yaml_str)
+        .map_err(|e| PyValueError::new_err(format!("Failed to parse .debim YAML: {}", e)))
+}
+
+#[pyfunction]
+fn core_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[pyfunction]
+fn validate_yaml(yaml_str: &str) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let report = validate_manifest(&manifest);
+    serde_json::to_string(&report)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+#[pyo3(signature = (yaml_str, formulas_yaml=None))]
+fn qto_yaml(yaml_str: &str, formulas_yaml: Option<&str>) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let resolved = resolve_manifest(&manifest);
+    let summary = if let Some(f_str) = formulas_yaml {
+        let formulas: QtoFormulas = serde_yaml::from_str(f_str)
+            .map_err(|e| PyValueError::new_err(format!("Invalid formulas YAML: {}", e)))?;
+        calculate_qto_with_formulas(&resolved, &formulas)
+    } else {
+        calculate_qto(&resolved)
+    };
+    serde_json::to_string(&summary)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+#[pyo3(signature = (yaml_str, formulas_yaml=None))]
+fn qto_csv_yaml(yaml_str: &str, formulas_yaml: Option<&str>) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let resolved = resolve_manifest(&manifest);
+    let summary = if let Some(f_str) = formulas_yaml {
+        let formulas: QtoFormulas = serde_yaml::from_str(f_str)
+            .map_err(|e| PyValueError::new_err(format!("Invalid formulas YAML: {}", e)))?;
+        calculate_qto_with_formulas(&resolved, &formulas)
+    } else {
+        calculate_qto(&resolved)
+    };
+    Ok(export_qto_csv(&summary))
+}
+
+#[pyfunction]
+#[pyo3(signature = (yaml_str, prices_yaml=None, factor_f=None))]
+fn boq_yaml(
+    yaml_str: &str,
+    prices_yaml: Option<&str>,
+    factor_f: Option<f64>,
+) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let resolved = resolve_manifest(&manifest);
+    let qto = calculate_qto(&resolved);
+    let catalog = if let Some(p_str) = prices_yaml {
+        let c: PriceCatalog = serde_yaml::from_str(p_str)
+            .map_err(|e| PyValueError::new_err(format!("Invalid prices YAML: {}", e)))?;
+        Some(c)
+    } else {
+        None
+    };
+    let boq = generate_boq(&qto, catalog.as_ref(), factor_f);
+    serde_json::to_string(&boq)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+#[pyo3(signature = (yaml_str, rules_yaml=None))]
+fn audit_yaml(yaml_str: &str, rules_yaml: Option<&str>) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let resolved = resolve_manifest(&manifest);
+    let report = if let Some(r_str) = rules_yaml {
+        let rules: ComplianceRules = serde_yaml::from_str(r_str)
+            .map_err(|e| PyValueError::new_err(format!("Invalid rules YAML: {}", e)))?;
+        run_full_audit_with_rules(&resolved, &rules)
+    } else {
+        run_full_audit(&resolved)
+    };
+    serde_json::to_string(&report)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+#[pyo3(signature = (yaml_str, pretty=false))]
+fn ir_yaml(yaml_str: &str, pretty: bool) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let resolved = resolve_manifest(&manifest);
+    to_json_ir_string(&resolved, pretty)
+        .map_err(|e| PyValueError::new_err(format!("IR serialization error: {}", e)))
+}
+
+#[pyfunction]
+fn compile_ifc4_yaml(yaml_str: &str) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let report = validate_manifest(&manifest);
+    if !report.valid {
+        let err_json = serde_json::to_string(&report).unwrap_or_default();
+        return Err(PyValueError::new_err(format!(
+            "Validation failed with {} errors: {}",
+            report.error_count, err_json
+        )));
+    }
+    let resolved = resolve_manifest(&manifest);
+    Ok(compile_to_native_ifc4(&resolved))
+}
+
+#[pyfunction]
+#[pyo3(signature = (base_yaml, target_yaml, prices_yaml=None))]
+fn diff_yaml(
+    base_yaml: &str,
+    target_yaml: &str,
+    prices_yaml: Option<&str>,
+) -> PyResult<String> {
+    let base_m = parse_manifest_str(base_yaml)?;
+    let target_m = parse_manifest_str(target_yaml)?;
+    let catalog = if let Some(p_str) = prices_yaml {
+        let c: PriceCatalog = serde_yaml::from_str(p_str)
+            .map_err(|e| PyValueError::new_err(format!("Invalid prices YAML: {}", e)))?;
+        Some(c)
+    } else {
+        None
+    };
+    let report = diff_manifests(&resolve_manifest(&base_m), &resolve_manifest(&target_m), catalog.as_ref());
+    serde_json::to_string(&report)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+#[pyo3(signature = (base_yaml, target_yaml, prices_yaml=None))]
+fn diff_markdown_yaml(
+    base_yaml: &str,
+    target_yaml: &str,
+    prices_yaml: Option<&str>,
+) -> PyResult<String> {
+    let base_m = parse_manifest_str(base_yaml)?;
+    let target_m = parse_manifest_str(target_yaml)?;
+    let catalog = if let Some(p_str) = prices_yaml {
+        let c: PriceCatalog = serde_yaml::from_str(p_str)
+            .map_err(|e| PyValueError::new_err(format!("Invalid prices YAML: {}", e)))?;
+        Some(c)
+    } else {
+        None
+    };
+    let report = diff_manifests(&resolve_manifest(&base_m), &resolve_manifest(&target_m), catalog.as_ref());
+    Ok(format_diff_markdown(&report))
+}
+
+#[pyfunction]
+fn calc_yaml(yaml_str: &str, config_yaml: &str) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let resolved = resolve_manifest(&manifest);
+    let cfg: CalcConfig = serde_yaml::from_str(config_yaml)
+        .map_err(|e| PyValueError::new_err(format!("Invalid calc config YAML: {}", e)))?;
+    let report = run_calc(&resolved, &cfg);
+    serde_json::to_string(&report)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+fn spec_compile_yaml(yaml_str: &str, spec_map_yaml: &str) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let resolved = resolve_manifest(&manifest);
+    let spec_map: SpecMap = serde_yaml::from_str(spec_map_yaml)
+        .map_err(|e| PyValueError::new_err(format!("Invalid spec_map YAML: {}", e)))?;
+    Ok(compile_spec_markdown(&manifest, &resolved, &spec_map))
+}
+
+#[pymodule]
+fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(core_version, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(qto_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(qto_csv_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(boq_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(audit_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(ir_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(compile_ifc4_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(diff_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(diff_markdown_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(calc_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(spec_compile_yaml, m)?)?;
+    Ok(())
+}

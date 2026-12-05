@@ -1,5 +1,5 @@
 use colored::Colorize;
-use debim_core::{compile_to_native_ifc4, load_manifest, resolve_manifest};
+use debim_core::{compile_to_native_ifc4, load_manifest, resolve_manifest, validate_manifest, DiagnosticLevel};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
@@ -32,6 +32,22 @@ pub fn execute_compile(
 
     // Default: High-Performance Native Rust STEP compiler
     let manifest = load_manifest(manifest_path).map_err(|e| format!("Failed to parse manifest: {}", e))?;
+    let diag_report = validate_manifest(&manifest);
+    if !diag_report.valid {
+        for d in &diag_report.diagnostics {
+            if d.level == DiagnosticLevel::Error {
+                let elem_str = d.element.as_deref().map(|e| format!(" [{}]", e)).unwrap_or_default();
+                eprintln!("{} [{}]{} ({}): {}", "✖ ERROR".red().bold(), d.code.bold(), elem_str, d.field.dimmed(), d.message);
+                eprintln!("    {} {}", "↳ Hint:".cyan(), d.hint);
+            }
+        }
+        return Err(format!(
+            "IFC compilation aborted: {} validation error(s) found. Run `debim validate -m {} --format json` for full AI diagnostics.",
+            diag_report.error_count,
+            manifest_path.display()
+        ));
+    }
+
     let resolved = resolve_manifest(&manifest);
     let step_content = compile_to_native_ifc4(&resolved);
 
@@ -44,7 +60,11 @@ pub fn execute_compile(
     println!("  • Output File    : {}", output_path.display().to_string().bold());
     println!("  • Backend        : {} (Zero-Dependency ISO-10303-21 STEP)", "Native Rust".green().bold());
     println!("  • Total Columns  : {}", resolved.columns.len());
+    println!("  • Total Beams    : {}", resolved.beams.len());
     println!("  • Total Walls    : {}", resolved.walls.len());
+    println!("  • Total Slabs    : {}", resolved.slabs.len());
+    println!("  • Total Roofs    : {}", resolved.roofs.len());
+    println!("  • Total Spaces   : {}", resolved.spaces.len());
     println!("  • Total Storeys  : {}", resolved.storeys.len());
     println!("{}", "-------------------------------------------------------------------------".dimmed());
     println!("Compiled in {}{}", format!("{:.2?}", elapsed).bold().green(), " (Rust Micro-Core)".dimmed());

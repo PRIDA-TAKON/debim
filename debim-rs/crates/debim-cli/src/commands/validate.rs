@@ -1,9 +1,9 @@
 use colored::Colorize;
-use debim_core::{load_manifest, resolve_manifest};
+use debim_core::{load_manifest, resolve_manifest, validate_manifest, DiagnosticLevel};
 use std::path::Path;
 use std::time::Instant;
 
-pub fn execute_validate(manifest_path: &Path) -> Result<(), String> {
+pub fn execute_validate(manifest_path: &Path, format: &str) -> Result<(), String> {
     let t0 = Instant::now();
 
     if !manifest_path.exists() {
@@ -11,31 +11,33 @@ pub fn execute_validate(manifest_path: &Path) -> Result<(), String> {
     }
 
     let manifest = load_manifest(manifest_path).map_err(|e| format!("Schema validation failed: {}", e))?;
-
-    // Validate radial grid radii are non-negative
-    if let Some(rg) = &manifest.grids.radial {
-        for (axis, &r) in &rg.axes_r {
-            if r < 0.0 {
-                return Err(format!("Invalid radial grid radius: axis '{}' has negative value {}", axis, r));
-            }
-        }
-    }
-    for (grid_name, rg) in &manifest.grids.radial_grids {
-        for (axis, &r) in &rg.axes_r {
-            if r < 0.0 {
-                return Err(format!(
-                    "Invalid radial grid '{}' radius: axis '{}' has negative value {}",
-                    grid_name, axis, r
-                ));
-            }
-        }
-    }
-
+    let report = validate_manifest(&manifest);
     let resolved = resolve_manifest(&manifest);
     let elapsed = t0.elapsed();
 
+    if format.eq_ignore_ascii_case("json") {
+        let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+        println!("{}", json);
+        if !report.valid {
+            return Err(format!(
+                "Validation failed with {} error(s) and {} warning(s).",
+                report.error_count, report.warning_count
+            ));
+        }
+        return Ok(());
+    }
+
     println!("{}", "==================================================".dimmed());
-    println!("{} Manifest is valid!", "✓".green().bold());
+    if report.valid {
+        println!("{} Manifest is valid!", "✓".green().bold());
+    } else {
+        println!(
+            "{} Manifest validation failed ({} error(s), {} warning(s))",
+            "✖".red().bold(),
+            report.error_count,
+            report.warning_count
+        );
+    }
     println!("  Project Name : {}", resolved.project_name.bold().cyan());
     println!("  Storeys      : {}", resolved.storeys.len());
     println!("  Axes (X / Y) : {} / {}", manifest.grids.axes_x.len(), manifest.grids.axes_y.len());
@@ -56,10 +58,40 @@ pub fn execute_validate(manifest_path: &Path) -> Result<(), String> {
     println!("    • Beams    : {}", resolved.beams.len());
     println!("    • Walls    : {}", resolved.walls.len());
     println!("    • Slabs    : {}", resolved.slabs.len());
+    println!("    • Roofs    : {}", resolved.roofs.len());
     println!("    • Spaces   : {}", resolved.spaces.len());
+
+    if !report.diagnostics.is_empty() {
+        println!("{}", "--------------------------------------------------".dimmed());
+        println!("{}", "Diagnostics (AI-Actionable Guide):".bold());
+        for d in &report.diagnostics {
+            let elem_str = d
+                .element
+                .as_deref()
+                .map(|e| format!(" [{}]", e))
+                .unwrap_or_default();
+            match d.level {
+                DiagnosticLevel::Error => {
+                    println!("  {} [{}]{} ({}): {}", "✖ ERROR".red().bold(), d.code.bold(), elem_str, d.field.dimmed(), d.message);
+                }
+                DiagnosticLevel::Warning => {
+                    println!("  {} [{}]{} ({}): {}", "▲ WARN ".yellow().bold(), d.code.bold(), elem_str, d.field.dimmed(), d.message);
+                }
+            }
+            println!("      {} {}", "↳ Hint:".cyan(), d.hint);
+        }
+    }
+
     println!("{}", "--------------------------------------------------".dimmed());
     println!("Validation completed in {}{}", format!("{:.2?}", elapsed).bold().green(), " (Rust Micro-Core)".dimmed());
     println!("{}", "==================================================".dimmed());
+
+    if !report.valid {
+        return Err(format!(
+            "Validation failed with {} error(s). Fix the diagnostics above and re-run.",
+            report.error_count
+        ));
+    }
 
     Ok(())
 }

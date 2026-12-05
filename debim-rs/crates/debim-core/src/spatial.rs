@@ -256,7 +256,230 @@ pub fn resolve_point2d(point_val: &serde_json::Value, grids: &Grids) -> [f64; 2]
     resolve_point2d_with_angle(point_val, grids).0
 }
 
+/// Transforms a local 2D point by rotation (deg) and translation (origin).
+fn transform_local_pt(pt: [f64; 2], origin: [f64; 2], rotation_deg: f64) -> [f64; 2] {
+    let rad = rotation_deg.to_radians();
+    let (sin_r, cos_r) = rad.sin_cos();
+    let rx = pt[0] * cos_r - pt[1] * sin_r;
+    let ry = pt[0] * sin_r + pt[1] * cos_r;
+    [origin[0] + rx, origin[1] + ry]
+}
+
+fn transform_point_value(
+    val: &serde_json::Value,
+    grids: &Grids,
+    origin: [f64; 2],
+    rotation_deg: f64,
+) -> serde_json::Value {
+    let local = resolve_point2d(val, grids);
+    let world = transform_local_pt(local, origin, rotation_deg);
+    serde_json::json!([world[0], world[1]])
+}
+
+/// Expands reusable `components` and `repeat_storeys` rules into a flat, concrete ProjectManifest.
+pub fn expand_manifest(manifest: &ProjectManifest) -> ProjectManifest {
+    if manifest.components.is_empty() && manifest.repeat_storeys.is_empty() {
+        return manifest.clone();
+    }
+
+    let mut out = manifest.clone();
+
+    // 1. Expand Component instances into concrete elements
+    if !manifest.components.is_empty() {
+        let mut expanded_elements = Vec::with_capacity(manifest.elements.len());
+        for (idx, elem) in manifest.elements.iter().enumerate() {
+            if let Some(comp_name) = &elem.component {
+                if let Some(comp_def) = manifest.components.get(comp_name) {
+                    let inst_tag = elem
+                        .tag
+                        .clone()
+                        .unwrap_or_else(|| format!("{}-{}", comp_name, idx + 1));
+                    let inst_placement = elem.placement.clone().unwrap_or_default();
+                    let (base_origin, radial_angle) = inst_placement
+                        .grid
+                        .as_ref()
+                        .map(|g| resolve_point2d_with_angle(g, &manifest.grids))
+                        .unwrap_or(([0.0, 0.0], None));
+                    let origin = [
+                        base_origin[0] + inst_placement.offset_x,
+                        base_origin[1] + inst_placement.offset_y,
+                    ];
+                    let rot_deg = inst_placement.rotation_deg + radial_angle.unwrap_or(0.0);
+                    let inst_storey = inst_placement
+                        .storey
+                        .clone()
+                        .or_else(|| inst_placement.base_storey.clone());
+
+                    for (c_idx, child) in comp_def.elements.iter().enumerate() {
+                        let mut cloned = child.clone();
+                        let child_tag = child
+                            .tag
+                            .clone()
+                            .unwrap_or_else(|| format!("{}-{}", child.class, c_idx + 1));
+                        cloned.tag = Some(format!("{}_{}", inst_tag, child_tag));
+                        if let Some(hw) = &child.host_wall {
+                            cloned.host_wall = Some(format!("{}_{}", inst_tag, hw));
+                        }
+
+                        let mut cp = child.placement.clone().unwrap_or_default();
+                        if cp.storey.is_none() && cp.base_storey.is_none() {
+                            cp.storey = inst_storey.clone();
+                        }
+                        cp.offset_z += inst_placement.offset_z;
+                        cp.rotation_deg += rot_deg;
+
+                        if let Some(g) = &cp.grid {
+                            cp.grid = Some(transform_point_value(g, &manifest.grids, origin, rot_deg));
+                        }
+                        if let Some(fg) = &cp.from_grid {
+                            cp.from_grid = Some(transform_point_value(fg, &manifest.grids, origin, rot_deg));
+                        }
+                        if let Some(tg) = &cp.to_grid {
+                            cp.to_grid = Some(transform_point_value(tg, &manifest.grids, origin, rot_deg));
+                        }
+                        if let Some(pts) = &cp.boundary_points {
+                            cp.boundary_points = Some(
+                                pts.iter()
+                                    .map(|&p| transform_local_pt(p, origin, rot_deg))
+                                    .collect(),
+                            );
+                        } else if let Some(b) = &cp.boundary {
+                            cp.boundary_points = Some(
+                                b.iter()
+                                    .map(|v| {
+                                        let local = resolve_point2d(v, &manifest.grids);
+                                        transform_local_pt(local, origin, rot_deg)
+                                    })
+                                    .collect(),
+                            );
+                            cp.boundary = None;
+                        }
+
+                        cloned.placement = Some(cp);
+                        expanded_elements.push(cloned);
+                    }
+                    continue;
+                }
+            }
+            expanded_elements.push(elem.clone());
+        }
+        out.elements = expanded_elements;
+    }
+
+    // 2. Expand repeat_storeys rules
+    if !manifest.repeat_storeys.is_empty() {
+        for rule in &manifest.repeat_storeys {
+            let mut target_ids: Vec<String> = rule.targets.clone();
+            if let (Some(from_n), Some(to_n)) = (rule.from, rule.to) {
+                let prefix = rule.prefix.as_deref().unwrap_or("L");
+                if from_n <= to_n {
+                    for n in from_n..=to_n {
+                        let sid = format!("{}{}", prefix, n);
+                        if !target_ids.contains(&sid) {
+                            target_ids.push(sid);
+                        }
+                    }
+                }
+            }
+
+            if target_ids.is_empty() {
+                continue;
+            }
+
+            // Look up template storey metadata
+            let tpl_storey = out
+                .spatial_structure
+                .storeys
+                .iter()
+                .find(|s| s.id == rule.template_storey)
+                .cloned();
+            let step_height = rule
+                .height
+                .or_else(|| tpl_storey.as_ref().map(|s| s.height))
+                .unwrap_or(3.5);
+            let mut next_elev = rule.start_elevation.unwrap_or_else(|| {
+                tpl_storey
+                    .as_ref()
+                    .map(|s| s.elevation + s.height)
+                    .unwrap_or(step_height)
+            });
+
+            // Collect template elements snapshot before mutating out.elements
+            let template_elems: Vec<crate::ast::Element> = out
+                .elements
+                .iter()
+                .filter(|e| {
+                    e.placement.as_ref().map_or(false, |p| {
+                        p.storey.as_deref() == Some(rule.template_storey.as_str())
+                            || p.base_storey.as_deref() == Some(rule.template_storey.as_str())
+                    })
+                })
+                .cloned()
+                .collect();
+
+            let pattern = rule.tag_pattern.as_deref().unwrap_or("{tag}_{storey}");
+
+            for target_id in &target_ids {
+                if !out.spatial_structure.storeys.iter().any(|s| &s.id == target_id) {
+                    out.spatial_structure.storeys.push(Storey {
+                        id: target_id.clone(),
+                        name: format!("Storey {}", target_id),
+                        elevation: next_elev,
+                        height: step_height,
+                    });
+                    next_elev += step_height;
+                } else if let Some(existing) = out.spatial_structure.storeys.iter().find(|s| &s.id == target_id) {
+                    next_elev = existing.elevation + existing.height;
+                }
+
+                for (t_idx, tpl_el) in template_elems.iter().enumerate() {
+                    let mut cloned = tpl_el.clone();
+                    let base_tag = tpl_el
+                        .tag
+                        .clone()
+                        .unwrap_or_else(|| format!("{}-{}", tpl_el.class, t_idx + 1));
+                    let new_tag = pattern
+                        .replace("{tag}", &base_tag)
+                        .replace("{storey}", target_id);
+                    cloned.tag = Some(new_tag);
+
+                    if let Some(hw) = &tpl_el.host_wall {
+                        cloned.host_wall = Some(
+                            pattern
+                                .replace("{tag}", hw)
+                                .replace("{storey}", target_id),
+                        );
+                    }
+
+                    if let Some(p) = &mut cloned.placement {
+                        if p.storey.as_deref() == Some(rule.template_storey.as_str()) {
+                            p.storey = Some(target_id.clone());
+                        }
+                        if p.base_storey.as_deref() == Some(rule.template_storey.as_str()) {
+                            p.base_storey = Some(target_id.clone());
+                        }
+                    }
+
+                    out.elements.push(cloned);
+                }
+            }
+        }
+    }
+
+    out.components.clear();
+    out.repeat_storeys.clear();
+    out
+}
+
 pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
+    let expanded_owned;
+    let manifest = if !manifest.components.is_empty() || !manifest.repeat_storeys.is_empty() {
+        expanded_owned = expand_manifest(manifest);
+        &expanded_owned
+    } else {
+        manifest
+    };
+
     let mut resolved = ResolvedManifest {
         project_name: manifest.project.name.clone(),
         storeys: manifest.spatial_structure.storeys.clone(),
@@ -303,7 +526,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         width: w,
                         depth: d,
                         height: h,
-                        rotation_deg: angle_opt.unwrap_or(0.0),
+                        rotation_deg: angle_opt.unwrap_or(0.0) + placement.rotation_deg,
                         material,
                     });
                 }
@@ -615,5 +838,77 @@ elements:
         assert!(ifc.contains("IFCCIRCLE("));
         assert!(ifc.contains("IFCGRIDAXIS('R1'"));
         assert!(ifc.contains("IFCGRIDAXIS('T2'"));
+    }
+
+    #[test]
+    fn test_repeat_storeys_and_reusable_components() {
+        let yaml = r#"
+project:
+  name: "20-Storey Tower Test"
+spatial_structure:
+  storeys:
+    - { id: L1, name: Lobby, elevation: 0.0, height: 4.5 }
+    - { id: L2, name: Typical Base, elevation: 4.5, height: 3.2 }
+grids:
+  axes_x: { "1": 0.0, "2": 6.0 }
+  axes_y: { "A": 0.0, "B": 5.0 }
+components:
+  std_bath:
+    elements:
+      - class: IfcWall
+        tag: W-B1
+        thickness: 0.10
+        placement:
+          from_grid: [0.0, 0.0]
+          to_grid: [2.5, 0.0]
+      - class: IfcSpace
+        tag: SP-B1
+        name: Bathroom
+        height: 2.6
+        placement:
+          boundary_points: [[0.0, 0.0], [2.5, 0.0], [2.5, 2.0], [0.0, 2.0]]
+repeat_storeys:
+  - template_storey: L2
+    prefix: L
+    from: 3
+    to: 6
+    height: 3.2
+elements:
+  - class: IfcColumn
+    tag: C1
+    placement: { grid: ["1", "A"], storey: L1 }
+  - class: IfcColumn
+    tag: C1
+    placement: { grid: ["1", "A"], storey: L2 }
+  - class: ComponentInstance
+    tag: BATH-A
+    component: std_bath
+    placement:
+      grid: ["2", "A"]
+      storey: L2
+      rotation_deg: 90.0
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).expect("parse yaml");
+        let resolved = resolve_manifest(&manifest);
+
+        // Storeys: L1, L2, L3, L4, L5, L6 = 6 storeys
+        assert_eq!(resolved.storeys.len(), 6);
+        let l6 = resolved.storeys.iter().find(|s| s.id == "L6").unwrap();
+        assert!((l6.elevation - (4.5 + 4.0 * 3.2)).abs() < 1e-6);
+
+        // Columns: 1 on L1 + 1 on L2 + 4 repeated (L3..L6) = 6
+        assert_eq!(resolved.columns.len(), 6);
+        assert!(resolved.columns.iter().any(|c| c.tag == "C1_L6" && c.storey == "L6"));
+
+        // Component walls & spaces: 1 on L2 + 4 repeated (L3..L6) = 5 each
+        assert_eq!(resolved.walls.len(), 5);
+        assert_eq!(resolved.spaces.len(), 5);
+        // Rotated 90 deg at origin (6, 0): local (2.5, 0) -> (6, 2.5)
+        let w_l2 = resolved.walls.iter().find(|w| w.tag == "BATH-A_W-B1").unwrap();
+        assert!((w_l2.start[0] - 6.0).abs() < 1e-6);
+        assert!((w_l2.start[1] - 0.0).abs() < 1e-6);
+        assert!((w_l2.end[0] - 6.0).abs() < 1e-6);
+        assert!((w_l2.end[1] - 2.5).abs() < 1e-6);
+        assert!(resolved.spaces.iter().any(|s| s.tag == "BATH-A_SP-B1_L5" && (s.area - 5.0).abs() < 1e-6));
     }
 }

@@ -1,0 +1,29 @@
+# deBIM v2.0.0 Electrical Load Calculation Config (EIT / NEC Standard)
+standard: "EIT-2001 / NEC"
+discipline: electrical
+
+voltage_v: 230.0
+phase: 3
+power_factor: 0.85
+safety_margin: 1.25
+
+va_per_sqm:
+  default: 35.0
+  Bedroom: 30.0
+  Living: 40.0
+  Kitchen: 60.0
+  Bathroom: 25.0
+  Office: 50.0
+  Corridor: 15.0
+  Server: 250.0
+
+demand_factors:
+  - up_to_va: 3000.0
+    factor: 1.0
+  - up_to_va: 120000.0
+    factor: 0.35
+  - up_to_va: 1000000000.0
+    factor: 0.25
+
+standard_breaker_amps: [16, 20, 32, 40, 50, 63, 100, 125, 160, 200, 250, 400, 630]
+standard_transformer_kva: [50, 100, 160, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000]

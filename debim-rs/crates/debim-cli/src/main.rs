@@ -11,15 +11,30 @@ fn main() {
     let cli = Cli::parse();
 
     let result = match cli.command {
-        Commands::Validate { manifest } => commands::execute_validate(&manifest),
+        Commands::Init { dir, template, force } => commands::execute_init(&dir, &template, force),
+        Commands::Schema { format } => commands::execute_schema(&format),
+        Commands::Validate { manifest, format } => commands::execute_validate(&manifest, &format),
         Commands::Audit { manifest, rules } => commands::execute_audit(&manifest, rules.as_deref()),
-        Commands::Qto { manifest, format } => commands::execute_qto(&manifest, &format),
+        Commands::Qto { manifest, format, formulas } => {
+            commands::execute_qto(&manifest, &format, formulas.as_deref())
+        }
         Commands::Boq { manifest, prices, factor_f, output } => {
             commands::execute_boq(&manifest, prices.as_deref(), factor_f, output.as_deref())
         }
         Commands::Compile { manifest, output, backend } => {
             commands::execute_compile(&manifest, &output, &backend)
         }
+        Commands::Diff { base, target, prices, format } => {
+            commands::execute_diff(&base, &target, prices.as_deref(), &format)
+        }
+        Commands::Calc { manifest, config, format, output } => {
+            commands::execute_calc(&manifest, &config, &format, output.as_deref())
+        }
+        Commands::Spec { subcmd } => match subcmd {
+            args::SpecCommands::Compile { manifest, map, output } => {
+                commands::execute_spec_compile(&manifest, &map, output.as_deref())
+            }
+        },
         Commands::Import { input, output } => {
             commands::execute_import(&input, &output)
         }

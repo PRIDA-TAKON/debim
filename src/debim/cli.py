@@ -3412,6 +3412,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_draw_dxf.add_argument("--cut-offset-z", type=float, default=1.20, help="Cut-plane elevation offset above storey")
     p_draw_dxf.set_defaults(func=cmd_draw_export_dxf)
 
+    def _cmd_draw_styled_dxf(args):
+        from debim.document import readfile
+        doc = readfile(args.manifest)
+        out = doc.export_dxf(args.output, style=args.style, storey=args.storey)
+        console.print(f"[bold green]✓ Styled 2D DXF exported to {out}[/bold green]")
+
+    p_draw_styled_dxf = draw_subparsers.add_parser("dxf", help="Direct .debim -> styled 2D DXF using dxf_style.yaml")
+    p_draw_styled_dxf.add_argument("-m", "--manifest", default="project.debim", help="Path to .debim manifest")
+    p_draw_styled_dxf.add_argument("--style", help="Path to dxf_style.yaml")
+    p_draw_styled_dxf.add_argument("-s", "--storey", help="Target storey ID")
+    p_draw_styled_dxf.add_argument("-o", "--output", default="dist/plan_styled.dxf", help="Output DXF file path")
+    p_draw_styled_dxf.set_defaults(func=_cmd_draw_styled_dxf)
+
     p_draw_vqa = draw_subparsers.add_parser("generate-vqa", help="Generate 2D Construction Blueprint VQA MCQ Dataset")
     p_draw_vqa.add_argument("-m", "--manifest", help="Path to project manifest")
     p_draw_vqa.add_argument("-o", "--output", default="dist/vqa_dataset.json", help="Output VQA dataset JSON path")

@@ -8,6 +8,8 @@ dist/
 build/
 *.egg-info/
 src/debim/_bin/
+src/debim/_core.*
+debim-rs/target/
 
 # Virtual Environments
 .venv/

@@ -1,0 +1,82 @@
+# deBIM v2.0.0 Starter Project (2-Storey House)
+project:
+  id: "HOUSE-001"
+  name: "Starter Modern House"
+
+spatial_structure:
+  storeys:
+    - { id: L1, name: "Ground Floor", elevation: 0.0, height: 3.2 }
+    - { id: L2, name: "Second Floor", elevation: 3.2, height: 3.0 }
+
+grids:
+  axes_x:
+    "1": 0.0
+    "2": 4.0
+    "3": 8.0
+  axes_y:
+    "A": 0.0
+    "B": 4.0
+    "C": 8.0
+
+materials:
+  - { id: CONC_240, name: "Ready-Mix Concrete 240 ksc", category: concrete }
+  - { id: BRICK_WALL, name: "AAC Masonry Block 10cm", category: masonry }
+  - { id: STEEL_ROOF, name: "Structural Steel Roof", category: steel }
+
+elements:
+  # Ground Floor Columns
+  - { class: IfcColumn, tag: C1-1A, material: CONC_240, profile: { width: 0.25, depth: 0.25 }, placement: { grid: ["1", "A"], storey: L1 } }
+  - { class: IfcColumn, tag: C1-2A, material: CONC_240, profile: { width: 0.25, depth: 0.25 }, placement: { grid: ["2", "A"], storey: L1 } }
+  - { class: IfcColumn, tag: C1-3A, material: CONC_240, profile: { width: 0.25, depth: 0.25 }, placement: { grid: ["3", "A"], storey: L1 } }
+  - { class: IfcColumn, tag: C1-1C, material: CONC_240, profile: { width: 0.25, depth: 0.25 }, placement: { grid: ["1", "C"], storey: L1 } }
+  - { class: IfcColumn, tag: C1-2C, material: CONC_240, profile: { width: 0.25, depth: 0.25 }, placement: { grid: ["2", "C"], storey: L1 } }
+  - { class: IfcColumn, tag: C1-3C, material: CONC_240, profile: { width: 0.25, depth: 0.25 }, placement: { grid: ["3", "C"], storey: L1 } }
+
+  # Ground Floor Beams
+  - { class: IfcBeam, tag: B1-A1, material: CONC_240, profile: { width: 0.20, depth: 0.40 }, placement: { from_grid: ["1", "A"], to_grid: ["3", "A"], storey: L1 } }
+  - { class: IfcBeam, tag: B1-C1, material: CONC_240, profile: { width: 0.20, depth: 0.40 }, placement: { from_grid: ["1", "C"], to_grid: ["3", "C"], storey: L1 } }
+
+  # Ground Floor Slab
+  - class: IfcSlab
+    tag: S1-MAIN
+    material: CONC_240
+    thickness: 0.15
+    placement:
+      storey: L1
+      boundary: [["1", "A"], ["3", "A"], ["3", "C"], ["1", "C"]]
+
+  # Exterior Walls
+  - { class: IfcWall, tag: W1-SOUTH, material: BRICK_WALL, thickness: 0.15, height: 3.2, placement: { from_grid: ["1", "A"], to_grid: ["3", "A"], storey: L1 } }
+  - { class: IfcWall, tag: W1-NORTH, material: BRICK_WALL, thickness: 0.15, height: 3.2, placement: { from_grid: ["1", "C"], to_grid: ["3", "C"], storey: L1 } }
+  - { class: IfcWall, tag: W1-WEST,  material: BRICK_WALL, thickness: 0.15, height: 3.2, placement: { from_grid: ["1", "A"], to_grid: ["1", "C"], storey: L1 } }
+  - { class: IfcWall, tag: W1-EAST,  material: BRICK_WALL, thickness: 0.15, height: 3.2, placement: { from_grid: ["3", "A"], to_grid: ["3", "C"], storey: L1 } }
+
+  # Doors & Windows
+  - { class: IfcDoor, tag: D-01, host_wall: W1-SOUTH, overall_width: 1.0, overall_height: 2.1, placement: { storey: L1 } }
+  - { class: IfcWindow, tag: WIN-01, host_wall: W1-NORTH, overall_width: 1.5, overall_height: 1.2, sill_height: 0.9, placement: { storey: L1 } }
+
+  # Habitable Spaces
+  - class: IfcSpace
+    tag: SP-LIVING
+    name: "Living"
+    height: 2.8
+    placement:
+      storey: L1
+      boundary: [["1", "A"], ["2", "A"], ["2", "C"], ["1", "C"]]
+  - class: IfcSpace
+    tag: SP-KITCHEN
+    name: "Kitchen"
+    height: 2.8
+    placement:
+      storey: L1
+      boundary: [["2", "A"], ["3", "A"], ["3", "C"], ["2", "C"]]
+
+  # Roof
+  - class: IfcRoof
+    tag: RF-MAIN
+    material: STEEL_ROOF
+    roof_type: GABLE
+    pitch_deg: 25.0
+    placement:
+      storey: L2
+      boundary: [["1", "A"], ["3", "A"], ["3", "C"], ["1", "C"]]

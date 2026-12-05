@@ -1,0 +1,21 @@
+# deBIM v2.0.0 Starter QTO Formulas (User-Customizable Waste & Material Ratios)
+concrete_waste_pct: 5.0
+formwork_waste_pct: 5.0
+rebar_waste_pct: 10.0
+
+rebar_ratio_kg_per_m3:
+  IfcColumn: 140.0
+  IfcBeam: 120.0
+  IfcSlab: 85.0
+  IfcWall: 60.0
+  IfcStair: 120.0
+
+roof_steel_kg_per_m2: 18.0
+stair_formwork_m2_per_m3: 8.5
+
+wall_masonry:
+  bricks_per_sqm: 140
+  mortar_m3_per_sqm: 0.025
+  plaster_sides: 2
+  paint_coats: 2
+  paint_m2_per_liter: 10.0

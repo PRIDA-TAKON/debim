@@ -1,0 +1,32 @@
+# deBIM v2.0.0 Structural Engineering Calculation Config (ACI 318 / EIT Standard)
+standard: "EIT-1008 / ACI-318"
+discipline: structural
+
+load_factors:
+  dead: 1.4
+  live: 1.7
+
+unit_weights_kn_per_m3:
+  concrete: 24.0
+  masonry: 18.0
+  steel: 78.5
+
+surface_loads_kn_per_m2:
+  superimposed_dead: 1.5
+  default_live: 2.0
+  roof_live: 0.5
+  space_live_overrides:
+    Office: 2.5
+    Corridor: 3.0
+    Storage: 5.0
+    Bedroom: 1.5
+    Living: 2.0
+
+material_strengths_mpa:
+  fc_prime: 24.0
+  fy: 400.0
+
+limits:
+  max_beam_span_to_depth_ratio: 16.0
+  min_column_capacity_ratio: 1.0
+  column_axial_phi: 0.65

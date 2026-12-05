@@ -4,7 +4,7 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(
     name = "debim",
-    version = "2.0.0-alpha.1",
+    version = "2.0.0-rc.1",
     about = "High-Performance Rust Core & Extensible OpenBIM CLI for AI Agents and Engineers",
     long_about = "debim CLI v2.0 - Powered by a high-performance Rust micro-core and pluggable multi-language extension ecosystem."
 )]
@@ -15,11 +15,37 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
+    /// Scaffolds a new deBIM v2.0 project directory with starter .debim & YAML templates
+    Init {
+        /// Target directory to initialize (defaults to current directory)
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+
+        /// Project template: house or radial
+        #[arg(short = 't', long = "template", default_value = "house")]
+        template: String,
+
+        /// Overwrite existing files if present
+        #[arg(long = "force", default_value_t = false)]
+        force: bool,
+    },
+
+    /// Prints a compact, zero-shot AI-friendly .debim specification or JSON Schema
+    Schema {
+        /// Output format: text (compact AI spec) or json (JSON Schema)
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+    },
+
     /// Validates a .debim or project.yaml manifest for structural and schema integrity
     Validate {
         /// Path to the project manifest (e.g. project.yaml or house.debim)
         #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
         manifest: PathBuf,
+
+        /// Output format: text or json (machine-readable AI diagnostics)
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
     },
 
     /// Performs structural continuity, floating column, and building code compliance audit
@@ -42,6 +68,10 @@ pub enum Commands {
         /// Output format: table, json, csv
         #[arg(short = 'f', long = "format", default_value = "table")]
         format: String,
+
+        /// Optional custom formulas.yaml / formulas.json for waste & material ratios
+        #[arg(long = "formulas")]
+        formulas: Option<PathBuf>,
     },
 
     /// Computes Bill of Quantities (BOQ) with pricing catalog and Thai Factor F
@@ -93,6 +123,48 @@ pub enum Commands {
         backend: String,
     },
 
+    /// Compares two .debim manifests and reports added/removed/modified elements, QTO & BOQ deltas
+    Diff {
+        /// Base manifest file (v1)
+        base: PathBuf,
+
+        /// Target manifest file (v2)
+        target: PathBuf,
+
+        /// Optional price catalog (YAML/JSON) for BOQ cost delta
+        #[arg(short = 'p', long = "prices")]
+        prices: Option<PathBuf>,
+
+        /// Output format: text, markdown, json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+    },
+
+    /// Runs user-customizable structural or electrical calculations over JSON IR
+    Calc {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Path to calc_structural.yaml or calc_electrical.yaml
+        #[arg(short = 'c', long = "config")]
+        config: PathBuf,
+
+        /// Output format: text, json, markdown
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+
+        /// Optional output file path
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+    },
+
+    /// Specification book compiler (spec_map.yaml -> Markdown)
+    Spec {
+        #[command(subcommand)]
+        subcmd: SpecCommands,
+    },
+
     /// Imports an IFC file (IFC4/IFC2X3) and converts it to declarative .debim / project.yaml
     Import {
         /// Path to the input IFC file
@@ -113,6 +185,24 @@ pub enum Commands {
     /// External subcommand fallback: dispatches to debim-<name> extension
     #[command(external_subcommand)]
     External(Vec<String>),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SpecCommands {
+    /// Compiles a Markdown Specification Book from manifest materials + spec_map.yaml
+    Compile {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Path to spec_map.yaml
+        #[arg(long = "map", default_value = "spec_map.yaml")]
+        map: PathBuf,
+
+        /// Output Markdown file path (prints to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand, Debug)]

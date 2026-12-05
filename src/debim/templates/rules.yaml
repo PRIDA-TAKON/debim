@@ -1,0 +1,12 @@
+# deBIM v2.0.0 Custom Building Code Compliance Rules (Default: Thai Ministerial Regulation No. 55)
+profile: "TH_MR55"
+min_ceiling_height_m: 2.40
+min_room_area_sqm: 8.0
+min_stair_width_m: 0.90
+min_door_width_m: 0.70
+floating_column_tolerance_m: 0.20
+clash_volume_threshold_m3: 0.05
+check_ceiling_height: true
+check_floating_columns: true
+check_clashes: true
+severity_overrides: {}
