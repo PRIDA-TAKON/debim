@@ -233,7 +233,8 @@ def run_stress_test(
     fail_count = 0
     timeout_count = 0
 
-    with ProcessPoolExecutor(max_workers=workers) as executor:
+    executor = ProcessPoolExecutor(max_workers=workers)
+    try:
         futures = {}
         for idx, ifc_f in enumerate(pending_files):
             task = (str(ifc_f), str(temp_work_dir), idx)
@@ -320,6 +321,17 @@ def run_stress_test(
             elapsed_m = (time.time() - t_batch_start) / 60
             eta_m = (elapsed_m / completed_tasks) * (total_tasks - completed_tasks) if completed_tasks > 0 else 0
             print(f"[{completed_tasks:>3}/{total_tasks}] ({pct:5.1f}%) [{res['status']:<15}] {fname} | Ret: {res['retention_rate_pct']:.1f}% | Time: {res['duration_sec']:.1f}s | ETA: {eta_m:.1f}m")
+    finally:
+        # Force-terminate any hung C++ worker processes so shutdown does not block forever
+        procs = getattr(executor, "_processes", None)
+        if procs:
+            for p in list(procs.values()):
+                try:
+                    if p.is_alive():
+                        p.kill()
+                except Exception:
+                    pass
+        executor.shutdown(wait=False, cancel_futures=True)
 
     # Generate Export CSV and Markdown summary
     export_analytics(conn, output_dir)
