@@ -11,6 +11,7 @@ pub mod qto;
 pub mod schema;
 pub mod spec;
 pub mod validate;
+pub mod view;
 
 pub use audit::*;
 pub use boq::*;
@@ -25,3 +26,4 @@ pub use qto::*;
 pub use schema::*;
 pub use spec::*;
 pub use validate::*;
+pub use view::*;

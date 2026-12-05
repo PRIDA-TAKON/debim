@@ -165,6 +165,17 @@ pub enum Commands {
         subcmd: SpecCommands,
     },
 
+    /// Generates a standalone Three.js InstancedMesh 3D HTML viewer directly from .debim (Zero-Python)
+    View {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output HTML viewer file path
+        #[arg(short = 'o', long = "output", default_value = "viewer.html")]
+        output: PathBuf,
+    },
+
     /// Imports an IFC file (IFC4/IFC2X3) and converts it to declarative .debim / project.yaml
     Import {
         /// Path to the input IFC file

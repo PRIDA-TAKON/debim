@@ -35,6 +35,7 @@ fn main() {
                 commands::execute_spec_compile(&manifest, &map, output.as_deref())
             }
         },
+        Commands::View { manifest, output } => commands::execute_view(&manifest, &output),
         Commands::Import { input, output } => {
             commands::execute_import(&input, &output)
         }

@@ -37,6 +37,7 @@ _RUST_SUPPORTED_FLAGS = {
     "diff": {"-p", "--prices", "-f", "--format"},
     "calc": {"-m", "--manifest", "-c", "--config", "-f", "--format", "-o", "--output"},
     "spec": {"compile", "-m", "--manifest", "--map", "-o", "--output"},
+    "view": {"-m", "--manifest", "-o", "--output"},
     "import": {"-i", "--input", "-o", "--output"},
     "ext": {"list", "install", "link", "uninstall"},
 }
