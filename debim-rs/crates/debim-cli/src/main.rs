@@ -12,7 +12,7 @@ fn main() {
 
     let result = match cli.command {
         Commands::Validate { manifest } => commands::execute_validate(&manifest),
-        Commands::Audit { manifest } => commands::execute_audit(&manifest),
+        Commands::Audit { manifest, rules } => commands::execute_audit(&manifest, rules.as_deref()),
         Commands::Qto { manifest, format } => commands::execute_qto(&manifest, &format),
         Commands::Boq { manifest, prices, factor_f, output } => {
             commands::execute_boq(&manifest, prices.as_deref(), factor_f, output.as_deref())

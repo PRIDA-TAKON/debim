@@ -1,5 +1,11 @@
-use crate::spatial::{ResolvedBeam, ResolvedColumn, ResolvedManifest, ResolvedSpace, ResolvedWall};
+use crate::spatial::{
+    ResolvedBeam, ResolvedColumn, ResolvedManifest, ResolvedOpening, ResolvedSpace, ResolvedStair,
+    ResolvedWall,
+};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum IssueSeverity {
@@ -16,8 +22,58 @@ pub struct AuditIssue {
     pub element_tag: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ComplianceRules {
+    pub profile: String,
+    pub min_ceiling_height_m: f64,
+    pub min_room_area_sqm: Option<f64>,
+    pub min_stair_width_m: Option<f64>,
+    pub min_door_width_m: Option<f64>,
+    pub floating_column_tolerance_m: f64,
+    pub clash_volume_threshold_m3: f64,
+    pub check_ceiling_height: bool,
+    pub check_floating_columns: bool,
+    pub check_clashes: bool,
+    pub severity_overrides: HashMap<String, IssueSeverity>,
+}
+
+impl Default for ComplianceRules {
+    fn default() -> Self {
+        Self {
+            profile: "TH_MR55".to_string(),
+            min_ceiling_height_m: 2.40,
+            min_room_area_sqm: None,
+            min_stair_width_m: Some(0.90),
+            min_door_width_m: Some(0.70),
+            floating_column_tolerance_m: 0.20,
+            clash_volume_threshold_m3: 0.05,
+            check_ceiling_height: true,
+            check_floating_columns: true,
+            check_clashes: true,
+            severity_overrides: HashMap::new(),
+        }
+    }
+}
+
+/// Loads custom compliance rules from a YAML or JSON file (missing fields fall back to TH_MR55 defaults).
+pub fn load_compliance_rules<P: AsRef<Path>>(path: P) -> Result<ComplianceRules, String> {
+    let path = path.as_ref();
+    let content = fs::read_to_string(path)
+        .map_err(|e| format!("Failed to read rules file '{}': {}", path.display(), e))?;
+
+    if path.extension().and_then(|s| s.to_str()) == Some("json") {
+        serde_json::from_str(&content)
+            .map_err(|e| format!("Invalid JSON in rules file '{}': {}", path.display(), e))
+    } else {
+        serde_yaml::from_str(&content)
+            .map_err(|e| format!("Invalid YAML in rules file '{}': {}", path.display(), e))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AuditReport {
+    pub profile: String,
     pub total_checks: usize,
     pub passed_count: usize,
     pub warning_count: usize,
@@ -63,8 +119,73 @@ pub fn check_minimum_ceiling_height(spaces: &[ResolvedSpace], min_h: f64) -> Vec
     issues
 }
 
+/// Checks minimum habitable room area if configured in rules
+pub fn check_minimum_room_area(spaces: &[ResolvedSpace], min_area: f64) -> Vec<AuditIssue> {
+    let mut issues = Vec::new();
+    for sp in spaces {
+        if sp.area > 0.0 && sp.area < min_area {
+            issues.push(AuditIssue {
+                severity: IssueSeverity::Error,
+                rule_id: "MIN_ROOM_AREA".to_string(),
+                message: format!(
+                    "ห้อง '{}' (Tag: {}) มีพื้นที่ {:.2} ตร.ม. ต่ำกว่าเกณฑ์ขั้นต่ำ {:.2} ตร.ม.",
+                    sp.name, sp.tag, sp.area, min_area
+                ),
+                element_tag: Some(sp.tag.clone()),
+            });
+        }
+    }
+    issues
+}
+
+/// Checks minimum stair width (e.g. Thai MR 55 >= 0.90m for residential)
+pub fn check_minimum_stair_width(stairs: &[ResolvedStair], min_width: f64) -> Vec<AuditIssue> {
+    let mut issues = Vec::new();
+    for st in stairs {
+        if st.width < min_width {
+            issues.push(AuditIssue {
+                severity: IssueSeverity::Error,
+                rule_id: "MIN_STAIR_WIDTH".to_string(),
+                message: format!(
+                    "บันได '{}' มีความกว้างสุทธิ {:.2} ม. ต่ำกว่าเกณฑ์ขั้นต่ำ {:.2} ม.",
+                    st.tag, st.width, min_width
+                ),
+                element_tag: Some(st.tag.clone()),
+            });
+        }
+    }
+    issues
+}
+
+/// Checks minimum door width (e.g. Thai MR 55 >= 0.70m)
+pub fn check_minimum_door_width(openings: &[ResolvedOpening], min_width: f64) -> Vec<AuditIssue> {
+    let mut issues = Vec::new();
+    for op in openings {
+        if op.class == "IfcDoor" && op.width < min_width {
+            issues.push(AuditIssue {
+                severity: IssueSeverity::Error,
+                rule_id: "MIN_DOOR_WIDTH".to_string(),
+                message: format!(
+                    "ประตู '{}' มีความกว้าง {:.2} ม. ต่ำกว่าเกณฑ์ขั้นต่ำ {:.2} ม.",
+                    op.tag, op.width, min_width
+                ),
+                element_tag: Some(op.tag.clone()),
+            });
+        }
+    }
+    issues
+}
+
 /// Checks structural continuity: upper columns must be supported by lower columns, beams, or ground
 pub fn check_floating_columns(columns: &[ResolvedColumn], beams: &[ResolvedBeam]) -> Vec<AuditIssue> {
+    check_floating_columns_with_tolerance(columns, beams, 0.20)
+}
+
+pub fn check_floating_columns_with_tolerance(
+    columns: &[ResolvedColumn],
+    beams: &[ResolvedBeam],
+    tol: f64,
+) -> Vec<AuditIssue> {
     let mut issues = Vec::new();
     for col in columns {
         // If column is at base elevation (z == 0.0), it sits on ground/foundation -> OK
@@ -76,17 +197,17 @@ pub fn check_floating_columns(columns: &[ResolvedColumn], beams: &[ResolvedBeam]
         let supported_by_col = columns.iter().any(|c_below| {
             let dx = (c_below.x - col.x).abs();
             let dy = (c_below.y - col.y).abs();
-            let is_under = (col.z - (c_below.z + c_below.height)).abs() < 0.2;
+            let is_under = (col.z - (c_below.z + c_below.height)).abs() < tol;
             dx < (col.width / 2.0) && dy < (col.depth / 2.0) && is_under
         });
 
         // Or check if column base sits on a beam
         let supported_by_beam = beams.iter().any(|b| {
-            let is_on_z = (col.z - b.start[2]).abs() < 0.2;
-            let min_x = b.start[0].min(b.end[0]) - 0.2;
-            let max_x = b.start[0].max(b.end[0]) + 0.2;
-            let min_y = b.start[1].min(b.end[1]) - 0.2;
-            let max_y = b.start[1].max(b.end[1]) + 0.2;
+            let is_on_z = (col.z - b.start[2]).abs() < tol;
+            let min_x = b.start[0].min(b.end[0]) - tol;
+            let max_x = b.start[0].max(b.end[0]) + tol;
+            let min_y = b.start[1].min(b.end[1]) - tol;
+            let max_y = b.start[1].max(b.end[1]) + tol;
             is_on_z && col.x >= min_x && col.x <= max_x && col.y >= min_y && col.y <= max_y
         });
 
@@ -110,6 +231,15 @@ pub fn check_clashes(
     columns: &[ResolvedColumn],
     beams: &[ResolvedBeam],
     walls: &[ResolvedWall],
+) -> Vec<AuditIssue> {
+    check_clashes_with_threshold(columns, beams, walls, 0.05)
+}
+
+pub fn check_clashes_with_threshold(
+    columns: &[ResolvedColumn],
+    beams: &[ResolvedBeam],
+    walls: &[ResolvedWall],
+    clash_threshold_m3: f64,
 ) -> Vec<AuditIssue> {
     let mut bboxes = Vec::new();
 
@@ -167,8 +297,8 @@ pub fn check_clashes(
                 let overlap_z = (bboxes[i].max[2].min(bboxes[j].max[2]) - bboxes[i].min[2].max(bboxes[j].min[2])).max(0.0);
                 let overlap_vol = overlap_x * overlap_y * overlap_z;
 
-                // Threshold: significant volumetric clash (> 0.05 m3)
-                if overlap_vol > 0.05 && bboxes[i].class == bboxes[j].class {
+                // Threshold: significant volumetric clash
+                if overlap_vol > clash_threshold_m3 && bboxes[i].class == bboxes[j].class {
                     issues.push(AuditIssue {
                         severity: IssueSeverity::Warning,
                         rule_id: "GEOMETRY_AABB_CLASH".to_string(),
@@ -186,19 +316,71 @@ pub fn check_clashes(
 }
 
 pub fn run_full_audit(resolved: &ResolvedManifest) -> AuditReport {
-    let mut report = AuditReport::default();
+    run_full_audit_with_rules(resolved, &ComplianceRules::default())
+}
+
+pub fn run_full_audit_with_rules(
+    resolved: &ResolvedManifest,
+    rules: &ComplianceRules,
+) -> AuditReport {
+    let mut report = AuditReport {
+        profile: rules.profile.clone(),
+        ..Default::default()
+    };
 
     // 1. Ceiling Height Check
-    let h_issues = check_minimum_ceiling_height(&resolved.spaces, 2.40);
-    report.issues.extend(h_issues);
+    if rules.check_ceiling_height {
+        report
+            .issues
+            .extend(check_minimum_ceiling_height(&resolved.spaces, rules.min_ceiling_height_m));
+    }
 
-    // 2. Floating Column Check
-    let float_issues = check_floating_columns(&resolved.columns, &resolved.beams);
-    report.issues.extend(float_issues);
+    // 2. Room Area Check (optional)
+    if let Some(min_area) = rules.min_room_area_sqm {
+        report
+            .issues
+            .extend(check_minimum_room_area(&resolved.spaces, min_area));
+    }
 
-    // 3. AABB Clash Detection
-    let clash_issues = check_clashes(&resolved.columns, &resolved.beams, &resolved.walls);
-    report.issues.extend(clash_issues);
+    // 3. Stair Width Check (optional)
+    if let Some(min_stair_w) = rules.min_stair_width_m {
+        report
+            .issues
+            .extend(check_minimum_stair_width(&resolved.stairs, min_stair_w));
+    }
+
+    // 4. Door Width Check (optional)
+    if let Some(min_door_w) = rules.min_door_width_m {
+        report
+            .issues
+            .extend(check_minimum_door_width(&resolved.openings, min_door_w));
+    }
+
+    // 5. Floating Column Check
+    if rules.check_floating_columns {
+        report.issues.extend(check_floating_columns_with_tolerance(
+            &resolved.columns,
+            &resolved.beams,
+            rules.floating_column_tolerance_m,
+        ));
+    }
+
+    // 6. AABB Clash Detection
+    if rules.check_clashes {
+        report.issues.extend(check_clashes_with_threshold(
+            &resolved.columns,
+            &resolved.beams,
+            &resolved.walls,
+            rules.clash_volume_threshold_m3,
+        ));
+    }
+
+    // Apply user severity overrides
+    for issue in &mut report.issues {
+        if let Some(sev) = rules.severity_overrides.get(&issue.rule_id) {
+            issue.severity = sev.clone();
+        }
+    }
 
     for issue in &report.issues {
         match issue.severity {
@@ -210,4 +392,72 @@ pub fn run_full_audit(resolved: &ResolvedManifest) -> AuditReport {
 
     report.total_checks = report.issues.len();
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::ProjectManifest;
+    use crate::spatial::resolve_manifest;
+
+    #[test]
+    fn test_custom_compliance_rules_yaml() {
+        let manifest_yaml = r#"
+project:
+  name: "Custom Rules Test"
+spatial_structure:
+  storeys:
+    - id: L1
+      name: Ground
+      elevation: 0.0
+      height: 3.0
+grids:
+  axes_x: { "1": 0.0, "2": 2.0 }
+  axes_y: { "A": 0.0, "B": 3.0 }
+elements:
+  - class: IfcSpace
+    tag: RM-1
+    name: SmallBedroom
+    height: 2.50
+    placement:
+      storey: L1
+      boundary: [["1", "A"], ["2", "A"], ["2", "B"], ["1", "B"]]
+  - class: IfcStair
+    tag: ST-1
+    width: 0.85
+    placement:
+      storey: L1
+  - class: IfcDoor
+    tag: D-1
+    width: 0.75
+    placement:
+      storey: L1
+"#;
+
+        let rules_yaml = r#"
+profile: "CUSTOM_CONDO_2026"
+min_ceiling_height_m: 2.60
+min_room_area_sqm: 8.0
+min_stair_width_m: 0.90
+min_door_width_m: 0.80
+severity_overrides:
+  MIN_DOOR_WIDTH: Warning
+"#;
+
+        let manifest: ProjectManifest = serde_yaml::from_str(manifest_yaml).expect("parse manifest");
+        let resolved = resolve_manifest(&manifest);
+        let rules: ComplianceRules = serde_yaml::from_str(rules_yaml).expect("parse rules");
+
+        // Under default TH_MR55 (2.40m ceiling, no room area limit, 0.70m door), only stair (0.85 < 0.90) fails
+        let default_report = run_full_audit(&resolved);
+        assert_eq!(default_report.profile, "TH_MR55");
+        assert_eq!(default_report.error_count, 1);
+
+        // Under custom rules: ceiling (2.50 < 2.60 -> Error), area (6.0 < 8.0 -> Error),
+        // stair (0.85 < 0.90 -> Error), door (0.75 < 0.80 -> overridden to Warning)
+        let custom_report = run_full_audit_with_rules(&resolved, &rules);
+        assert_eq!(custom_report.profile, "CUSTOM_CONDO_2026");
+        assert_eq!(custom_report.error_count, 3);
+        assert_eq!(custom_report.warning_count, 1);
+    }
 }

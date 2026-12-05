@@ -1,29 +1,38 @@
 use colored::Colorize;
-use debim_core::{load_manifest, resolve_manifest, run_full_audit, IssueSeverity};
+use debim_core::{
+    load_compliance_rules, load_manifest, resolve_manifest, run_full_audit_with_rules,
+    ComplianceRules, IssueSeverity,
+};
 use std::path::Path;
 use std::time::Instant;
 
-pub fn execute_audit(manifest_path: &Path) -> Result<(), String> {
+pub fn execute_audit(manifest_path: &Path, rules_path: Option<&Path>) -> Result<(), String> {
     let t0 = Instant::now();
 
     if !manifest_path.exists() {
         return Err(format!("Manifest file not found: {}", manifest_path.display()));
     }
 
+    let rules = match rules_path {
+        Some(p) => load_compliance_rules(p)?,
+        None => ComplianceRules::default(),
+    };
+
     let manifest = load_manifest(manifest_path).map_err(|e| format!("Failed to parse manifest: {}", e))?;
     let resolved = resolve_manifest(&manifest);
-    let report = run_full_audit(&resolved);
+    let report = run_full_audit_with_rules(&resolved, &rules);
     let elapsed = t0.elapsed();
 
     println!("{}", "=========================================================================".dimmed());
     println!("{} COMPLIANCE & CONTINUITY AUDIT: {}", "⚖️ ".yellow().bold(), resolved.project_name.bold().cyan());
+    println!("  Rule Profile : {}", rules.profile.bold().cyan());
     println!("{}", "=========================================================================".dimmed());
 
     if report.issues.is_empty() {
         println!("{} All structural continuity and building code compliance checks passed!", "✓".green().bold());
         println!("  • No floating columns detected.");
         println!("  • No geometric AABB clashes detected.");
-        println!("  • All room ceiling heights meet minimum clearance (≥ 2.40m).");
+        println!("  • All room ceiling heights meet minimum clearance (≥ {:.2}m).", rules.min_ceiling_height_m);
     } else {
         for issue in &report.issues {
             match issue.severity {

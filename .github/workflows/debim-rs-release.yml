@@ -53,7 +53,11 @@ jobs:
             os: windows-latest
             bin_name: debim.exe
             archive_ext: zip
-          - target: x86_64-unknown-linux-gnu
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            bin_name: debim
+            archive_ext: tar.gz
+          - target: aarch64-unknown-linux-musl
             os: ubuntu-latest
             bin_name: debim
             archive_ext: tar.gz
@@ -62,13 +66,19 @@ jobs:
             bin_name: debim
             archive_ext: tar.gz
           - target: x86_64-apple-darwin
-            os: macos-13
+            os: macos-latest
             bin_name: debim
             archive_ext: tar.gz
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install Linux musl / cross-compile tools
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools gcc-aarch64-linux-gnu
 
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -84,6 +94,8 @@ jobs:
       - name: Build Release Binary
         run: cargo build --release --target ${{ matrix.target }} -p debim-cli
         working-directory: debim-rs
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
 
       - name: Package Artifact (Windows)
         if: matrix.os == 'windows-latest'

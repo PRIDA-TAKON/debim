@@ -27,6 +27,10 @@ pub enum Commands {
         /// Path to the project manifest
         #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
         manifest: PathBuf,
+
+        /// Path to custom building code rules file (YAML/JSON)
+        #[arg(short = 'r', long = "rules")]
+        rules: Option<PathBuf>,
     },
 
     /// Computes Quantitative Take-Off (QTO) for concrete, rebar, and formwork

@@ -1,4 +1,4 @@
-use crate::ast::{Grids, ProjectManifest, Storey};
+use crate::ast::{Grids, ProjectManifest, RadialGrid, Storey};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -12,6 +12,8 @@ pub struct ResolvedColumn {
     pub width: f64,
     pub depth: f64,
     pub height: f64,
+    #[serde(default)]
+    pub rotation_deg: f64,
     pub material: String,
 }
 
@@ -102,6 +104,8 @@ pub struct ResolvedOpening {
 pub struct ResolvedManifest {
     pub project_name: String,
     pub storeys: Vec<Storey>,
+    #[serde(default)]
+    pub grids: Grids,
     pub columns: Vec<ResolvedColumn>,
     pub beams: Vec<ResolvedBeam>,
     pub walls: Vec<ResolvedWall>,
@@ -127,6 +131,23 @@ pub fn calc_shoelace_area(polygon: &[[f64; 2]]) -> f64 {
     (area / 2.0).abs()
 }
 
+/// Extracts the base axis name from an expression like "R1 + 0.50" -> Some("R1").
+fn extract_axis_name(val: &serde_json::Value) -> Option<&str> {
+    let s = val.as_str()?.trim();
+    if let Some((axis, _)) = s.split_once('+') {
+        Some(axis.trim())
+    } else if let Some((axis, _)) = s.split_once('-') {
+        let a = axis.trim();
+        if a.is_empty() {
+            None
+        } else {
+            Some(a)
+        }
+    } else {
+        Some(s)
+    }
+}
+
 /// Resolves a grid expression like "1", "A", "1 + 0.20", "B - 0.50" into exact coordinate.
 pub fn resolve_grid_value(val: &serde_json::Value, grid_axes: &HashMap<String, f64>) -> f64 {
     if let Some(num) = val.as_f64() {
@@ -134,6 +155,14 @@ pub fn resolve_grid_value(val: &serde_json::Value, grid_axes: &HashMap<String, f
     }
     if let Some(s) = val.as_str() {
         let s_trim = s.trim();
+        // Exact axis lookup first (handles numeric axis names like "1", "2")
+        if let Some(&axis_val) = grid_axes.get(s_trim) {
+            return axis_val;
+        }
+        // Fallback to literal number string (e.g. "-30", "12.5")
+        if let Ok(num) = s_trim.parse::<f64>() {
+            return num;
+        }
         // Check for arithmetic expression: "AXIS + OFFSET" or "AXIS - OFFSET"
         if let Some((axis, offset_str)) = s_trim.split_once('+') {
             let base = grid_axes.get(axis.trim()).copied().unwrap_or(0.0);
@@ -143,29 +172,95 @@ pub fn resolve_grid_value(val: &serde_json::Value, grid_axes: &HashMap<String, f
             let base = grid_axes.get(axis.trim()).copied().unwrap_or(0.0);
             let offset: f64 = offset_str.trim().parse().unwrap_or(0.0);
             return base - offset;
-        } else {
-            return grid_axes.get(s_trim).copied().unwrap_or(0.0);
         }
     }
     0.0
 }
 
-/// Resolves a [GX, GY] coordinate tuple
-pub fn resolve_point2d(point_val: &serde_json::Value, grids: &Grids) -> [f64; 2] {
-    if let Some(arr) = point_val.as_array() {
-        if arr.len() >= 2 {
-            let x = resolve_grid_value(&arr[0], &grids.axes_x);
-            let y = resolve_grid_value(&arr[1], &grids.axes_y);
-            return [x, y];
+/// Resolves a polar (r, theta_deg) coordinate on a RadialGrid into Cartesian [x, y] and angle (deg).
+pub fn resolve_radial_point(
+    r_val: &serde_json::Value,
+    theta_val: &serde_json::Value,
+    radial: &RadialGrid,
+) -> ([f64; 2], f64) {
+    let r = resolve_grid_value(r_val, &radial.axes_r);
+    let theta_deg = resolve_grid_value(theta_val, &radial.axes_theta);
+    let theta_rad = theta_deg.to_radians();
+    let x = radial.origin[0] + r * theta_rad.cos();
+    let y = radial.origin[1] + r * theta_rad.sin();
+    ([x, y], theta_deg)
+}
+
+/// Resolves a 2D point from either Cartesian [GX, GY] or Radial ({ r, theta, radial? } / [GR, GT]).
+/// Returns ([x, y], Some(theta_deg)) for radial placements, or ([x, y], None) for Cartesian placements.
+pub fn resolve_point2d_with_angle(point_val: &serde_json::Value, grids: &Grids) -> ([f64; 2], Option<f64>) {
+    // 1. Explicit object syntax: { "r": "R1", "theta": "T2" } or { "radial": "atrium", "r": "R1", "theta": "T2" }
+    if let Some(obj) = point_val.as_object() {
+        if let (Some(r_val), Some(theta_val)) = (obj.get("r"), obj.get("theta")) {
+            let target_radial = obj
+                .get("radial")
+                .and_then(|v| v.as_str())
+                .and_then(|name| grids.radial_grids.get(name))
+                .or(grids.radial.as_ref());
+
+            if let Some(rg) = target_radial {
+                let (pt, angle) = resolve_radial_point(r_val, theta_val, rg);
+                return (pt, Some(angle));
+            } else {
+                // Allow pure numeric polar { r: 5.0, theta: 45.0 } around origin [0, 0]
+                let default_rg = RadialGrid::default();
+                let (pt, angle) = resolve_radial_point(r_val, theta_val, &default_rg);
+                return (pt, Some(angle));
+            }
         }
     }
-    [0.0, 0.0]
+
+    // 2. Tuple syntax: [GX, GY] or [GR, GT]
+    if let Some(arr) = point_val.as_array() {
+        if arr.len() >= 2 {
+            // Check if this tuple matches a radial grid when not present in Cartesian axes
+            let in_cartesian_x = extract_axis_name(&arr[0])
+                .map(|a| grids.axes_x.contains_key(a))
+                .unwrap_or(false);
+            let in_cartesian_y = extract_axis_name(&arr[1])
+                .map(|a| grids.axes_y.contains_key(a))
+                .unwrap_or(false);
+
+            if !in_cartesian_x && !in_cartesian_y {
+                if let Some(rg) = &grids.radial {
+                    let in_radial_r = extract_axis_name(&arr[0])
+                        .map(|a| rg.axes_r.contains_key(a))
+                        .unwrap_or(false);
+                    let in_radial_t = extract_axis_name(&arr[1])
+                        .map(|a| rg.axes_theta.contains_key(a))
+                        .unwrap_or(false);
+
+                    if in_radial_r || in_radial_t {
+                        let (pt, angle) = resolve_radial_point(&arr[0], &arr[1], rg);
+                        return (pt, Some(angle));
+                    }
+                }
+            }
+
+            let x = resolve_grid_value(&arr[0], &grids.axes_x);
+            let y = resolve_grid_value(&arr[1], &grids.axes_y);
+            return ([x, y], None);
+        }
+    }
+
+    ([0.0, 0.0], None)
+}
+
+/// Resolves a [GX, GY] or radial coordinate tuple into [x, y].
+pub fn resolve_point2d(point_val: &serde_json::Value, grids: &Grids) -> [f64; 2] {
+    resolve_point2d_with_angle(point_val, grids).0
 }
 
 pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
     let mut resolved = ResolvedManifest {
         project_name: manifest.project.name.clone(),
         storeys: manifest.spatial_structure.storeys.clone(),
+        grids: manifest.grids.clone(),
         ..Default::default()
     };
 
@@ -183,7 +278,11 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
         match elem.class.as_str() {
             "IfcColumn" => {
                 if let Some(placement) = &elem.placement {
-                    let point = placement.grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0]);
+                    let (point, angle_opt) = placement
+                        .grid
+                        .as_ref()
+                        .map(|g| resolve_point2d_with_angle(g, &manifest.grids))
+                        .unwrap_or(([0.0, 0.0], None));
                     let storey_id = placement.base_storey.as_deref().or(placement.storey.as_deref()).unwrap_or("L1");
                     let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
                     let storey_h = storey_map.get(storey_id).map(|s| s.height).unwrap_or(3.5);
@@ -204,6 +303,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         width: w,
                         depth: d,
                         height: h,
+                        rotation_deg: angle_opt.unwrap_or(0.0),
                         material,
                     });
                 }
@@ -400,4 +500,120 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
     }
 
     resolved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::step_writer::compile_to_native_ifc4;
+
+    #[test]
+    fn test_radial_grid_resolution_and_offsets() {
+        let yaml = r#"
+project:
+  name: "Radial Dome Test"
+spatial_structure:
+  storeys:
+    - id: L1
+      name: Ground
+      elevation: 0.0
+      height: 4.0
+grids:
+  axes_x:
+    "1": 0.0
+    "2": 6.0
+  axes_y:
+    "A": 0.0
+    "B": 5.0
+  radial:
+    origin: [10.0, 20.0]
+    axes_r:
+      R1: 5.0
+      R2: 10.0
+    axes_theta:
+      T1: 0.0
+      T2: 90.0
+      T3: 180.0
+  radial_grids:
+    annex:
+      origin: [50.0, 0.0]
+      axes_r:
+        R1: 4.0
+      axes_theta:
+        T1: 90.0
+elements:
+  - class: IfcColumn
+    tag: C-CART
+    placement:
+      grid: ["2", "B"]
+      storey: L1
+  - class: IfcColumn
+    tag: C-RAD-OBJ
+    placement:
+      grid: { r: "R1 + 1.0", theta: "T2" }
+      storey: L1
+  - class: IfcColumn
+    tag: C-RAD-ARR
+    placement:
+      grid: ["R2", "T1"]
+      storey: L1
+  - class: IfcColumn
+    tag: C-RAD-NAMED
+    placement:
+      grid: { radial: "annex", r: "R1", theta: "T1" }
+      storey: L1
+  - class: IfcWall
+    tag: W-SPOKE
+    placement:
+      from_grid: { r: "R1", theta: "T1" }
+      to_grid: { r: "R2", theta: "T2" }
+      storey: L1
+"#;
+
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).expect("parse yaml");
+        let resolved = resolve_manifest(&manifest);
+
+        assert_eq!(resolved.columns.len(), 4);
+
+        // 1. Cartesian column still works identically
+        let c_cart = &resolved.columns[0];
+        assert!((c_cart.x - 6.0).abs() < 1e-6);
+        assert!((c_cart.y - 5.0).abs() < 1e-6);
+        assert!((c_cart.rotation_deg - 0.0).abs() < 1e-6);
+
+        // 2. Radial object syntax with offset: origin (10,20), r=6.0, theta=90deg -> (10, 26)
+        let c_rad_obj = &resolved.columns[1];
+        assert!((c_rad_obj.x - 10.0).abs() < 1e-6);
+        assert!((c_rad_obj.y - 26.0).abs() < 1e-6);
+        assert!((c_rad_obj.rotation_deg - 90.0).abs() < 1e-6);
+
+        // 3. Radial array shorthand: origin (10,20), r=10.0, theta=0deg -> (20, 20)
+        let c_rad_arr = &resolved.columns[2];
+        assert!((c_rad_arr.x - 20.0).abs() < 1e-6);
+        assert!((c_rad_arr.y - 20.0).abs() < 1e-6);
+        assert!((c_rad_arr.rotation_deg - 0.0).abs() < 1e-6);
+
+        // 4. Named radial grid "annex": origin (50,0), r=4.0, theta=90deg -> (50, 4)
+        let c_named = &resolved.columns[3];
+        assert!((c_named.x - 50.0).abs() < 1e-6);
+        assert!((c_named.y - 4.0).abs() < 1e-6);
+        assert!((c_named.rotation_deg - 90.0).abs() < 1e-6);
+
+        // 5. Wall from (15, 20) to (10, 30) -> length = sqrt(25 + 100) = sqrt(125)
+        assert_eq!(resolved.walls.len(), 1);
+        let wall = &resolved.walls[0];
+        assert!((wall.start[0] - 15.0).abs() < 1e-6);
+        assert!((wall.start[1] - 20.0).abs() < 1e-6);
+        assert!((wall.end[0] - 10.0).abs() < 1e-6);
+        assert!((wall.end[1] - 30.0).abs() < 1e-6);
+        assert!((wall.length - 125.0_f64.sqrt()).abs() < 1e-6);
+
+        // 6. IFC4 STEP export emits IFCGRID (.RADIAL.) and IFCCIRCLE
+        let ifc = compile_to_native_ifc4(&resolved);
+        assert!(ifc.contains("IFCGRID("));
+        assert!(ifc.contains(".RADIAL."));
+        assert!(ifc.contains("IFCCIRCLE("));
+        assert!(ifc.contains("IFCGRIDAXIS('R1'"));
+        assert!(ifc.contains("IFCGRIDAXIS('T2'"));
+    }
 }

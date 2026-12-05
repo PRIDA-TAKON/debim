@@ -3590,13 +3590,17 @@ app = AppWrapper()
 
 
 def main(args: Optional[List[str]] = None):
-    parser = build_parser()
-
     if args is None:
         raw_args = sys.argv[1:]
+        # Hybrid Rust-first fast path for interactive/agent CLI invocations
+        from debim.rust_bridge import try_dispatch_rust
+        rc = try_dispatch_rust(raw_args)
+        if rc is not None:
+            sys.exit(rc)
     else:
         raw_args = list(args)
 
+    parser = build_parser()
     parsed_args = parser.parse_args(raw_args)
 
     if parsed_args.version:

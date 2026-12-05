@@ -60,12 +60,13 @@ all = [
 [project.scripts]
 debim = "debim.cli:app"
 bim = "debim.cli:app"
+debim-rs = "debim.rust_bridge:main_rust"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-debim = ["*.html", "*.css", "**/templates/*.html", "**/styles/*.css"]
+debim = ["*.html", "*.css", "**/templates/*.html", "**/styles/*.css", "_bin/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

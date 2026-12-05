@@ -1,3 +1,4 @@
+use crate::ast::RadialGrid;
 use crate::spatial::{ResolvedColumn, ResolvedManifest, ResolvedWall};
 use std::fmt::Write;
 
@@ -86,8 +87,16 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
     let mut write_column = |col: &ResolvedColumn| {
         let pt = id; id += 1;
         let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, col.x, col.y, col.z);
+        let col_dir_x = if col.rotation_deg.abs() > 1e-6 {
+            let rad = col.rotation_deg.to_radians();
+            let d_id = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},0.));", d_id, rad.cos(), rad.sin());
+            d_id
+        } else {
+            dir_x
+        };
         let pl_axis = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, dir_x);
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, col_dir_x);
         let loc = id; id += 1;
         let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
 
@@ -120,8 +129,17 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
     let mut write_wall = |w: &ResolvedWall| {
         let pt = id; id += 1;
         let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, w.start[0], w.start[1], w.start[2]);
+        let dx = w.end[0] - w.start[0];
+        let dy = w.end[1] - w.start[1];
+        let wall_dir_x = if w.length > 1e-6 {
+            let d_id = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},0.));", d_id, dx / w.length, dy / w.length);
+            d_id
+        } else {
+            dir_x
+        };
         let pl_axis = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, dir_x);
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, wall_dir_x);
         let loc = id; id += 1;
         let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
 
@@ -149,6 +167,74 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
 
     for wall in &resolved.walls {
         write_wall(wall);
+    }
+
+    // Emit IFCGRID for radial grids (circles for UAxes, spokes for VAxes)
+    let mut write_radial_grid = |grid_name: &str, rg: &RadialGrid| {
+        if rg.axes_r.is_empty() && rg.axes_theta.is_empty() {
+            return;
+        }
+        let max_r = rg.axes_r.values().copied().fold(0.0_f64, f64::max).max(1.0);
+
+        let origin_2d = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3}));", origin_2d, rg.origin[0], rg.origin[1]);
+        let ax_2d = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_2d, origin_2d);
+
+        let mut u_axes: Vec<String> = Vec::new();
+        let mut r_entries: Vec<(&String, &f64)> = rg.axes_r.iter().collect();
+        r_entries.sort_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (label, &radius) in r_entries {
+            if radius <= 0.0 {
+                continue;
+            }
+            let circle_id = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCIRCLE(#{},{:.3});", circle_id, ax_2d, radius);
+            let axis_id = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCGRIDAXIS('{}',#{},.T.);", axis_id, label, circle_id);
+            u_axes.push(format!("#{}", axis_id));
+        }
+
+        let mut v_axes: Vec<String> = Vec::new();
+        let mut t_entries: Vec<(&String, &f64)> = rg.axes_theta.iter().collect();
+        t_entries.sort_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (label, &angle_deg) in t_entries {
+            let rad = angle_deg.to_radians();
+            let ex = rg.origin[0] + max_r * rad.cos();
+            let ey = rg.origin[1] + max_r * rad.sin();
+            let end_pt = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3}));", end_pt, ex, ey);
+            let poly_id = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCPOLYLINE((#{},#{}));", poly_id, origin_2d, end_pt);
+            let axis_id = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCGRIDAXIS('{}',#{},.T.);", axis_id, label, poly_id);
+            v_axes.push(format!("#{}", axis_id));
+        }
+
+        let grid_loc = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", grid_loc, axis3d);
+        let grid_id = id; id += 1;
+        let _ = writeln!(
+            out,
+            "#{}=IFCGRID('{}',#{},'{}',$,$,#{},$,({}),({}),$,.RADIAL.);",
+            grid_id,
+            generate_ifc_guid(elem_counter),
+            owner_hist_id,
+            grid_name,
+            grid_loc,
+            u_axes.join(","),
+            v_axes.join(",")
+        );
+        elem_counter += 1;
+    };
+
+    if let Some(rg) = &resolved.grids.radial {
+        write_radial_grid("RadialGrid", rg);
+    }
+    let mut named_radials: Vec<(&String, &RadialGrid)> = resolved.grids.radial_grids.iter().collect();
+    named_radials.sort_by(|a, b| a.0.cmp(b.0));
+    for (name, rg) in named_radials {
+        write_radial_grid(name, rg);
     }
 
     out.push_str("ENDSEC;\nEND-ISO-10303-21;\n");

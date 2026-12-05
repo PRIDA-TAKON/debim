@@ -47,11 +47,25 @@ pub struct SpatialStructure {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RadialGrid {
+    #[serde(default)]
+    pub origin: [f64; 2],
+    #[serde(default)]
+    pub axes_r: HashMap<String, f64>,
+    #[serde(default)]
+    pub axes_theta: HashMap<String, f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Grids {
     #[serde(default)]
     pub axes_x: HashMap<String, f64>,
     #[serde(default)]
     pub axes_y: HashMap<String, f64>,
+    #[serde(default)]
+    pub radial: Option<RadialGrid>,
+    #[serde(default)]
+    pub radial_grids: HashMap<String, RadialGrid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
