@@ -13,6 +13,9 @@ on:
       - '.github/workflows/debim-rs-release.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   test:
     name: Test (${{ matrix.os }})

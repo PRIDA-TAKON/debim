@@ -75,6 +75,8 @@ jobs:
         if: matrix.build_py_core == true
         run: cargo build --release -p debim-py
         working-directory: debim-rs
+        env:
+          RUSTFLAGS: ${{ runner.os == 'macOS' && '-C link-arg=-undefined -C link-arg=dynamic_lookup' || '' }}
 
       - name: Bundle Rust Binary & PyO3 Core into Python Package (Unix)
         if: matrix.os != 'windows-latest'
