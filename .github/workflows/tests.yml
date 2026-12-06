@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: Run pytest suite
+    name: Run Rust & pytest suite
     runs-on: ubuntu-latest
 
     steps:
@@ -21,7 +21,25 @@ jobs:
           python-version: "3.11"
           cache: "pip"
 
-      - name: Install dependencies
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: debim-rs
+
+      - name: Run Rust Core & CLI Tests
+        working-directory: debim-rs
+        run: cargo test -p debim-core -p debim-cli
+
+      - name: Build Native PyO3 Core (debim._core)
+        working-directory: debim-rs
+        run: |
+          cargo build --release -p debim-py
+          cp target/release/lib_core.so ../src/debim/_core.abi3.so
+
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[all,dev]"

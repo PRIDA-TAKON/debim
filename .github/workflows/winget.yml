@@ -10,31 +10,33 @@ permissions:
 
 jobs:
   build-windows-binary:
-    name: Build Standalone Windows Executable
+    name: Build Standalone Windows Executable (Rust)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
         with:
-          python-version: "3.11"
-          cache: "pip"
+          workspaces: debim-rs
+          key: winget-windows
 
-      - name: Install dependencies & PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[all] pyinstaller
+      - name: Build Native Rust debim.exe binary
+        working-directory: debim-rs
+        run: cargo build --release -p debim-cli
 
-      - name: Build debim.exe binary
+      - name: Stage & Verify debim.exe functionality
+        shell: pwsh
         run: |
-          python -m PyInstaller --name debim --paths src --collect-all debim --exclude-module torch --exclude-module scipy --exclude-module matplotlib --exclude-module pandas --exclude-module IPython --exclude-module tensorboard --exclude-module cv2 --exclude-module PySide6 --onefile --clean src/debim/cli.py
-
-      - name: Verify debim.exe functionality
-        run: |
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Copy-Item "debim-rs/target/release/debim.exe" "dist/debim.exe" -Force
           .\dist\debim.exe --help
           .\dist\debim.exe --version
+          .\dist\debim.exe schema | Select-Object -First 5
 
       - name: Package Windows ZIP archive
         id: package
