@@ -1,6 +1,6 @@
-# From Pure Python (v1.4) to a 1,000x Rust Micro-Core & 98.7% IFC Completion (v2.1.1): Benchmarking Declarative Building-as-Code Across 407 Real-World BIM Models
+# deBIM v2.1: 1,000x Faster Rust OpenBIM Engine (98.7% IFC Benchmark)
 
-> **Suggested Kaggle Writeup Subtitle:** How migrating deBIM from Pure Python (`v1.4`) to a Dual-Surface Rust Micro-Core (`v2.0`) and Parallel Rust Fast IFC Importer (`v2.1.1`) achieved 1,051x faster validation, 98.7% completion across 235 real-world IFC models (0 standard timeouts), 92.90% median 3D visual match, and 640.3M LLM tokens saved.
+> **Suggested Kaggle Writeup Subtitle:** From Pure Python (v1.4) to a Rust Micro-Core & Fast IFC Importer: 98.7% completion across 235 real-world BIM models and 640M LLM tokens saved.
 >
 > **Suggested Tags:** `rust`, `bim`, `ifc`, `llm`, `ai-agents`, `architecture`, `benchmark`, `open-source`, `pyo3`
 

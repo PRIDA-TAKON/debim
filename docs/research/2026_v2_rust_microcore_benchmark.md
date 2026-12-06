@@ -5,6 +5,7 @@
 **Date:** December 2026  
 **License:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)  
 **Reproducible Artifacts:**
+- **Official Kaggle Writeup (DOI):** [`10.34740/kaggle/w/130833`](https://doi.org/10.34740/kaggle/w/130833)
 - **GitHub Repository & Latest Release:** [PRIDA-TAKON/debim v2.1.1](https://github.com/PRIDA-TAKON/debim/releases/tag/v2.1.1)
 - **PyPI Package:** [`pip install debim==2.1.1`](https://pypi.org/project/debim/2.1.1/)
 - **Kaggle Stress Test Notebook (v12 → v16):** [pridatakon/debim-ifc-stress-test](https://www.kaggle.com/code/pridatakon/debim-ifc-stress-test)

@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://pypi.org/project/debim/"><img src="https://img.shields.io/pypi/v/debim.svg?color=blue" alt="PyPI Version" /></a>
   <a href="https://github.com/PRIDA-TAKON/debim/releases/tag/v2.1.1"><img src="https://img.shields.io/badge/release-v2.1.1-brightgreen.svg" alt="Release v2.1.1" /></a>
+  <a href="https://doi.org/10.34740/kaggle/w/130833"><img src="https://img.shields.io/badge/DOI-10.34740%2Fkaggle%2Fw%2F130833-007ec6.svg" alt="DOI 10.34740/kaggle/w/130833" /></a>
   <a href="debim-rs/"><img src="https://img.shields.io/badge/Rust%20Core-1.86ms%20(1051x)-orange.svg?logo=rust" alt="Rust Micro-Core 1.86ms" /></a>
   <a href="https://github.com/osama-ata/Awesome-AECO"><img src="https://awesome.re/mentioned-badge.svg" alt="Mentioned in Awesome AECO" /></a>
   <a href="docs/winget.md"><img src="https://img.shields.io/badge/WinGet-Pending%20Review-orange.svg?logo=windows&logoColor=white" alt="WinGet Package (Pending Review)" /></a>
@@ -108,7 +109,7 @@ doc.export_html_3d("pavilion_3d.html")      # Standalone Three.js InstancedMesh 
 | Benchmark | Result | Link |
 |---|---|---|
 | **Rust Core vs Python CLI (`validate` / `qto`)** | **1.86–2.37 ms** vs ~2,000 ms (**~1,000x faster**); IFC4 compile **3.94 ms** | [Stress Test v16](https://www.kaggle.com/code/pridatakon/debim-ifc-stress-test) |
-| **407-Model IFC Stress Test (`v2.1.1` Rust Fast Importer)** | **98.7% In-Scope Completion (232/235, 0 Standard Timeouts)**, **100.0% Median Retention**, **86.7% Compression**, **640.3M LLM tokens saved** | [v2.0–v2.1 Research Paper](docs/research/2026_v2_rust_microcore_benchmark.md) |
+| **407-Model IFC Stress Test (`v2.1.1` Rust Fast Importer)** | **98.7% In-Scope Completion (232/235, 0 Standard Timeouts)**, **100.0% Median Retention**, **86.7% Compression**, **640.3M LLM tokens saved** | [Kaggle Writeup (DOI)](https://doi.org/10.34740/kaggle/w/130833) · [Paper](docs/research/2026_v2_rust_microcore_benchmark.md) |
 | **3D Visual Regression (255 Models / 19,643 Elements)** | **90.7% Element Pass Rate (17,815/19,643)**, **91.44% Mean / 92.90% Median Visual Match**, **0 Fatal Errors** | [Visual Regression v5](https://www.kaggle.com/code/pridatakon/debim-3d-visual-regression) |
 
 ---
@@ -563,6 +564,24 @@ Use relative offsets: `placement: { grid: [A, 1], offset: [1.20, 0.50] }`. Just 
 <br>
 No, it complements them. debim handles the early-stage upstream workload: rapid feasibility, parametric sizing, AI generation, instant QTO/costing, and automated building law validation. Once validated, run <code>debim compile</code> to export standard IFC4 and load it directly into BlenderBIM, FreeCAD, or Revit for 2D drafting and detail annotations.
 </details>
+
+---
+
+## 📚 Citation
+
+If you use **deBIM** or reference our 407-model IFC benchmark in your research, please cite the official Kaggle Writeup ([DOI: 10.34740/kaggle/w/130833](https://doi.org/10.34740/kaggle/w/130833)):
+
+```bibtex
+@article{prida_takon_2026,
+    title={deBIM v2.1: 1,000x Faster Rust OpenBIM Engine (98.7\% IFC Benchmark)},
+    url={https://www.kaggle.com/w/130833},
+    DOI={10.34740/KAGGLE/W/130833},
+    journal={Kaggle},
+    publisher={Kaggle},
+    author={Prida Takon},
+    year={2026}
+}
+```
 
 ---
 
