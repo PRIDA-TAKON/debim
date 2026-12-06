@@ -28,12 +28,12 @@ _BIN_NAME = "debim.exe" if sys.platform == "win32" else "debim"
 _RUST_SUPPORTED_FLAGS = {
     "init": {"-t", "--template", "--force"},
     "schema": {"-f", "--format"},
-    "validate": {"-m", "--manifest", "-f", "--format"},
+    "validate": {"-m", "--manifest", "-f", "--format", "--strict"},
     "audit": {"-m", "--manifest", "-r", "--rules"},
     "qto": {"-m", "--manifest", "-f", "--format", "--formulas"},
     "boq": {"-m", "--manifest", "-p", "--prices", "--factor-f", "-o", "--output"},
     "ir": {"-m", "--manifest", "-o", "--output", "--pretty"},
-    "compile": {"-m", "--manifest", "-o", "--output", "-b", "--backend"},
+    "compile": {"-m", "--manifest", "-o", "--output", "-b", "--backend", "--strict"},
     "diff": {"-p", "--prices", "-f", "--format"},
     "calc": {"-m", "--manifest", "-c", "--config", "-f", "--format", "-o", "--output"},
     "spec": {"compile", "-m", "--manifest", "--map", "-o", "--output"},
@@ -94,7 +94,7 @@ def _normalize_rust_args(raw_args: List[str]) -> Optional[List[str]]:
                 # Unknown / Python-only flag -> fall back to Python
                 return None
             normalized.append(tok)
-            if "=" not in tok and flag_name != "--pretty":
+            if "=" not in tok and flag_name not in ("--pretty", "--strict", "--force"):
                 if i + 1 < len(rest):
                     normalized.append(rest[i + 1])
                     i += 2

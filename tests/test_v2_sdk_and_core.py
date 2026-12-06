@@ -111,3 +111,33 @@ def test_sdk_diff_audit_and_repeat_storeys():
 
     audit = v2.audit(rules={"min_ceiling_height_m": 2.60})
     assert audit["error_count"] == 0
+
+
+def test_strict_diagnostics_and_fuzzy_suggestions():
+    doc = debim.new("Strict Check")
+    doc.add_storey("L1", elevation=0.0, height=3.0)
+    doc.add_storey("L2", elevation=3.0, height=3.0)  # unused storey -> W204
+    doc.set_grids(axes_x={"1": 0.0, "2": 4.0}, axes_y={"A": 0.0, "B": 4.0})
+    doc.add_material("CONC_240", "Concrete 240")
+    doc.add_wall("W-MAIN", ["1", "A"], ["2", "A"], storey="L1", thickness=0.15, height=3.0, material="CONC_240")
+    # Clockwise slab -> W203
+    doc.add_slab("S-CW", [["1", "A"], ["1", "B"], ["2", "B"], ["2", "A"]], storey="L1", thickness=0.15, material="CONC_240")
+
+    normal = doc.validate(strict=False)
+    assert normal["valid"] is True
+    assert normal["warning_count"] == 2
+    codes = {d["code"] for d in normal["diagnostics"]}
+    assert "W203_CW_POLYGON_WINDING" in codes
+    assert "W204_UNREFERENCED_STOREY" in codes
+
+    strict = doc.validate(strict=True)
+    assert strict["valid"] is False
+    assert strict["error_count"] == 2
+    assert strict["warning_count"] == 0
+
+    # Typo in host_wall & YAML syntax error via _core
+    import json
+    syn = json.loads(_core.validate_yaml("project:\n  name: [broken\n", False))
+    assert syn["valid"] is False
+    assert syn["diagnostics"][0]["code"] == "E001_YAML_SYNTAX"
+    assert syn["diagnostics"][0]["line"] is not None

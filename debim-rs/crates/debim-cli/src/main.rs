@@ -13,7 +13,9 @@ fn main() {
     let result = match cli.command {
         Commands::Init { dir, template, force } => commands::execute_init(&dir, &template, force),
         Commands::Schema { format } => commands::execute_schema(&format),
-        Commands::Validate { manifest, format } => commands::execute_validate(&manifest, &format),
+        Commands::Validate { manifest, format, strict } => {
+            commands::execute_validate(&manifest, &format, strict)
+        }
         Commands::Audit { manifest, rules } => commands::execute_audit(&manifest, rules.as_deref()),
         Commands::Qto { manifest, format, formulas } => {
             commands::execute_qto(&manifest, &format, formulas.as_deref())
@@ -21,8 +23,8 @@ fn main() {
         Commands::Boq { manifest, prices, factor_f, output } => {
             commands::execute_boq(&manifest, prices.as_deref(), factor_f, output.as_deref())
         }
-        Commands::Compile { manifest, output, backend } => {
-            commands::execute_compile(&manifest, &output, &backend)
+        Commands::Compile { manifest, output, backend, strict } => {
+            commands::execute_compile(&manifest, &output, &backend, strict)
         }
         Commands::Diff { base, target, prices, format } => {
             commands::execute_diff(&base, &target, prices.as_deref(), &format)

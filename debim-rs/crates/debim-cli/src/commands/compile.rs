@@ -1,5 +1,8 @@
 use colored::Colorize;
-use debim_core::{compile_to_native_ifc4, load_manifest, resolve_manifest, validate_manifest, DiagnosticLevel};
+use debim_core::{
+    compile_to_native_ifc4, load_manifest, resolve_manifest, validate_manifest_with_options,
+    DiagnosticLevel,
+};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
@@ -8,6 +11,7 @@ pub fn execute_compile(
     manifest_path: &Path,
     output_path: &Path,
     backend: &str,
+    strict: bool,
 ) -> Result<(), String> {
     let t0 = Instant::now();
 
@@ -32,7 +36,7 @@ pub fn execute_compile(
 
     // Default: High-Performance Native Rust STEP compiler
     let manifest = load_manifest(manifest_path).map_err(|e| format!("Failed to parse manifest: {}", e))?;
-    let diag_report = validate_manifest(&manifest);
+    let diag_report = validate_manifest_with_options(&manifest, strict);
     if !diag_report.valid {
         for d in &diag_report.diagnostics {
             if d.level == DiagnosticLevel::Error {

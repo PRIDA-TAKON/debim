@@ -4,10 +4,49 @@ description: Deterministic BOQ generation, Quantitative Take-Off (QTO), and Decl
 ---
 
 # debim Skill — Deterministic BOQ & Declarative BIM Engine
-**Version:** 1.1.0 (Urban Scale GIS Ingestion & ISO 19650 IFC4.3 Civil Infrastructure)  
-**Specification:** debim Standard Spatial & Declarative Language Specification v1.1.0
+**Version:** 2.0.0 (Rust Micro-Core, PyO3 `ezdxf`-style SDK, Strict Diagnostics & YAML-Driven OpenBIM)  
+**Specification:** debim Standard Spatial & Declarative Language Specification v2.0.0
 
-This skill empowers AI agents to generate professional, deterministic **Bills of Quantities (BOQ)**, calculate structural material quantities (**QTO**), model **complex organic & algorithmic freeform architectures (lofts, swept columns, diagrid bracing, hexagonal facades)**, ingest **Open GIS & OSM city scale data**, and compile international standard **IFC4 / IFC4.3 BIM models** from architectural descriptions or sketches without hallucinating numbers.
+This skill empowers AI agents to generate professional, deterministic **Bills of Quantities (BOQ)**, calculate structural material quantities (**QTO**), run **structural & electrical engineering calcs (`debim calc`)**, compile **Markdown Specification Books (`debim spec compile`)**, export **styled 2D DXF (`debim draw dxf`)**, generate **Zero-Python Three.js `InstancedMesh` 3D viewers (`debim view`)**, and compile zero-defect **IFC4 BIM models (`debim compile`)** in milliseconds without hallucinating numbers.
+
+---
+
+## ⚡ v2.0.0 Quick AI Workflow (Zero-Shot Self-Healing Loop)
+
+1. **Discover Syntax / Scaffold Workspace:**
+   ```bash
+   debim schema                                     # Compact 1-page spec + working example
+   debim init ./project --template house            # or --template radial (generates 8 starter files)
+   ```
+2. **Author Compact `.debim` (or use `ezdxf`-style Python SDK):**
+   - Use **Cartesian** (`axes_x`/`axes_y`) or **Radial** (`radial` / `radial_grids`) grids with offset expressions (`"1 + 0.50"`, `"R1 + 1.0"`, `"T2 - 15"`).
+   - Use **`repeat_storeys`** (`template_storey`, `prefix`, `from`, `to`) and reusable **`components`** (`ComponentInstance`) to model multi-storey buildings with 70–90% fewer tokens.
+   - Or build programmatically in Python via PyO3 in-memory Rust (`debim._core`):
+     ```python
+     import debim
+     doc = debim.new("Pavilion").add_storey("L1", 0.0, 3.5)
+     doc.set_grids(axes_x={"1": 0.0, "2": 5.0}, axes_y={"A": 0.0, "B": 4.0})
+     doc.add_column("C1", ["1", "A"], storey="L1", profile=(0.3, 0.3))
+     report = doc.validate(strict=True)
+     doc.compile_ifc("pavilion.ifc")
+     doc.export_html_3d("pavilion_3d.html")
+     ```
+3. **Self-Heal with Strict Rust Diagnostics:**
+   ```bash
+   debim validate -m project.debim --format json --strict
+   ```
+   - Every error/warning returns `{ code, level, element, field, message, hint, suggestion?, line?, column? }`.
+   - Compiler guards against: YAML syntax (`E001`), unknown grid axes (`E101`), unknown storeys (`E102`), negative radii (`E103`), zero-length beams/walls (`E104`), invalid/degenerate boundaries (`E105`), missing placement (`E106`), unknown components (`E107`), invalid dimensions/pitch (`E108`), unknown `host_wall` (`E109`), opening exceeding host wall (`E110`), duplicate/invalid storeys (`E111`/`E112`), typo in `class` (`E113`), plus `--strict` warnings (`W201`–`W204`, including CW polygon winding `W203`).
+4. **Compile, Audit & Deliver:**
+   ```bash
+   debim audit -m project.debim --rules rules.yaml
+   debim qto -m project.debim --formulas formulas.yaml -f csv
+   debim calc -m project.debim --config calc_structural.yaml
+   debim spec compile -m project.debim --map spec_map.yaml -o spec_book.md
+   debim draw dxf -m project.debim --style dxf_style.yaml -o plan.dxf
+   debim compile -m project.debim -o model.ifc --strict
+   debim view -m project.debim -o viewer.html
+   ```
 
 ---
 

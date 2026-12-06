@@ -8,7 +8,8 @@
 
 <p align="center">
   <a href="https://pypi.org/project/debim/"><img src="https://img.shields.io/pypi/v/debim.svg?color=blue" alt="PyPI Version" /></a>
-  <a href="https://github.com/PRIDA-TAKON/debim/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/release-v1.1.0-brightgreen.svg" alt="Release v1.1.0" /></a>
+  <a href="https://github.com/PRIDA-TAKON/debim/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/release-v2.0.0-brightgreen.svg" alt="Release v2.0.0" /></a>
+  <a href="debim-rs/"><img src="https://img.shields.io/badge/Rust%20Core-1.86ms%20(1051x)-orange.svg?logo=rust" alt="Rust Micro-Core 1.86ms" /></a>
   <a href="https://github.com/osama-ata/Awesome-AECO"><img src="https://awesome.re/mentioned-badge.svg" alt="Mentioned in Awesome AECO" /></a>
   <a href="docs/winget.md"><img src="https://img.shields.io/badge/WinGet-Pending%20Review-orange.svg?logo=windows&logoColor=white" alt="WinGet Package (Pending Review)" /></a>
   <a href="https://github.com/PRIDA-TAKON/homebrew-debim"><img src="https://img.shields.io/badge/Homebrew-debim-FBB040.svg?logo=homebrew&logoColor=white" alt="Homebrew Tap" /></a>
@@ -19,7 +20,7 @@
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11+-blue.svg" alt="Python: 3.11+" /></a>
   <a href="https://technical.buildingsmart.org/"><img src="https://img.shields.io/badge/BIM-IFC4--Minimal-brightgreen.svg" alt="BIM: IFC4" /></a>
   <a href="tests/"><img src="https://img.shields.io/badge/tests-822%20passed-success.svg" alt="Tests: 822 Passed" /></a>
-  <a href="https://www.kaggle.com/code/pridatakon/debim-3d-visual-balanced-benchmark"><img src="https://img.shields.io/badge/visual%20fidelity-85.5%25%20median-brightgreen.svg" alt="Visual Fidelity: 85.5% Median" /></a>
+  <a href="https://www.kaggle.com/code/pridatakon/debim-3d-visual-regression"><img src="https://img.shields.io/badge/visual%20match-91.85%25%20median-brightgreen.svg" alt="Visual Match: 91.85% Median" /></a>
   <a href="https://prida-takon.github.io/debim/"><img src="https://img.shields.io/badge/Live%203D%20Demo-Interactive%20Viewer-2ea44f.svg?logo=three.js" alt="Live 3D Demo" /></a>
 </p>
 
@@ -50,6 +51,65 @@
 > [!TIP]
 > **🤖 Authored 100% by AI Agent (Antigravity powered by Gemini 3.8 Flash):**  
 > This iconic architectural masterpiece was **not coded by hand line-by-line!** Instead, an **autonomous AI Coding Agent (Google Antigravity powered by Gemini 3.8 Flash)** researched historical blueprints, structural grids, and architectural dimensions of the Farnsworth House, synthesized the declarative .debim specification (`project.debim`), computed material quantities (QTO), and compiled standard IFC4 building models in seconds — proving that **humans don't need to manually code YAML when assisted by AI agents!**
+
+---
+
+## ⚡ What's New in v2.0.0 — Rust Micro-Core, `ezdxf`-style Python SDK & YAML Ecosystem
+
+**deBIM v2.0.0** is powered by a zero-dependency **Rust Micro-Core (`debim-core`)** shipped inside prebuilt PyPI Hybrid Wheels (Windows, Linux x64/arm64 `musl`, macOS arm64/x64) with both a static CLI (`debim`) and an in-memory PyO3 native module (`debim._core`, `abi3-py311`).
+
+### 1. CLI Quickstart (Zero-Shot AI & Terminal Workflow)
+```bash
+pip install -U debim
+
+debim init my-house --template house        # Scaffolds project.debim + 7 customizable YAML templates
+debim schema                                # Prints compact zero-shot .debim spec for AI agents
+debim validate -m my-house/project.debim --strict --format json   # Strict diagnostics + "Did you mean?" hints
+debim compile  -m my-house/project.debim -o house.ifc             # Zero-defect IFC4 STEP in ~3.9 ms
+debim view     -m my-house/project.debim -o viewer.html           # Zero-Python Three.js InstancedMesh 3D viewer (~1.4 ms)
+debim qto      -m my-house/project.debim --formulas my-house/formulas.yaml -f csv
+debim audit    -m my-house/project.debim --rules my-house/rules.yaml
+debim calc     -m my-house/project.debim --config my-house/calc_structural.yaml
+debim spec compile -m my-house/project.debim --map my-house/spec_map.yaml -o spec_book.md
+debim draw dxf -m my-house/project.debim --style my-house/dxf_style.yaml -o plan.dxf
+debim diff     v1.debim v2.debim --format markdown
+```
+
+### 2. `ezdxf`-style Python SDK (In-Memory Rust via PyO3)
+```python
+import debim
+
+doc = debim.new("Radial Pavilion")          # or debim.readfile("house.debim") / debim.import_ifc("model.ifc")
+doc.add_storey("L1", elevation=0.0, height=3.5)
+doc.set_radial_grid(origin=(0, 0), r={"R1": 5.0, "R2": 10.0}, theta={f"T{i}": i * 30 for i in range(12)})
+
+for i in range(12):
+    doc.add_column(f"C-{i}", grid={"r": "R2", "theta": f"T{i}"}, storey="L1", profile=(0.3, 0.3))
+
+report = doc.validate(strict=True)          # In-memory Rust diagnostics (code + hint + suggestion)
+qto    = doc.qto()                          # Raw geometric quantities dict
+doc.saveas("pavilion.debim")                # Git-friendly .debim YAML
+doc.compile_ifc("pavilion.ifc")             # Zero-defect IFC4 in ~2ms (0 ifcopenshell.validate errors)
+doc.export_html_3d("pavilion_3d.html")      # Standalone Three.js InstancedMesh 3D viewer
+```
+
+### 3. Everything-Customizable via YAML Templates (`debim init`)
+| Template File | Purpose | Command |
+|---|---|---|
+| `prices.yaml` | Unit material & labor rates + Factor F | `debim boq -p prices.yaml` |
+| `formulas.yaml` | Waste %, rebar `kg/m³`, brick/mortar/plaster/paint ratios | `debim qto --formulas formulas.yaml` |
+| `rules.yaml` | Building code thresholds & severity overrides (TH MR 55 / IBC) | `debim audit --rules rules.yaml` |
+| `calc_structural.yaml` | Factored gravity loads (`1.4DL+1.7LL`), beam L/d, column DCR | `debim calc -c calc_structural.yaml` |
+| `calc_electrical.yaml` | VA/m² by space, tiered demand factors, breaker & transformer kVA | `debim calc -c calc_electrical.yaml` |
+| `spec_map.yaml` | Material/class → CSI MasterFormat Markdown Specification Book | `debim spec compile --map spec_map.yaml` |
+| `dxf_style.yaml` | Units, Thai/Unicode fonts, CTB layers, hatches & office DXF blocks | `debim draw dxf --style dxf_style.yaml` |
+
+### 4. Verified v2.0.0 Kaggle Benchmarks (Python 3.12 Linux)
+| Benchmark | Result | Link |
+|---|---|---|
+| **Rust v2.0 vs Python CLI (`validate` / `qto`)** | **1.86 ms** vs 1,955.81 ms (**1,051x faster**); IFC4 compile **3.94 ms** | [Stress Test v12](https://www.kaggle.com/code/pridatakon/debim-ifc-stress-test) |
+| **407-Model IFC Stress Test (PRISMA Stratified)** | **99.6% Mean / 100.0% Median Retention**, **86.5% Compression**, **393.1M LLM tokens saved** | [v2.0 Research Paper](docs/research/2026_v2_rust_microcore_benchmark.md) |
+| **3D Visual Regression (255 Models / 17,634 Elements)** | **90.0% Element Pass Rate**, **90.22% Mean / 91.85% Median Visual Match** | [Visual Regression v4](https://www.kaggle.com/code/pridatakon/debim-3d-visual-regression) |
 
 ---
 

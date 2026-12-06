@@ -46,6 +46,10 @@ pub enum Commands {
         /// Output format: text or json (machine-readable AI diagnostics)
         #[arg(short = 'f', long = "format", default_value = "text")]
         format: String,
+
+        /// Strict mode: treat all warnings (CW winding, unused storeys, unknown materials, duplicate tags) as errors
+        #[arg(long = "strict", default_value_t = false)]
+        strict: bool,
     },
 
     /// Performs structural continuity, floating column, and building code compliance audit
@@ -121,6 +125,10 @@ pub enum Commands {
         /// Compilation backend: native (Rust fast STEP writer) or ifcopenshell (extension)
         #[arg(short = 'b', long = "backend", default_value = "native")]
         backend: String,
+
+        /// Strict mode: abort compilation if any warnings are present
+        #[arg(long = "strict", default_value_t = false)]
+        strict: bool,
     },
 
     /// Compares two .debim manifests and reports added/removed/modified elements, QTO & BOQ deltas

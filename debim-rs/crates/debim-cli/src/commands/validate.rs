@@ -1,17 +1,44 @@
 use colored::Colorize;
-use debim_core::{load_manifest, resolve_manifest, validate_manifest, DiagnosticLevel};
+use debim_core::{
+    load_manifest, resolve_manifest, validate_manifest_with_options, validate_yaml_str,
+    DiagnosticLevel,
+};
+use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-pub fn execute_validate(manifest_path: &Path, format: &str) -> Result<(), String> {
+pub fn execute_validate(manifest_path: &Path, format: &str, strict: bool) -> Result<(), String> {
     let t0 = Instant::now();
 
     if !manifest_path.exists() {
         return Err(format!("Manifest file not found: {}", manifest_path.display()));
     }
 
-    let manifest = load_manifest(manifest_path).map_err(|e| format!("Schema validation failed: {}", e))?;
-    let report = validate_manifest(&manifest);
+    // Parse manifest; on YAML syntax error, emit structured E001_YAML_SYNTAX diagnostic!
+    let manifest = match load_manifest(manifest_path) {
+        Ok(m) => m,
+        Err(_) => {
+            let raw = fs::read_to_string(manifest_path)
+                .map_err(|e| format!("Failed to read '{}': {}", manifest_path.display(), e))?;
+            let syn_report = validate_yaml_str(&raw, strict);
+            if format.eq_ignore_ascii_case("json") {
+                let json = serde_json::to_string_pretty(&syn_report).map_err(|e| e.to_string())?;
+                println!("{}", json);
+            } else {
+                for d in &syn_report.diagnostics {
+                    let loc = match (d.line, d.column) {
+                        (Some(l), Some(c)) => format!(" (line {}, col {})", l, c),
+                        _ => String::new(),
+                    };
+                    eprintln!("{} [{}]{}: {}", "✖ ERROR".red().bold(), d.code.bold(), loc, d.message);
+                    eprintln!("    {} {}", "↳ Hint:".cyan(), d.hint);
+                }
+            }
+            return Err("YAML syntax error in manifest.".to_string());
+        }
+    };
+
+    let report = validate_manifest_with_options(&manifest, strict);
     let resolved = resolve_manifest(&manifest);
     let elapsed = t0.elapsed();
 
@@ -20,8 +47,10 @@ pub fn execute_validate(manifest_path: &Path, format: &str) -> Result<(), String
         println!("{}", json);
         if !report.valid {
             return Err(format!(
-                "Validation failed with {} error(s) and {} warning(s).",
-                report.error_count, report.warning_count
+                "Validation failed with {} error(s) and {} warning(s){}.",
+                report.error_count,
+                report.warning_count,
+                if strict { " (strict mode)" } else { "" }
             ));
         }
         return Ok(());
@@ -29,13 +58,18 @@ pub fn execute_validate(manifest_path: &Path, format: &str) -> Result<(), String
 
     println!("{}", "==================================================".dimmed());
     if report.valid {
-        println!("{} Manifest is valid!", "✓".green().bold());
+        println!(
+            "{} Manifest is valid!{}",
+            "✓".green().bold(),
+            if strict { " (strict mode)" } else { "" }
+        );
     } else {
         println!(
-            "{} Manifest validation failed ({} error(s), {} warning(s))",
+            "{} Manifest validation failed ({} error(s), {} warning(s){})",
             "✖".red().bold(),
             report.error_count,
-            report.warning_count
+            report.warning_count,
+            if strict { ", strict mode" } else { "" }
         );
     }
     println!("  Project Name : {}", resolved.project_name.bold().cyan());
@@ -72,10 +106,24 @@ pub fn execute_validate(manifest_path: &Path, format: &str) -> Result<(), String
                 .unwrap_or_default();
             match d.level {
                 DiagnosticLevel::Error => {
-                    println!("  {} [{}]{} ({}): {}", "✖ ERROR".red().bold(), d.code.bold(), elem_str, d.field.dimmed(), d.message);
+                    println!(
+                        "  {} [{}]{} ({}): {}",
+                        "✖ ERROR".red().bold(),
+                        d.code.bold(),
+                        elem_str,
+                        d.field.dimmed(),
+                        d.message
+                    );
                 }
                 DiagnosticLevel::Warning => {
-                    println!("  {} [{}]{} ({}): {}", "▲ WARN ".yellow().bold(), d.code.bold(), elem_str, d.field.dimmed(), d.message);
+                    println!(
+                        "  {} [{}]{} ({}): {}",
+                        "▲ WARN ".yellow().bold(),
+                        d.code.bold(),
+                        elem_str,
+                        d.field.dimmed(),
+                        d.message
+                    );
                 }
             }
             println!("      {} {}", "↳ Hint:".cyan(), d.hint);
@@ -83,7 +131,11 @@ pub fn execute_validate(manifest_path: &Path, format: &str) -> Result<(), String
     }
 
     println!("{}", "--------------------------------------------------".dimmed());
-    println!("Validation completed in {}{}", format!("{:.2?}", elapsed).bold().green(), " (Rust Micro-Core)".dimmed());
+    println!(
+        "Validation completed in {}{}",
+        format!("{:.2?}", elapsed).bold().green(),
+        " (Rust Micro-Core)".dimmed()
+    );
     println!("{}", "==================================================".dimmed());
 
     if !report.valid {

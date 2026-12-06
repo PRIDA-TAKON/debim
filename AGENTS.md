@@ -68,20 +68,28 @@ debim/
 
 ---
 
-## 🛠️ Tech Stack & Conventions (v0.6.0)
+## 🛠️ Tech Stack & Conventions (v2.0.0)
 
-- **Language:** Python 3.11+
-- **CLI Framework:** Python Standard Library `argparse` (Zero-dependency CLI architecture)
-- **Data Validation:** Pydantic v2
-- **Data Serialization:** PyYAML
-- **Core 2D/3D Geometry:** Pure-Python `geometry2d.py`, NumPy (Divergence theorem for watertight volumes)
-- **BIM Core:** Pure-Python `StepSerializer` (Built-in STEP ISO 10303-21 generation)
-- **Optional Compilers:**
-  - `debim[ifc]`: IfcOpenShell (`ifcopenshell`) for buildingSMART certification
-  - `debim[docx]`: `python-docx` for Word specifications
-  - `debim[mcp]`: Model Context Protocol FastMCP server
-  - `ezdxf`: AutoCAD DXF export-only bridge
-- **Testing:** Pytest (22/22 v0.6.0 suites passing)
+- **Rust Micro-Core (`debim-rs/`):** Pure Rust `debim-core` + static `debim-cli` binary + PyO3 `abi3-py311` native Python extension (`debim._core`). Zero-defect native IFC4 STEP writer (~2–4 ms), Cartesian & Radial grids, strict AI diagnostics (`--strict`), QTO/BOQ/Diff/Calc/Spec/View.
+- **Python SDK (`ezdxf`-style):** `import debim; doc = debim.new("Project")` / `debim.readfile()` / `debim.import_ifc()` backed in-memory by `debim._core`.
+- **Customizable YAML Templates (`src/debim/templates/`):** `prices.yaml`, `formulas.yaml`, `rules.yaml`, `calc_structural.yaml`, `calc_electrical.yaml`, `spec_map.yaml`, `dxf_style.yaml`.
+- **Language:** Rust 2021 + Python 3.11+
+- **Optional Compilers & Tools:** `debim[ifc]` (`ifcopenshell`), `debim[mcp]` (`FastMCP`), `debim[docx]`, `ezdxf`.
+- **Testing:** `cargo test -p debim-core -p debim-cli` + `pytest`.
+
+---
+
+## 🤖 Zero-Shot AI Agent Self-Healing Workflow (v2.0.0)
+
+Every AI agent authoring or editing `.debim` manifests MUST follow this closed-loop sequence:
+1. **Onboard:** Run `debim schema` (compact 1-page reference) or `debim init my-proj --template house|radial`.
+2. **Compress Multi-Storey / Repeated Modules:** Use `repeat_storeys` (`prefix`, `from`, `to`) and reusable `components` (`ComponentInstance`) to cut YAML tokens by 70–90%.
+3. **Validate Strictly:** Run `debim validate -m project.debim --format json --strict`.
+   - Fix every diagnostic using `code`, `field`, `hint`, and `suggestion` ("Did you mean ...?") until `error_count == 0`:
+     - `E001_YAML_SYNTAX` (with `line` & `column`), `E101_UNKNOWN_GRID_AXIS`, `E102_UNKNOWN_STOREY`, `E103_NEGATIVE_RADIUS`, `E104_ZERO_LENGTH_ELEMENT`, `E105_INVALID_BOUNDARY`, `E106_MISSING_PLACEMENT`, `E107_UNKNOWN_COMPONENT`, `E108_INVALID_DIMENSION`, `E109_UNKNOWN_HOST_WALL`, `E110_OPENING_EXCEEDS_WALL`, `E111_DUPLICATE_STOREY_ID`, `E112_INVALID_STOREY_HEIGHT`, `E113_UNKNOWN_ELEMENT_CLASS`
+     - Warnings (promoted to errors under `--strict`): `W201_DUPLICATE_TAG`, `W202_UNKNOWN_MATERIAL`, `W203_CW_POLYGON_WINDING` (reverse vertices to CCW), `W204_UNREFERENCED_STOREY`.
+4. **Compliance Audit:** Run `debim audit -m project.debim --rules rules.yaml`.
+5. **Compile & Verify Visually:** Run `debim compile -m project.debim -o model.ifc --strict` (zero-defect IFC4) and `debim view -m project.debim -o viewer.html` (Zero-Python Three.js `InstancedMesh` 3D viewer in ~1.4 ms).
 
 ---
 
@@ -146,25 +154,20 @@ The CLI tool exposes the binary command `debim`:
 
 | Command | Action |
 |---|---|
-| `debim init <name>` | Scaffold a new project with template `project.yaml` & `prices.json` |
-| `debim schema` | Export debim language specification as standalone JSON Schema (`--vscode` for IntelliSense) |
-| `debim validate` | Validate schema syntax, grid consistency, placement links, and bSDD Psets |
-| `debim test` | Execute compliance & building law tests via pytest |
-| `debim qto` | Calculate material quantities (concrete volume, formwork, rebar) |
-| `debim cost` | Map QTO against `prices.yaml`/`prices.json` (or stdin `-p -`) and generate cost summary / CSV |
-| `debim cost template` | Scan project manifest & generate minimal, project-scoped price catalog template |
-| `debim scaffold element <Name>` | Scaffold Pydantic model, resolver logic, QTO branch, and Pytest test skeleton |
-| `debim compile` | Compile declarative YAML to standardized IFC4 file (`dist/model.ifc`) |
-| `debim view` | Launch a lightweight local 3D preview server with hierarchical layer tree explorer |
-| `debim split` | Decompose monolithic `project.yaml` into modular multi-file manifest under `models/` |
-| `debim bundle` | Bundle modular multi-file manifest into a standalone single-file `project.yaml` |
-| `debim diff` | Compare two YAML manifests and report 3D element deltas, QTO shifts, and cost variance |
-| `debim draw view` | Generate standalone interactive 2D HTML blueprint viewer (`viewer_2d.html`) with pan-zoom & ruler |
-| `debim draw export-dxf` | Export 2D section floor plan into AutoCAD DXF layers (`A-WALL`, `S-COLS`, `A-GRID`, ฯลฯ) |
-| `debim spec audit` | Audit project manifest against material specifications to detect missing or unused specs |
-| `debim spec build` | Scan active materials and compile a MasterFormat architectural Specification Book |
-| `debim spec add <pkg>` | Install material specification package from open registry into `specs/` |
-| `debim spec list` | List installed material specification packages in local project |
+| `debim init [dir] --template house\|radial` | Scaffold a v2.0.0 workspace with starter `.debim` + 7 YAML templates |
+| `debim schema [--format text\|json]` | Print compact zero-shot AI `.debim` spec or JSON Schema |
+| `debim validate -m <file> [--format json] [--strict]` | Strict Rust diagnostics (`E001`–`E113`, `W201`–`W204`) with fuzzy `"Did you mean?"` hints |
+| `debim audit -m <file> [--rules rules.yaml]` | Structural continuity, AABB clash & custom building code compliance audit |
+| `debim qto -m <file> [--formulas formulas.yaml] [-f csv\|json\|table]` | Deterministic raw QTO + user-customizable waste/rebar/masonry formulas |
+| `debim boq -m <file> [-p prices.yaml] [--factor-f <f>]` | Cost estimation & Bill of Quantities with Thai Factor F |
+| `debim calc -m <file> --config calc_structural.yaml\|calc_electrical.yaml` | Engineering calculations over JSON IR (structural gravity/DCR & electrical VA/kVA) |
+| `debim spec compile -m <file> --map spec_map.yaml -o spec_book.md` | Compile MasterFormat Markdown Specification Book from active model materials |
+| `debim compile -m <file> -o model.ifc [--strict]` | Zero-defect native Rust IFC4 STEP compiler (~2–4 ms, 0 `ifcopenshell.validate` errors) |
+| `debim view -m <file> -o viewer.html` | Zero-Python standalone Three.js `InstancedMesh` 3D HTML viewer (~1.4 ms) |
+| `debim draw dxf -m <file> --style dxf_style.yaml -o plan.dxf` | Direct `.debim` → styled 2D DXF (Thai fonts, CTB layers, hatches, block libraries) |
+| `debim diff <v1.debim> <v2.debim> [--format markdown\|json]` | Git-native element + QTO + BOQ cost diff |
+| `debim import -i <model.ifc> -o <project.debim>` | Convert incoming IFC4/IFC2X3 into declarative `.debim` |
+| `debim ir -m <file>` | Emit resolved JSON Intermediate Representation (IR) |
 | `debim mcp` | Launch Model Context Protocol (MCP) server for AI coding agents |
 
 

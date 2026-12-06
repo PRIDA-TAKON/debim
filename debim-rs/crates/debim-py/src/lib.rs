@@ -1,8 +1,9 @@
 use debim_core::{
     calculate_qto, calculate_qto_with_formulas, compile_spec_markdown, compile_to_native_ifc4,
     diff_manifests, export_qto_csv, format_diff_markdown, generate_boq, resolve_manifest,
-    run_calc, run_full_audit, run_full_audit_with_rules, to_json_ir_string, validate_manifest,
-    CalcConfig, ComplianceRules, PriceCatalog, ProjectManifest, QtoFormulas, SpecMap,
+    run_calc, run_full_audit, run_full_audit_with_rules, to_json_ir_string,
+    validate_manifest_with_options, validate_yaml_str, CalcConfig, ComplianceRules, PriceCatalog,
+    ProjectManifest, QtoFormulas, SpecMap,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -18,9 +19,9 @@ fn core_version() -> &'static str {
 }
 
 #[pyfunction]
-fn validate_yaml(yaml_str: &str) -> PyResult<String> {
-    let manifest = parse_manifest_str(yaml_str)?;
-    let report = validate_manifest(&manifest);
+#[pyo3(signature = (yaml_str, strict=false))]
+fn validate_yaml(yaml_str: &str, strict: bool) -> PyResult<String> {
+    let report = validate_yaml_str(yaml_str, strict);
     serde_json::to_string(&report)
         .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
 }
@@ -104,9 +105,10 @@ fn ir_yaml(yaml_str: &str, pretty: bool) -> PyResult<String> {
 }
 
 #[pyfunction]
-fn compile_ifc4_yaml(yaml_str: &str) -> PyResult<String> {
+#[pyo3(signature = (yaml_str, strict=false))]
+fn compile_ifc4_yaml(yaml_str: &str, strict: bool) -> PyResult<String> {
     let manifest = parse_manifest_str(yaml_str)?;
-    let report = validate_manifest(&manifest);
+    let report = validate_manifest_with_options(&manifest, strict);
     if !report.valid {
         let err_json = serde_json::to_string(&report).unwrap_or_default();
         return Err(PyValueError::new_err(format!(

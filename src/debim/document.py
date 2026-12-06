@@ -418,11 +418,12 @@ class Document:
 
     # --- Rust Micro-Core Operations (In-Memory PyO3 with CLI Fallback) ---
 
-    def validate(self) -> Dict[str, Any]:
+    def validate(self, strict: bool = False) -> Dict[str, Any]:
         yaml_str = self.to_yaml()
         if _rust_core is not None:
-            return json.loads(_rust_core.validate_yaml(yaml_str))
-        return self._run_cli_json(["validate", "--format", "json"], yaml_str)
+            return json.loads(_rust_core.validate_yaml(yaml_str, strict))
+        args = ["validate", "--format", "json"] + (["--strict"] if strict else [])
+        return self._run_cli_json(args, yaml_str)
 
     def qto(self, formulas: Optional[Union[str, Path, Dict[str, Any]]] = None) -> Dict[str, Any]:
         yaml_str = self.to_yaml()
@@ -515,10 +516,10 @@ class Document:
 
         return export_ir_to_html(self.ir(), output_path)
 
-    def compile_ifc_string(self) -> str:
+    def compile_ifc_string(self, strict: bool = False) -> str:
         yaml_str = self.to_yaml()
         if _rust_core is not None:
-            return _rust_core.compile_ifc4_yaml(yaml_str)
+            return _rust_core.compile_ifc4_yaml(yaml_str, strict)
         rust_bin = find_rust_binary()
         if rust_bin is None:
             raise RuntimeError("Neither debim._core nor debim Rust CLI binary is available.")
@@ -526,17 +527,16 @@ class Document:
             m_path = Path(tmp) / "model.debim"
             o_path = Path(tmp) / "model.ifc"
             m_path.write_text(yaml_str, encoding="utf-8")
-            proc = subprocess.run(
-                [str(rust_bin), "compile", "-m", str(m_path), "-o", str(o_path)],
-                capture_output=True,
-                text=True,
-            )
+            cmd = [str(rust_bin), "compile", "-m", str(m_path), "-o", str(o_path)]
+            if strict:
+                cmd.append("--strict")
+            proc = subprocess.run(cmd, capture_output=True, text=True)
             if proc.returncode != 0:
                 raise ValueError(proc.stderr or proc.stdout)
             return o_path.read_text(encoding="utf-8")
 
-    def compile_ifc(self, output_path: PathLike) -> Path:
-        step_content = self.compile_ifc_string()
+    def compile_ifc(self, output_path: PathLike, strict: bool = False) -> Path:
+        step_content = self.compile_ifc_string(strict=strict)
         p = Path(output_path)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(step_content, encoding="utf-8")
