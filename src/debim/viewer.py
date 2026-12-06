@@ -518,7 +518,11 @@ def generate_viewer_html(
         cy = (wall.start_point[1] + wall.end_point[1]) / 2.0
         cz = wall.start_point[2] + wall.height / 2.0
 
-        elements_data.append({
+        mat_str = str(wall.element.material or "").lower()
+        tag_str = str(wall.tag or "").lower()
+        is_glass = "glass" in mat_str or "glass" in tag_str or "กระจก" in mat_str or "กระจก" in tag_str
+
+        wall_dict = {
             "tag": wall.tag,
             "class": "IfcWall",
             "material": wall.element.material,
@@ -529,9 +533,15 @@ def generate_viewer_html(
                 "thickness": wall.thickness,
                 "height": wall.height,
             },
-            "color": "#D3D3D3",
+            "color": "#00FFFF" if is_glass else "#D3D3D3",
             "layer": wall.layer,
-        })
+            "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
+        }
+        if is_glass:
+            wall_dict["transparent"] = True
+            wall_dict["opacity"] = 0.35
+
+        elements_data.append(wall_dict)
 
         for child in wall.children:
             if isinstance(child, ResolvedDoor):
@@ -1219,6 +1229,24 @@ def generate_viewer_html(
             "layer": md.layer,
         })
 
+    # Discrete Accessories (IfcDiscreteAccessory)
+    for da in getattr(resolved, "discrete_accessories", []) or []:
+        elements_data.append({
+            "tag": da.tag,
+            "class": "IfcDiscreteAccessory",
+            "predefined_type": da.predefined_type,
+            "material": da.element.material or "Steel Accessory",
+            "position": [da.position[0], da.position[1], da.position[2] + da.height / 2.0],
+            "rotation": list(da.rotation) if da.rotation else [0, 0, 0],
+            "dimensions": {
+                "width": da.width,
+                "depth": da.depth,
+                "height": da.height,
+            },
+            "color": "#475569",
+            "layer": da.layer,
+        })
+
     # Civil Infrastructure Bearings (IFC4.3)
     for br in getattr(resolved, "bearings", []) or []:
         elements_data.append({
@@ -1549,16 +1577,17 @@ def generate_viewer_html(
         if custom.resolved_solid:
             s = custom.resolved_solid
             if isinstance(s, ResolvedSweptDisk):
+                is_fit = "fitting" in layer_lower or "fitting" in tag_lower or any(kw in tag_lower for kw in ["elbow", "tee", "transition", "bend", "reducer", "cross"])
                 elem_dict = {
                     "tag": custom.tag,
-                    "class": "IfcCustomElement",
+                    "class": "IfcFlowFitting" if is_fit else "IfcCustomElement",
                     "geometry_type": "swept_disk",
                     "material": "Swept Disk Asset",
                     "position": list(s.centroid),
                     "points": list(s.directrix),
                     "radius": s.radius,
                     "inner_radius": s.inner_radius,
-                    "color": "#38BDF8",
+                    "color": "#0284C7" if is_fit else "#38BDF8",
                     "layer": custom.layer,
                     "dimensions": s.bounding_box,
                 }
@@ -2595,6 +2624,56 @@ def generate_viewer_html(
             elem_entry["furniture_type"] = furn_type
 
         elements_data.append(elem_entry)
+
+    # Auto-detected Penetration Sleeves
+    for sleeve in getattr(resolved, "penetration_sleeves", []) or []:
+        s_tag = sleeve.proxy_element.get("tag", "SLEEVE") if isinstance(sleeve.proxy_element, dict) else getattr(sleeve, "id", "SLEEVE")
+        s_pos = sleeve.intersection_point
+        d_sleeve = sleeve.sleeve_diameter
+        s_len = sleeve.sleeve_length
+        elements_data.append({
+            "tag": s_tag,
+            "class": "IfcBuildingElementProxy",
+            "predefined_type": "PROT_SLEEVE",
+            "layer": "mep/plumbing/sleeves",
+            "position": list(s_pos),
+            "dimensions": {
+                "shape": "CYLINDER",
+                "radius": d_sleeve / 2.0,
+                "width": d_sleeve,
+                "depth": d_sleeve,
+                "height": s_len,
+            },
+            "color": "#94A3B8",
+            "material": "Steel Sleeve",
+            "properties": {
+                "Penetration": {
+                    "Host": sleeve.host_tag,
+                    "PipeTag": sleeve.pipe_tag,
+                    "PipeDiameter": sleeve.pipe_diameter,
+                    "SleeveDiameter": sleeve.sleeve_diameter,
+                }
+            },
+            "storey": "L1",
+        })
+
+    facade_tess = getattr(resolved, "facade_tessellation", None)
+    if facade_tess is None and hasattr(resolved, "manifest") and resolved.manifest:
+        if resolved.manifest.facade and resolved.manifest.facade.envelope_skin and resolved.manifest.geometry_rules:
+            from debim.geometry.tessellation import generate_facade_tessellation
+            facade_tess = generate_facade_tessellation(resolved.manifest)
+
+    facade_data = None
+    if facade_tess and facade_tess.panels:
+        facade_data = {
+            "target_panel_size": facade_tess.target_panel_size,
+            "joint_gap": facade_tess.joint_gap,
+            "material": facade_tess.material,
+            "pattern": facade_tess.pattern,
+            "panel_count": facade_tess.total_panel_count,
+            "panels": [p.to_dict() for p in facade_tess.panels],
+        }
+
     scene_json = json.dumps({
         "project": {
             "id": proj.id,
@@ -2606,6 +2685,7 @@ def generate_viewer_html(
         "elements": elements_data,
         "ports": ports_data,
         "topology_connections": topology_conns,
+        "facade": facade_data,
     }, indent=2, ensure_ascii=False)
 
     html_content = f"""<!DOCTYPE html>
@@ -2882,6 +2962,10 @@ def generate_viewer_html(
         <button id="section-btn" class="view-btn" onclick="toggleSectionPlaneUI()">Section</button>
         <button id="measure-btn" class="view-btn" onclick="toggleMeasureTool()">Measure</button>
         <button id="clear-measure-btn" class="view-btn" onclick="clearMeasurements()" style="display:none;">Clear</button>
+        <span style="display:inline-block; width:1px; height:16px; background:rgba(255,255,255,0.2); margin:0 4px;"></span>
+        <span style="font-size:0.7rem; color:#94a3b8; font-weight:600; margin-right:2px;">Storey:</span>
+        <button class="view-btn storey-btn active" data-storey="all" onclick="filterStorey('all')">All Storeys</button>
+        <span id="storey-toolbar-btns" style="display:inline-flex; gap:4px;"></span>
     </div>
 
     <div id="section-plane-panel" class="ui-panel" style="display: none; top: 60px; left: 50%; transform: translateX(-50%); width: 380px; z-index: 1000;">
@@ -4175,6 +4259,57 @@ def generate_viewer_html(
                 flowGroup.add(line);
             }});
             scene.add(flowGroup);
+        }}
+
+        // Render Facade Envelope Skin Hexagonal Panels via InstancedMesh / Tessellation
+        if (sceneData.facade && sceneData.facade.panels && sceneData.facade.panels.length > 0) {{
+            const facadeGroup = new THREE.Group();
+            const panelCount = sceneData.facade.panels.length;
+            const rOuter = (sceneData.facade.target_panel_size || 0.55) / 2.0;
+            const rPanel = Math.max(rOuter - (sceneData.facade.joint_gap || 0.02) / 2.0, 0.01);
+
+            const hexShape = new THREE.Shape();
+            for (let k = 0; k < 6; k++) {{
+                const angle = Math.PI / 6.0 + k * (Math.PI / 3.0);
+                const x = rPanel * Math.cos(angle);
+                const y = rPanel * Math.sin(angle);
+                if (k === 0) hexShape.moveTo(x, y);
+                else hexShape.lineTo(x, y);
+            }}
+            hexShape.closePath();
+
+            const hexGeom = new THREE.ShapeGeometry(hexShape);
+            const hexMat = new THREE.MeshStandardMaterial({{
+                color: 0xd1d5db,
+                metalness: 0.85,
+                roughness: 0.25,
+                side: THREE.DoubleSide
+            }});
+
+            const instancedMesh = new THREE.InstancedMesh(hexGeom, hexMat, panelCount);
+            instancedMesh.userData = {{
+                tag: "FACADE-ENVELOPE-SKIN",
+                class: "IfcCurtainWall",
+                layer: "architecture/facades/curtain_walls",
+                material: sceneData.facade.material || "ALUMINUM_ANODIZED_SILVER",
+                panels_count: panelCount
+            }};
+
+            const dummy = new THREE.Object3D();
+            sceneData.facade.panels.forEach((p, idx) => {{
+                dummy.position.set(p.center[0], p.center[1], p.center[2]);
+                const normal = new THREE.Vector3(p.normal[0], p.normal[1], p.normal[2]);
+                const defaultNormal = new THREE.Vector3(0, 0, 1);
+                const quaternion = new THREE.Quaternion().setFromUnitVectors(defaultNormal, normal);
+                dummy.quaternion.copy(quaternion);
+                dummy.updateMatrix();
+                instancedMesh.setMatrixAt(idx, dummy.matrix);
+            }});
+            instancedMesh.instanceMatrix.needsUpdate = true;
+
+            facadeGroup.add(instancedMesh);
+            scene.add(facadeGroup);
+            pickableObjects.push(instancedMesh);
         }}
 
         buildLayerTree();
