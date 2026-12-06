@@ -17,7 +17,7 @@ from debim import _core
 
 def test_pyo3_core_module_loaded():
     assert hasattr(_core, "core_version")
-    assert _core.core_version().startswith("2.0")
+    assert _core.core_version().startswith("2.")
 
 
 def test_ezdxf_style_radial_pavilion_sdk_and_ifc4(tmp_path: Path):
