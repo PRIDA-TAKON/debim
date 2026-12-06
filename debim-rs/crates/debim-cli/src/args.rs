@@ -4,7 +4,7 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(
     name = "debim",
-    version = "2.0.0-rc.1",
+    version = "2.0.0",
     about = "High-Performance Rust Core & Extensible OpenBIM CLI for AI Agents and Engineers",
     long_about = "debim CLI v2.0 - Powered by a high-performance Rust micro-core and pluggable multi-language extension ecosystem."
 )]
