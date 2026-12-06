@@ -1,0 +1,224 @@
+pub mod emitter;
+pub mod geometry;
+pub mod graph;
+pub mod placement;
+pub mod step_parser;
+
+use std::path::Path;
+use std::time::Instant;
+
+pub use emitter::{ImportOptions, ImportResult, ImportStats};
+pub use step_parser::StepError;
+
+/// Import an IFC STEP string into a `.debim` YAML manifest using the Rust Fast-Path engine.
+pub fn import_ifc_str(input: &str, options: &ImportOptions) -> Result<ImportResult, StepError> {
+    let t_total = Instant::now();
+
+    let t_parse = Instant::now();
+    let model = step_parser::StepModel::parse(input)?;
+    let parse_ms = t_parse.elapsed().as_secs_f64() * 1000.0;
+
+    let t_graph = Instant::now();
+    let graph = graph::IfcGraph::build(&model);
+    let graph_ms = t_graph.elapsed().as_secs_f64() * 1000.0;
+
+    let (yaml, fallback_global_ids, geometry_ms, emit_ms, extracted_elements) =
+        emitter::emit_manifest(&model, &graph, options);
+
+    let fallback_elements = fallback_global_ids.len();
+    let fast_path_elements = extracted_elements.saturating_sub(fallback_elements);
+    let total_ms = t_total.elapsed().as_secs_f64() * 1000.0;
+
+    let stats = ImportStats {
+        schema: model.schema,
+        length_scale: model.length_scale,
+        total_step_entities: model.entity_count,
+        extracted_elements,
+        fast_path_elements,
+        fallback_elements,
+        parse_ms,
+        graph_ms,
+        geometry_ms,
+        emit_ms,
+        total_ms,
+    };
+
+    Ok(ImportResult {
+        yaml,
+        fallback_global_ids,
+        stats,
+    })
+}
+
+/// Import an IFC file from disk into a `.debim` YAML manifest using the Rust Fast-Path engine.
+pub fn import_ifc_file(path: &Path, options: &ImportOptions) -> Result<ImportResult, StepError> {
+    let bytes = std::fs::read(path)?;
+    let content = String::from_utf8_lossy(&bytes);
+    import_ifc_str(&content, options)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::ProjectManifest;
+
+    const SAMPLE_IFC4_MM: &str = r#"ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('sample.ifc','2026-01-01T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0001_PROJ',$,'Sample Tower',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#4=IFCBUILDINGSTOREY('0002_ST1',$,'Level 1',$,$,#10,$,$,.ELEMENT.,3500.0);
+#10=IFCLOCALPLACEMENT($,#11);
+#11=IFCAXIS2PLACEMENT3D(#12,$,$);
+#12=IFCCARTESIANPOINT((0.,0.,3500.));
+#20=IFCLOCALPLACEMENT(#10,#21);
+#21=IFCAXIS2PLACEMENT3D(#22,#23,#24);
+#22=IFCCARTESIANPOINT((1000.,2000.,0.));
+#23=IFCDIRECTION((0.,0.,1.));
+#24=IFCDIRECTION((1.,0.,0.));
+#30=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,4000.,200.);
+#31=IFCDIRECTION((0.,0.,1.));
+#32=IFCEXTRUDEDAREASOLID(#30,$,#31,3000.);
+#33=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#32));
+#34=IFCPRODUCTDEFINITIONSHAPE($,$,(#33));
+#40=IFCWALLSTANDARDCASE('0003_WALL1',$,'W-01',$,$,#20,#34,$);
+#41=IFCRELCONTAINEDINSPATIALSTRUCTURE('0004_REL',$,$,$,(#40,#50,#60,#70),#4);
+#45=IFCOPENINGELEMENT('0005_OPEN1',$,'Opening-1',$,$,#20,$,$);
+#46=IFCRELVOIDSELEMENT('0006_VOID1',$,$,$,#40,#45);
+#50=IFCDOOR('0007_DOOR1',$,'D-01',$,$,#20,$,$,2100.,900.,$,.SINGLE_SWING_LEFT.,$);
+#51=IFCRELFILLSELEMENT('0008_FILL1',$,$,$,#45,#50);
+#60=IFCCURTAINWALL('0009_CW1',$,'CW-01',$,$,#20,$,$);
+#61=IFCOPENINGELEMENT('0010_OPEN2',$,'Opening-CW',$,$,#20,$,$);
+#62=IFCRELVOIDSELEMENT('0011_VOID2',$,$,$,#60,#61);
+#70=IFCDOOR('0012_CWDOOR',$,'D-CW-01',$,$,#20,$,$,2200.,1000.,$,$,$);
+#71=IFCRELFILLSELEMENT('0013_FILL2',$,$,$,#61,#70);
+ENDSEC;
+END-ISO-10303-21;
+"#;
+
+    #[test]
+    fn test_step_parser_rejects_lfs_and_legacy_schema() {
+        let lfs = "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12345\n";
+        assert!(matches!(
+            import_ifc_str(lfs, &ImportOptions::default()),
+            Err(StepError::GitLfsPointer)
+        ));
+
+        let legacy = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC2X_FINAL'));\nENDSEC;\nDATA;\nENDSEC;\n";
+        assert!(matches!(
+            import_ifc_str(legacy, &ImportOptions::default()),
+            Err(StepError::UnsupportedSchema(_))
+        ));
+
+        let no_hdr = "NOT A STEP FILE";
+        assert!(matches!(
+            import_ifc_str(no_hdr, &ImportOptions::default()),
+            Err(StepError::MissingHeader)
+        ));
+    }
+
+    #[test]
+    fn test_unit_scale_p4_curtainwall_rule_and_yaml_parity() {
+        let res = import_ifc_str(SAMPLE_IFC4_MM, &ImportOptions::default()).unwrap();
+        assert_eq!(res.stats.schema, "IFC4");
+        assert!((res.stats.length_scale - 0.001).abs() < 1e-9);
+        assert!(res.fallback_global_ids.is_empty());
+
+        // Must deserialize cleanly into debim-core ProjectManifest!
+        let manifest: ProjectManifest = serde_yaml::from_str(&res.yaml).unwrap();
+        assert_eq!(manifest.project.name, "Sample Tower");
+        assert_eq!(manifest.spatial_structure.storeys.len(), 1);
+        assert!((manifest.spatial_structure.storeys[0].elevation - 3.5).abs() < 1e-6);
+
+        // Wall should exist and contain D-01 as nested child
+        let wall = manifest
+            .elements
+            .iter()
+            .find(|e| e.class == "IfcWall")
+            .expect("wall present");
+        assert_eq!(wall.tag.as_deref(), Some("W-01"));
+        assert!((wall.height.unwrap() - 3.0).abs() < 1e-3);
+        assert!((wall.thickness.unwrap() - 0.2).abs() < 1e-3);
+        let children = wall.extra.get("children").and_then(|v| v.as_array()).unwrap();
+        assert_eq!(children.len(), 1);
+        assert_eq!(children[0]["tag"], "D-01");
+
+        // P4 Rule: CurtainWall-hosted door D-CW-01 MUST NOT be swallowed; must appear as top-level IfcCustomElement
+        let cw_door = manifest
+            .elements
+            .iter()
+            .find(|e| e.tag.as_deref() == Some("D-CW-01"));
+        assert!(cw_door.is_some(), "P4 rule violated: CurtainWall door was swallowed!");
+    }
+
+    #[test]
+    fn test_direct_geometry_extractors_and_advanced_brep_fallback() {
+        let ifc = r#"ISO-10303-21;
+HEADER;
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('P1',$,'GeomTest',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#10=IFCLOCALPLACEMENT($,#11);
+#11=IFCAXIS2PLACEMENT3D(#12,$,$);
+#12=IFCCARTESIANPOINT((5.,10.,0.));
+#20=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(2.,0.,0.),(2.,3.,0.),(0.,3.,4.)));
+#21=IFCTRIANGULATEDFACESET(#20,$,$,((1,2,3),(1,3,4)),$);
+#22=IFCSHAPEREPRESENTATION($,'Body','Tessellation',(#21));
+#23=IFCPRODUCTDEFINITIONSHAPE($,$,(#22));
+#24=IFCBUILDINGELEMENTPROXY('GID_TFS',$,'MeshBox',$,$,#10,#23,$);
+#30=IFCADVANCEDBREP(#31);
+#31=IFCCLOSEDSHELL(());
+#32=IFCSHAPEREPRESENTATION($,'Body','Brep',(#30));
+#33=IFCPRODUCTDEFINITIONSHAPE($,$,(#32));
+#34=IFCBUILDINGELEMENTPROXY('GID_NURBS',$,'NurbsThing',$,$,#10,#33,$);
+#40=IFCCARTESIANPOINT((0.,0.,0.));
+#41=IFCCARTESIANPOINT((0.,0.,5.));
+#42=IFCPOLYLINE((#40,#41));
+#43=IFCSWEPTDISKSOLID(#42,0.1,$,$,$);
+#44=IFCSHAPEREPRESENTATION($,'Body','AdvancedSweptSolid',(#43));
+#45=IFCPRODUCTDEFINITIONSHAPE($,$,(#44));
+#46=IFCPIPESEGMENT('GID_PIPE',$,'Pipe-01',$,$,#10,#45,$,$);
+ENDSEC;
+END-ISO-10303-21;
+"#;
+        let res = import_ifc_str(ifc, &ImportOptions::default()).unwrap();
+        assert_eq!(res.fallback_global_ids, vec!["GID_NURBS".to_string()]);
+        let manifest: ProjectManifest = serde_yaml::from_str(&res.yaml).unwrap();
+        let mesh_box = manifest
+            .elements
+            .iter()
+            .find(|e| e.tag.as_deref() == Some("MeshBox"))
+            .unwrap();
+        let dims = mesh_box.extra.get("dimensions").unwrap();
+        assert!((dims["width"].as_f64().unwrap() - 2.0).abs() < 1e-3);
+        assert!((dims["depth"].as_f64().unwrap() - 3.0).abs() < 1e-3);
+        assert!((dims["height"].as_f64().unwrap() - 4.0).abs() < 1e-3);
+
+        let pipe = manifest
+            .elements
+            .iter()
+            .find(|e| e.tag.as_deref() == Some("Pipe-01"))
+            .unwrap();
+        let pdims = pipe.extra.get("dimensions").unwrap();
+        assert!((pdims["width"].as_f64().unwrap() - 0.2).abs() < 1e-3);
+        assert!((pdims["height"].as_f64().unwrap() - 5.2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_real_ifc_fixture_if_present() {
+        let fixture = Path::new("../../tests/fixtures/Building-Architecture.ifc");
+        if fixture.exists() {
+            let res = import_ifc_file(fixture, &ImportOptions::default()).unwrap();
+            assert!(res.stats.extracted_elements > 10);
+            let _manifest: ProjectManifest = serde_yaml::from_str(&res.yaml).unwrap();
+        }
+    }
+}

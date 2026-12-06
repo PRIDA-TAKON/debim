@@ -10,6 +10,7 @@ pub mod ir;
 pub mod diff;
 pub mod calc;
 pub mod spec;
+pub mod ifc_import;
 
 pub use ast::*;
 pub use parser::*;
@@ -23,3 +24,4 @@ pub use ir::*;
 pub use diff::*;
 pub use calc::*;
 pub use spec::*;
+pub use ifc_import::*;

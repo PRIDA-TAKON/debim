@@ -184,7 +184,7 @@ pub enum Commands {
         output: PathBuf,
     },
 
-    /// Imports an IFC file (IFC4/IFC2X3) and converts it to declarative .debim / project.yaml
+    /// Imports an IFC file (IFC4/IFC2X3/IFC4X3) and converts it to declarative .debim / project.yaml
     Import {
         /// Path to the input IFC file
         #[arg(short = 'i', long = "input")]
@@ -193,6 +193,14 @@ pub enum Commands {
         /// Output path for the converted manifest (e.g. project.yaml or model.debim)
         #[arg(short = 'o', long = "output", default_value = "project.yaml")]
         output: PathBuf,
+
+        /// Importer engine: rust (native Zero-Python, default), hybrid (Rust + Python CSG fallback), or python (legacy IfcOpenShell)
+        #[arg(long = "engine", default_value = "rust")]
+        engine: String,
+
+        /// Strict geometry mode: flag CSG boolean solids for fallback instead of base-solid approximation
+        #[arg(long = "strict-geometry", default_value_t = false)]
+        strict_geometry: bool,
     },
 
     /// Manages debim community extensions and plugins

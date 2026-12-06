@@ -38,8 +38,8 @@ fn main() {
             }
         },
         Commands::View { manifest, output } => commands::execute_view(&manifest, &output),
-        Commands::Import { input, output } => {
-            commands::execute_import(&input, &output)
+        Commands::Import { input, output, engine, strict_geometry } => {
+            commands::execute_import(&input, &output, &engine, strict_geometry)
         }
         Commands::Ir { manifest, output, pretty } => commands::execute_ir(&manifest, output.as_deref(), pretty),
         Commands::Ext { subcmd } => commands::execute_ext(subcmd),

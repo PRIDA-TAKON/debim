@@ -1,12 +1,13 @@
 use debim_core::{
     calculate_qto, calculate_qto_with_formulas, compile_spec_markdown, compile_to_native_ifc4,
-    diff_manifests, export_qto_csv, format_diff_markdown, generate_boq, resolve_manifest,
-    run_calc, run_full_audit, run_full_audit_with_rules, to_json_ir_string,
-    validate_manifest_with_options, validate_yaml_str, CalcConfig, ComplianceRules, PriceCatalog,
-    ProjectManifest, QtoFormulas, SpecMap,
+    diff_manifests, export_qto_csv, format_diff_markdown, generate_boq, import_ifc_file,
+    resolve_manifest, run_calc, run_full_audit, run_full_audit_with_rules, to_json_ir_string,
+    validate_manifest_with_options, validate_yaml_str, CalcConfig, ComplianceRules, ImportOptions,
+    PriceCatalog, ProjectManifest, QtoFormulas, SpecMap,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use std::path::Path;
 
 fn parse_manifest_str(yaml_str: &str) -> PyResult<ProjectManifest> {
     serde_yaml::from_str::<ProjectManifest>(yaml_str)
@@ -181,6 +182,27 @@ fn spec_compile_yaml(yaml_str: &str, spec_map_yaml: &str) -> PyResult<String> {
     Ok(compile_spec_markdown(&manifest, &resolved, &spec_map))
 }
 
+#[pyfunction]
+#[pyo3(signature = (ifc_path, strict_geometry=false, include_spaces=true, include_mep=true, project_name=None))]
+fn import_ifc_fast(
+    ifc_path: &str,
+    strict_geometry: bool,
+    include_spaces: bool,
+    include_mep: bool,
+    project_name: Option<String>,
+) -> PyResult<String> {
+    let opts = ImportOptions {
+        strict_geometry,
+        include_spaces,
+        include_mep,
+        project_name,
+    };
+    let result = import_ifc_file(Path::new(ifc_path), &opts)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    serde_json::to_string(&result)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
@@ -195,5 +217,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diff_markdown_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(calc_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(spec_compile_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(import_ifc_fast, m)?)?;
     Ok(())
 }

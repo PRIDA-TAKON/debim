@@ -153,7 +153,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "debim-cli"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "clap",
  "colored",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "debim-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "rayon",
  "serde",
@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "debim-py"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "debim-core",
  "pyo3",

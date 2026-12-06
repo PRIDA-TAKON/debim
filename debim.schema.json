@@ -8904,6 +8904,18 @@
           "default": null,
           "title": "Name"
         },
+        "predefined_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Predefined Type"
+        },
         "material": {
           "anyOf": [
             {
@@ -8991,6 +9003,18 @@
           ],
           "default": null,
           "title": "Name"
+        },
+        "predefined_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Predefined Type"
         },
         "material": {
           "anyOf": [

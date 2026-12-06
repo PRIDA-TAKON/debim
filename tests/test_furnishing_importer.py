@@ -61,7 +61,7 @@ def test_ifc_furniture_schema_and_resolution():
     assert furn.dimensions.width == 1.6
     assert furn.dimensions.depth == 0.6
     assert furn.dimensions.height == 0.9
-    assert furn.placement.position == (8.1497, 7.0992, 0.0)
+    assert furn.placement.position == (7.85, 6.3, 0.0)
 
     # Test spatial resolver
     resolved = resolve_manifest(manifest)
@@ -69,7 +69,7 @@ def test_ifc_furniture_schema_and_resolution():
 
     res_furn = resolved.furniture[0]
     assert res_furn.tag == "kitchen"
-    assert res_furn.position == (8.1497, 7.0992, 0.0)
+    assert res_furn.position == (7.85, 6.3, 0.0)
     assert res_furn.dimensions == (1.6, 0.6, 0.9)
     assert res_furn.bounding_box["volume"] == 1.6 * 0.6 * 0.9
 

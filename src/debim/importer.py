@@ -5,6 +5,8 @@ and converts them into declarative ProjectManifest (project.yaml) for QTO & Cost
 """
 
 from pathlib import Path
+import json
+import os
 import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 import yaml
@@ -292,16 +294,198 @@ def _bake_element_to_glb(
         return None
 
 
+def _patch_fallback_geometry_multithreaded(
+    ifc_path: Union[str, Path],
+    manifest_dict: Dict[str, Any],
+    fallback_global_ids: List[str],
+) -> None:
+    """
+    Run multi-threaded ifcopenshell.geom.iterator ONLY for complex CSG/NURBS GlobalIds
+    flagged by the Rust fast-path, and patch their bounding boxes into manifest_dict.
+    """
+    if not fallback_global_ids:
+        return
+    try:
+        import ifcopenshell
+        import ifcopenshell.geom
+        import ifcopenshell.util.placement
+    except Exception:
+        return
+
+    try:
+        ifc_file = ifcopenshell.open(str(ifc_path))
+    except Exception:
+        return
+
+    fallback_entities = []
+    entity_tags_by_gid: Dict[str, str] = {}
+    for gid in fallback_global_ids:
+        try:
+            ent = ifc_file.by_guid(gid)
+            if ent is not None:
+                fallback_entities.append(ent)
+                entity_tags_by_gid[gid] = ent.Name or gid[:8]
+        except Exception:
+            continue
+
+    if not fallback_entities:
+        return
+
+    # Map storey elevation by id
+    storey_elev_by_id: Dict[str, float] = {}
+    for st in manifest_dict.get("spatial_structure", {}).get("storeys", []):
+        if isinstance(st, dict) and "id" in st:
+            storey_elev_by_id[str(st["id"])] = float(st.get("elevation", 0.0))
+
+    # Build lookup from tag/short-gid -> list of mutable element dicts in manifest_dict
+    elems_by_tag: Dict[str, List[Dict[str, Any]]] = {}
+    for el in manifest_dict.get("elements", []):
+        if isinstance(el, dict) and el.get("tag"):
+            elems_by_tag.setdefault(str(el["tag"]), []).append(el)
+
+    try:
+        settings = ifcopenshell.geom.settings()
+        num_threads = os.cpu_count() or 1
+        iterator = ifcopenshell.geom.iterator(
+            settings,
+            ifc_file,
+            num_threads,
+            include=fallback_entities,
+        )
+        if not iterator.initialize():
+            return
+
+        while True:
+            shape = iterator.get()
+            gid = getattr(shape, "guid", None)
+            verts_flat = getattr(getattr(shape, "geometry", None), "verts", None)
+            if gid and verts_flat:
+                verts = np.array(verts_flat, dtype=np.float64).reshape(-1, 3)
+                if len(verts) > 0:
+                    min_b = verts.min(axis=0)
+                    max_b = verts.max(axis=0)
+                    d_ext = max_b - min_b
+                    w_val = round(float(d_ext[0]), 3)
+                    d_val = round(float(d_ext[1]), 3)
+                    h_val = round(float(d_ext[2]), 3)
+                    if w_val > 0 and d_val > 0 and h_val > 0:
+                        ent = ifc_file.by_guid(gid)
+                        tag_key = entity_tags_by_gid.get(gid)
+                        targets = elems_by_tag.get(tag_key, []) if tag_key else []
+                        if not targets and gid:
+                            short = gid[:8]
+                            for t_k, t_list in elems_by_tag.items():
+                                if short in t_k:
+                                    targets = t_list
+                                    break
+                        if targets:
+                            center_local = (min_b + max_b) / 2.0
+                            mat = None
+                            if ent is not None and getattr(ent, "ObjectPlacement", None):
+                                try:
+                                    mat = ifcopenshell.util.placement.get_local_placement(
+                                        ent.ObjectPlacement
+                                    )
+                                except Exception:
+                                    mat = None
+                            for el in targets:
+                                if "dimensions" in el and isinstance(el["dimensions"], dict):
+                                    el["dimensions"]["width"] = w_val
+                                    el["dimensions"]["depth"] = d_val
+                                    el["dimensions"]["height"] = h_val
+                                if (
+                                    mat is not None
+                                    and isinstance(el.get("placement"), dict)
+                                    and "position" in el["placement"]
+                                ):
+                                    st_elev = storey_elev_by_id.get(
+                                        str(el["placement"].get("storey", "")), 0.0
+                                    )
+                                    world_center = (mat[:3, :3] @ center_local) + mat[:3, 3]
+                                    el["placement"]["position"] = [
+                                        round(float(world_center[0]), 3),
+                                        round(float(world_center[1]), 3),
+                                        round(float(world_center[2] - h_val / 2.0 - st_elev), 3),
+                                    ]
+            if not iterator.next():
+                break
+    except Exception:
+        pass
+
+
+def _import_ifc_rust_hybrid(
+    ifc_path: Union[str, Path],
+    project_name: Optional[str],
+    engine: str,
+    strict_geometry: bool,
+) -> Optional[ProjectManifest]:
+    """
+    Fast-path IFC importer backed by Rust `debim._core.import_ifc_fast`,
+    with optional multi-threaded ifcopenshell fallback for complex CSG/NURBS.
+    """
+    try:
+        from debim import _core as _rust_core  # type: ignore
+    except ImportError:
+        _rust_core = None
+
+    if _rust_core is None or not hasattr(_rust_core, "import_ifc_fast"):
+        if engine == "rust":
+            raise RuntimeError(
+                "Rust importer (`debim._core.import_ifc_fast`) is not available. "
+                "Build debim-py or pass engine='python'."
+            )
+        return None
+
+    res_json = _rust_core.import_ifc_fast(
+        str(ifc_path),
+        strict_geometry=strict_geometry,
+        project_name=project_name,
+    )
+    res = json.loads(res_json)
+    manifest_dict = yaml.safe_load(res["yaml"])
+
+    fallback_ids = res.get("fallback_global_ids") or []
+    if engine == "auto" and fallback_ids:
+        _patch_fallback_geometry_multithreaded(ifc_path, manifest_dict, fallback_ids)
+
+    return ProjectManifest.model_validate(manifest_dict)
+
+
 def import_ifc_to_manifest(
     ifc_path: Union[str, Path],
     project_name: Optional[str] = None,
     bake_assets: bool = False,
     assets_dir: Union[str, Path] = "assets",
+    engine: str = "auto",
+    strict_geometry: bool = False,
 ) -> ProjectManifest:
     """
     Import an IFC file and convert it into a declarative ProjectManifest object.
-    Supports IFC2X3 and IFC4 with columns, beams, walls, slabs, and footings.
+    Supports IFC2X3, IFC4, and IFC4X3 with columns, beams, walls, slabs, roofs, MEP, and footings.
+
+    Parameters
+    ----------
+    engine : {"auto", "rust", "python"}
+        - "auto" (default): Rust Fast-Path + targeted multi-threaded IfcOpenShell fallback for CSG/NURBS.
+        - "rust": Pure Rust Fast-Path (Zero-Python geometry).
+        - "python": Legacy single-threaded IfcOpenShell importer.
+    strict_geometry : bool
+        If True, flag CSG boolean solids for multi-threaded fallback instead of base-solid approximation.
     """
+    engine_norm = (engine or "auto").strip().lower()
+    if engine_norm not in ("auto", "rust", "python"):
+        raise ValueError(f"Unsupported importer engine '{engine}'. Expected 'auto', 'rust', or 'python'.")
+
+    if not bake_assets and engine_norm in ("auto", "rust"):
+        fast_manifest = _import_ifc_rust_hybrid(
+            ifc_path=ifc_path,
+            project_name=project_name,
+            engine=engine_norm,
+            strict_geometry=strict_geometry,
+        )
+        if fast_manifest is not None:
+            return fast_manifest
+
     import ifcopenshell
     import ifcopenshell.util.element
     import ifcopenshell.util.placement
