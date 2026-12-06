@@ -389,6 +389,37 @@ def import_ifc_to_manifest(
             pass
         return storeys[0].id
 
+    # P3 Performance Caches:
+    # 1. Cache local (center_local, d_ext) for shared IfcMappedItem (RepresentationMap) geometries
+    #    so 1,000 identical MEP fixtures/alarms only run OCCT create_shape() ONCE instead of 1,000x.
+    mapped_item_bbox_cache: Dict[int, Tuple[np.ndarray, np.ndarray]] = {}
+
+    def _get_mapped_source_key(elem: Any) -> Optional[int]:
+        try:
+            rep = getattr(elem, "Representation", None)
+            if not rep or not getattr(rep, "Representations", None):
+                return None
+            for sr in rep.Representations:
+                items = getattr(sr, "Items", None) or []
+                if len(items) == 1 and items[0].is_a("IfcMappedItem"):
+                    src = getattr(items[0], "MappingSource", None)
+                    if src is not None:
+                        return src.id()
+        except Exception:
+            pass
+        return None
+
+    # 2. Pre-index IfcRelConnectsPortToElement once -> O(1) port lookup instead of O(N^2) scan!
+    port_rel_map: Dict[int, List[Any]] = {}
+    try:
+        for rel in ifc_file.by_type("IfcRelConnectsPortToElement"):
+            rel_el = getattr(rel, "RelatedElement", None)
+            rel_port = getattr(rel, "RelatingPort", None)
+            if rel_el is not None and rel_port is not None and rel_port.is_a("IfcDistributionPort"):
+                port_rel_map.setdefault(rel_el.id(), []).append(rel_port)
+    except Exception:
+        pass
+
     def extract_custom_placement_and_dims(
         elem: Any,
         st_id: str,
@@ -402,35 +433,43 @@ def import_ifc_to_manifest(
                 import ifcopenshell.geom
                 import numpy as np
 
-                shape = ifcopenshell.geom.create_shape(geom_settings, elem)
-                verts = np.array(shape.geometry.verts, dtype=np.float64).reshape(-1, 3)
-                if len(verts) > 0:
+                map_key = _get_mapped_source_key(elem)
+                cached = mapped_item_bbox_cache.get(map_key) if map_key is not None else None
+                if cached is not None:
+                    center_local, d_ext = cached
+                else:
+                    shape = ifcopenshell.geom.create_shape(geom_settings, elem)
+                    verts = np.array(shape.geometry.verts, dtype=np.float64).reshape(-1, 3)
+                    if len(verts) == 0:
+                        raise ValueError("empty verts")
                     min_b = verts.min(axis=0)
                     max_b = verts.max(axis=0)
                     center_local = (min_b + max_b) / 2.0
                     d_ext = max_b - min_b
+                    if map_key is not None:
+                        mapped_item_bbox_cache[map_key] = (center_local, d_ext)
 
-                    mat = ifcopenshell.util.placement.get_local_placement(elem.ObjectPlacement)
-                    world_center = (mat[:3, :3] @ center_local) + mat[:3, 3]
+                mat = ifcopenshell.util.placement.get_local_placement(elem.ObjectPlacement)
+                world_center = (mat[:3, :3] @ center_local) + mat[:3, 3]
 
-                    w_val = round(float(d_ext[0]), 3)
-                    d_val = round(float(d_ext[1]), 3)
-                    h_val = round(float(d_ext[2]), 3)
+                w_val = round(float(d_ext[0]), 3)
+                d_val = round(float(d_ext[1]), 3)
+                h_val = round(float(d_ext[2]), 3)
 
-                    if w_val > 0 and d_val > 0 and h_val > 0:
-                        pos = (
-                            round(float(world_center[0]), 3),
-                            round(float(world_center[1]), 3),
-                            round(float(world_center[2] - h_val / 2.0 - st_elev), 3),
-                        )
-                        rot = _extract_euler_angles(mat)
-                        placement = CustomElementPlacement(
-                            position=pos,
-                            storey=st_id,
-                            rotation=rot,
-                        )
-                        dims = Dimensions(width=w_val, depth=d_val, height=h_val)
-                        return placement, dims
+                if w_val > 0 and d_val > 0 and h_val > 0:
+                    pos = (
+                        round(float(world_center[0]), 3),
+                        round(float(world_center[1]), 3),
+                        round(float(world_center[2] - h_val / 2.0 - st_elev), 3),
+                    )
+                    rot = _extract_euler_angles(mat)
+                    placement = CustomElementPlacement(
+                        position=pos,
+                        storey=st_id,
+                        rotation=rot,
+                    )
+                    dims = Dimensions(width=w_val, depth=d_val, height=h_val)
+                    return placement, dims
             except Exception:
                 pass
 
@@ -513,13 +552,9 @@ def import_ifc_to_manifest(
                 p = getattr(rel, "RelatingPort", None)
                 if p and p.is_a("IfcDistributionPort"):
                     ports.append(p)
-        if not ports and ifc_file is not None:
+        if not ports:
             try:
-                for rel in ifc_file.by_type("IfcRelConnectsPortToElement"):
-                    if getattr(rel, "RelatedElement", None) == elem:
-                        p = getattr(rel, "RelatingPort", None)
-                        if p and p.is_a("IfcDistributionPort"):
-                            ports.append(p)
+                ports.extend(port_rel_map.get(elem.id(), []))
             except Exception:
                 pass
         seen = set()
@@ -922,7 +957,7 @@ def import_ifc_to_manifest(
             operation_type=op_type_str,
             flipped=flipped,
         )
-        if parent_host_elem:
+        if parent_host_elem and (parent_host_elem.is_a("IfcRoof") or parent_host_elem.is_a("IfcWall")):
             extracted_custom_ids.add(door.GlobalId)
             if parent_host_elem.is_a("IfcRoof"):
                 roof_children_map.setdefault(parent_host_elem.GlobalId, []).append(d_obj)
@@ -1017,7 +1052,7 @@ def import_ifc_to_manifest(
             operation_type=op_type_str,
             flipped=flipped,
         )
-        if parent_host_elem:
+        if parent_host_elem and (parent_host_elem.is_a("IfcRoof") or parent_host_elem.is_a("IfcWall")):
             extracted_custom_ids.add(window.GlobalId)
             if parent_host_elem.is_a("IfcRoof"):
                 roof_children_map.setdefault(parent_host_elem.GlobalId, []).append(win_obj)

@@ -8,10 +8,12 @@ computes 3D Bounding Box IoU, Pixel Difference, and generates side-by-side visua
 
 import argparse
 from collections import Counter
+import hashlib
 import io
 import math
 import os
 from pathlib import Path
+import re
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -69,14 +71,27 @@ def extract_all_resolved_meshes(resolved: Any) -> Dict[str, Tuple[np.ndarray, np
         d = float(col.element.profile.depth)
         h = float(col.height)
         m = trimesh.creation.box(extents=(w, d, h))
+        p0 = np.array(col.start_point, dtype=np.float64)
+        p1 = np.array(col.end_point, dtype=np.float64)
+        mid = (p0 + p1) / 2.0
+        yaw = float(getattr(col, "yaw_angle", 0.0) or 0.0)
+        if abs(yaw) > 1e-4:
+            m.apply_transform(trimesh.transformations.rotation_matrix(yaw, [0, 0, 1]))
+        m.apply_translation(mid)
         meshes[col.tag] = (np.array(m.vertices, dtype=np.float64), np.array(m.faces, dtype=np.int32))
 
     for beam in resolved.beams:
         w = float(beam.width)
         d = float(beam.depth)
         l = float(beam.span_length)
-        m = trimesh.creation.box(extents=(w, l, d))
-        m.apply_translation([0.0, l / 2.0, -d / 2.0])
+        p0 = np.array(beam.start_point, dtype=np.float64)
+        p1 = np.array(beam.end_point, dtype=np.float64)
+        mid = (p0 + p1) / 2.0
+        yaw = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
+        m = trimesh.creation.box(extents=(l, w, d))
+        m.apply_translation([0.0, 0.0, -d / 2.0])
+        m.apply_transform(trimesh.transformations.rotation_matrix(yaw, [0, 0, 1]))
+        m.apply_translation(mid)
         meshes[beam.tag] = (np.array(m.vertices, dtype=np.float64), np.array(m.faces, dtype=np.int32))
 
     for wall in resolved.walls:
@@ -140,13 +155,24 @@ def extract_all_resolved_meshes(resolved: Any) -> Dict[str, Tuple[np.ndarray, np
             panel = trimesh.creation.box(extents=(p_w, p_t, p_h))
             panel.apply_translation([cw / 2.0, f_d / 2.0, p_h / 2.0])
 
-            # Composite Parametric Assembly
+            # Composite Parametric Assembly -> transform from local opening space to World space
             cm = trimesh.util.concatenate([
                 f_left, f_right, f_top,
                 c_f_left, c_f_right, c_f_top,
                 c_b_left, c_b_right, c_b_top,
                 panel
             ])
+            # Center thickness on wall centerline (Y=0) and X on opening center (X=0)
+            cm.apply_translation([-cw / 2.0, -f_d / 2.0, 0.0])
+            cm.apply_transform(trimesh.transformations.rotation_matrix(yaw, [0, 0, 1]))
+            if getattr(child, "position", None) is not None:
+                cpos = np.array(child.position, dtype=np.float64)
+                cm.apply_translation(cpos)
+            else:
+                off = float(getattr(child, "offset_distance", 0.0) or 0.0)
+                sill = float(getattr(child, "sill_height", 0.0) or 0.0)
+                wall_dir = np.array([math.cos(yaw), math.sin(yaw), 0.0], dtype=np.float64)
+                cm.apply_translation(p0 + wall_dir * (off + cw / 2.0) + np.array([0.0, 0.0, sill]))
             meshes[child.tag] = (np.array(cm.vertices, dtype=np.float64), np.array(cm.faces, dtype=np.int32))
 
     for slab in resolved.slabs:
@@ -278,6 +304,8 @@ def extract_all_resolved_meshes(resolved: Any) -> Dict[str, Tuple[np.ndarray, np
             rx, ry, rz = [float(r) for r in proxy.rotation]
             T = trimesh.transformations.euler_matrix(rx, ry, rz)
             m.apply_transform(T)
+        if getattr(proxy, "position", None) is not None:
+            m.apply_translation([proxy.position[0], proxy.position[1], proxy.position[2] + h / 2.0])
         meshes[proxy.tag] = (np.array(m.vertices, dtype=np.float64), np.array(m.faces, dtype=np.int32))
 
     for fc in getattr(resolved, "flow_controllers", []):
@@ -302,6 +330,19 @@ def extract_all_resolved_meshes(resolved: Any) -> Dict[str, Tuple[np.ndarray, np
             rot_rad = math.radians(fc.rotation_angle)
             T = trimesh.transformations.rotation_matrix(rot_rad, [0, 0, 1])
             m.apply_transform(T)
+
+        # Translate to world coordinates (matching IFC ground-truth bounding box)
+        curr_center = (np.min(m.vertices, axis=0) + np.max(m.vertices, axis=0)) / 2.0
+        bb = getattr(fc, "bounding_box", None) or {}
+        if "min_x" in bb and "max_x" in bb:
+            target_center = np.array([
+                (bb["min_x"] + bb["max_x"]) / 2.0,
+                (bb["min_y"] + bb["max_y"]) / 2.0,
+                (bb["min_z"] + bb["max_z"]) / 2.0,
+            ], dtype=np.float64)
+        else:
+            target_center = np.array([fc.position[0], fc.position[1], fc.position[2] + h / 2.0], dtype=np.float64)
+        m.apply_translation(target_center - curr_center)
         meshes[fc.tag] = (np.array(m.vertices, dtype=np.float64), np.array(m.faces, dtype=np.int32))
 
     for da in getattr(resolved, "discrete_accessories", []) or []:
@@ -313,7 +354,55 @@ def extract_all_resolved_meshes(resolved: Any) -> Dict[str, Tuple[np.ndarray, np
             rx, ry, rz = da.rotation
             T = trimesh.transformations.euler_matrix(rx, ry, rz)
             m.apply_transform(T)
+        bb = getattr(da, "bounding_box", None) or {}
+        if "min_x" in bb and "max_x" in bb:
+            target_center = np.array([
+                (bb["min_x"] + bb["max_x"]) / 2.0,
+                (bb["min_y"] + bb["max_y"]) / 2.0,
+                (bb["min_z"] + bb["max_z"]) / 2.0,
+            ], dtype=np.float64)
+        else:
+            target_center = np.array([da.position[0], da.position[1], da.position[2] + h / 2.0], dtype=np.float64)
+        m.apply_translation(target_center)
         meshes[da.tag] = (np.array(m.vertices, dtype=np.float64), np.array(m.faces, dtype=np.int32))
+
+    for rail in getattr(resolved, "railings", []) or []:
+        parts = []
+        segments = list(getattr(rail, "rails", []) or []) + list(getattr(rail, "posts", []) or [])
+        if segments:
+            for p1, p2 in segments:
+                a = np.array(p1, dtype=np.float64)
+                b = np.array(p2, dtype=np.float64)
+                vec = b - a
+                seg_len = float(np.linalg.norm(vec))
+                if seg_len < 1e-4:
+                    continue
+                seg_mesh = trimesh.creation.cylinder(radius=0.025, height=seg_len, sections=8)
+                direction = vec / seg_len
+                z_axis = np.array([0.0, 0.0, 1.0])
+                dot = float(np.clip(np.dot(z_axis, direction), -1.0, 1.0))
+                if abs(dot) < 0.9999:
+                    axis = np.cross(z_axis, direction)
+                    angle = math.acos(dot)
+                    seg_mesh.apply_transform(trimesh.transformations.rotation_matrix(angle, axis))
+                elif dot < 0.0:
+                    seg_mesh.apply_transform(trimesh.transformations.rotation_matrix(math.pi, [1.0, 0.0, 0.0]))
+                seg_mesh.apply_translation((a + b) / 2.0)
+                parts.append(seg_mesh)
+        elif getattr(rail, "waypoints", None) and len(rail.waypoints) >= 2:
+            pts = np.array(rail.waypoints, dtype=np.float64)
+            h = float(getattr(rail, "height", 1.0) or 1.0)
+            min_pt = np.min(pts, axis=0)
+            max_pt = np.max(pts, axis=0)
+            ext = np.maximum(max_pt - min_pt, [0.05, 0.05, h])
+            box = trimesh.creation.box(extents=ext)
+            center = (min_pt + max_pt) / 2.0
+            center[2] = min_pt[2] + ext[2] / 2.0
+            box.apply_translation(center)
+            parts.append(box)
+        if parts:
+            cm = trimesh.util.concatenate(parts) if len(parts) > 1 else parts[0]
+            meshes[rail.tag] = (np.array(cm.vertices, dtype=np.float64), np.array(cm.faces, dtype=np.int32))
 
     return meshes
 
@@ -701,7 +790,9 @@ def run_visual_regression(
                     composite = generate_composite_panel(
                         img_orig, img_recomp, img_diff, tag, cls_name, iou_score, pixel_score
                     )
-                    safe_name = f"{cls_name}_{tested_count:02d}_{tag}".replace(":", "_").replace("/", "_").replace(" ", "_")
+                    clean_tag = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(tag)).strip("_")
+                    tag_hash = hashlib.md5(f"{cls_name}:{tested_count}:{tag}".encode("utf-8", errors="ignore")).hexdigest()[:8]
+                    safe_name = f"{cls_name}_{tested_count:03d}_{clean_tag[:60]}_{tag_hash}"
                     img_filename = f"{safe_name}.png"
                     composite.save(images_dir / img_filename)
                     saved_img_rel = f"images/{img_filename}"
