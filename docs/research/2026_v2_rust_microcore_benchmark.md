@@ -1,14 +1,14 @@
 # deBIM v2.0.0: A Sub-Millisecond Rust Micro-Core & PRISMA-Stratified OpenBIM Benchmark Across 407 Real-World IFC Models
 
 **Author:** Prida Takon  
-**Release Evaluated:** `debim==2.0.0` (PyPI Hybrid Wheel: Static Rust CLI + PyO3 `abi3-py311` Native Core)  
+**Releases Evaluated:** `debim==2.0.0` → `2.0.1` → `2.1.0` → **`2.1.1`** (PyPI Hybrid Wheel: Static Rust CLI + PyO3 `abi3-py311` Native Core + Rust Fast IFC Importer)  
 **Date:** December 2026  
 **License:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)  
 **Reproducible Artifacts:**
-- **GitHub Repository & Release:** [PRIDA-TAKON/debim v2.0.0](https://github.com/PRIDA-TAKON/debim/releases/tag/v2.0.0)
-- **PyPI Package:** [`pip install debim==2.0.0`](https://pypi.org/project/debim/2.0.0/)
-- **Kaggle Stress Test Notebook (v12):** [pridatakon/debim-ifc-stress-test](https://www.kaggle.com/code/pridatakon/debim-ifc-stress-test)
-- **Kaggle 3D Visual Regression Notebook (v4):** [pridatakon/debim-3d-visual-regression](https://www.kaggle.com/code/pridatakon/debim-3d-visual-regression)
+- **GitHub Repository & Latest Release:** [PRIDA-TAKON/debim v2.1.1](https://github.com/PRIDA-TAKON/debim/releases/tag/v2.1.1)
+- **PyPI Package:** [`pip install debim==2.1.1`](https://pypi.org/project/debim/2.1.1/)
+- **Kaggle Stress Test Notebook (v12 → v16):** [pridatakon/debim-ifc-stress-test](https://www.kaggle.com/code/pridatakon/debim-ifc-stress-test)
+- **Kaggle 3D Visual Regression Notebook (v4 → v5):** [pridatakon/debim-3d-visual-regression](https://www.kaggle.com/code/pridatakon/debim-3d-visual-regression)
 
 ---
 
@@ -79,34 +79,45 @@ flowchart TD
 | `radial compile IFC4` (Native STEP) | — | **3.94 ms** | — | `0` (`0` schema errors) |
 | `audit --rules custom_rules.yaml` | — | **3.33 ms** | — | `1` (caught 2.50m < 2.60m rule) |
 
-### 3.2 407-Model Round-Trip Stress Test (v12 — Adaptive 60s/600s Timeout)
+### 3.2 407-Model Round-Trip Stress Test Progression (`v2.0.0` → `v2.1.1` Rust Fast IFC Importer)
 
-| Metric | v1.x Baseline (45s) | **v2.0.0 PRISMA (60s / 600s)** |
+| Metric (Valid In-Scope: 235 Models) | v12 (`v2.0.0`) | v13 (`v2.0.1` P3+P4) | v15 (`v2.1.0` Rust Import) | **v16 (`v2.1.1` Direct JSON + 300s/1800s)** |
+|---|---:|---:|---:|---:|
+| **In-Scope Completion Rate** | 87.2% (205/235) | 91.1% (214/235) | 94.5% (222/235) | **98.7% (232/235)** |
+| **Standard Tier TIMEOUT (<20 MB)** | 22 | 13 | 4 | **0 (100% cleared)** |
+| **Large-Scale Tier TIMEOUT ($\ge$20 MB)** | 7 | 7 | 3 | **2** (`APHS 5-3-19`, `Yangsan HARDWARE`) |
+| **Source Syntax `ERROR`** | 1 | 1 | 6 *(5 YAML int→str)* | **1** *(corrupt source STEP)* |
+| **Average / Median Element Retention** | 99.6% / 100.0% | 99.7% / 100.0% | 97.1% / 100.0% | **97.3% / 100.0%** |
+| **Average File Compression** | 86.5% | 86.3% | 87.0% | **86.7%** |
+| **Total LLM Tokens Saved** | 393,174,671 | 465,739,344 | 574,918,859 | **640,326,509 (~640.3M)** |
+
+**Notable Mega-Models Unlocked by `v2.1.0`–`v2.1.1` Rust Fast IFC Importer:**
+- `20181220Holter_Tower_10.ifc` (**60,550 elements**): `TIMEOUT (600s)` → **`SUCCESS` in `944.8s` (`60,499/60,550`, `99.92%` retention)**
+- `20190104WestRiverSide Hospital Architecture` (**14,641 elements**): `TIMEOUT (600s)` → **`SUCCESS` in `195.0s` (`100.0%` retention)**
+- `20160125WestRiverSide Hospital Plumbing` (**9,121 elements**): `TIMEOUT (600s)` → **`SUCCESS` in `103.8s` (`100.0%` retention)**
+- `161210Med_Dent_Clinic_Combined.ifc` (**6,881 elements**): `TIMEOUT (600s)` → **`SUCCESS` in `79.2s` (`100.0%` retention)**
+- `20210219Architecture.ifc` (**15,236 elements**): `TIMEOUT (600s)` → **`SUCCESS` in `239.2s` (`99.66%` retention)**
+- `20191126AZUMA9.ifc`: `195.26s` (`v2.0.1`) → **`3.11s` (`62.8x` faster, `100.0%` retention)**
+
+### 3.3 3D Visual Regression Suite (`v4` vs `v5` — 255 Unique Models)
+
+| Metric | v4 (`v2.0.0`) | **v5 (`v2.0.1` + P1/P2)** |
 |---|---|---|
-| **Valid In-Scope Completed** | 175 models | **205 / 235 models (87.2%)** |
-| **Average Element Retention** | 99.7% | **99.6%** |
-| **Median Element Retention** | 100.0% | **100.0%** |
-| **Average File Compression** | 84.9% | **86.5%** |
-| **Total LLM Tokens Saved** | 47,126,645 | **393,174,671 tokens (~393M)** |
-
-### 3.3 3D Visual Regression Suite (v4 — 255 Unique Models)
-
-| Metric | Result |
-|---|---|
-| **Unique Models Evaluated** | 255 models (353.4 min total, 4 vCPUs) |
-| **Models with Tested 3D Elements** | 206 models (`PASS`: 95, `PARTIAL`: 111) |
-| **Total Physical Elements Verified** | **17,634 elements** |
-| **Element Visual Pass Rate** | **90.0% (15,865 / 17,634)** |
-| **Mean / Median Visual Match** | **90.22% / 91.85%** |
-| **Visual Diff Inspection Panels** | **2,976 panels** |
+| **Unique Models Evaluated** | 255 models | **255 models** |
+| **`FATAL_ERROR` (Long Filenames — P1)** | 3 models | **0 models (100% resolved)** |
+| **Models with Tested 3D Elements** | 206 models (`PASS`: 95, `PARTIAL`: 111) | **209 models (`PASS`: 102, `PARTIAL`: 107)** |
+| **Total Physical Elements Verified** | 17,634 elements | **19,643 elements** |
+| **Element Visual Pass Rate** | 90.0% (15,865 / 17,634) | **90.7% (17,815 / 19,643)** |
+| **Mean / Median Visual Match** | 90.22% / 91.85% | **91.44% / 92.90%** |
+| **Mean / Median 3D IoU** | 24.82% / — | **25.28% / 10.70%** |
 
 ---
 
 ## 4. Reproducing These Results
 
 ```bash
-# Install prebuilt Hybrid Wheel (Python + Rust CLI + PyO3 _core)
-pip install debim==2.0.0
+# Install prebuilt Hybrid Wheel (Python + Rust CLI + PyO3 _core + Rust Fast IFC Importer)
+pip install debim==2.1.1
 
 # Verify native Rust core & CLI
 python -c "import debim; from debim import _core; from debim.rust_bridge import find_rust_binary; print(debim.__version__, _core.core_version(), find_rust_binary())"
