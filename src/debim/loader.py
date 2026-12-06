@@ -800,6 +800,75 @@ def expand_module_instances(manifest_or_data: Any) -> Any:
     return data
 
 
+_STR_ELEMENT_KEYS = (
+    "id",
+    "tag",
+    "name",
+    "material",
+    "ifc_type",
+    "description",
+    "object_type",
+    "predefined_type",
+    "system",
+    "storey",
+    "host_wall",
+    "parent_wall",
+)
+
+
+def _coerce_elem_strings(elem: Any) -> None:
+    if not isinstance(elem, dict):
+        return
+    for k in _STR_ELEMENT_KEYS:
+        v = elem.get(k)
+        if v is not None and not isinstance(v, str):
+            elem[k] = str(v)
+    placement = elem.get("placement")
+    if isinstance(placement, dict):
+        for pk in ("storey", "host_wall", "parent_wall"):
+            pv = placement.get(pk)
+            if pv is not None and not isinstance(pv, str):
+                placement[pk] = str(pv)
+    for list_key in ("children", "openings"):
+        sub = elem.get(list_key)
+        if isinstance(sub, list):
+            for child in sub:
+                _coerce_elem_strings(child)
+
+
+def coerce_manifest_string_fields(data: Any) -> Any:
+    """Ensure YAML-coerced numeric/bool scalars in string schema fields become str."""
+    if not isinstance(data, dict):
+        return data
+    proj = data.get("project")
+    if isinstance(proj, dict):
+        for k in ("id", "name", "description"):
+            v = proj.get(k)
+            if v is not None and not isinstance(v, str):
+                proj[k] = str(v)
+    spatial = data.get("spatial_structure")
+    if isinstance(spatial, dict) and isinstance(spatial.get("storeys"), list):
+        for st in spatial["storeys"]:
+            if isinstance(st, dict):
+                for k in ("id", "name"):
+                    v = st.get(k)
+                    if v is not None and not isinstance(v, str):
+                        st[k] = str(v)
+    mats = data.get("materials")
+    if isinstance(mats, list):
+        for mat in mats:
+            if isinstance(mat, dict):
+                for k in ("id", "name", "category", "unit_cost_ref"):
+                    v = mat.get(k)
+                    if v is not None and not isinstance(v, str):
+                        mat[k] = str(v)
+    elems = data.get("elements")
+    if isinstance(elems, list):
+        for elem in elems:
+            _coerce_elem_strings(elem)
+    return data
+
+
 def load_manifest(path: Optional[Union[Path, str]] = None) -> Any:
     """
     Load and validate .debim / project.yaml manifest file, resolving included modular files,
@@ -820,6 +889,7 @@ def load_manifest(path: Optional[Union[Path, str]] = None) -> Any:
     if "spaces" in data and ("grids" not in data or "spatial_structure" not in data):
         from debim.derive import derive_project_from_spaces
         return derive_project_from_spaces(data)
+    coerce_manifest_string_fields(data)
     return ProjectManifest.model_validate(data)
 
 

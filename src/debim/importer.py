@@ -442,12 +442,16 @@ def _import_ifc_rust_hybrid(
         project_name=project_name,
     )
     res = json.loads(res_json)
-    manifest_dict = yaml.safe_load(res["yaml"])
+    manifest_dict = res.get("manifest")
+    if not isinstance(manifest_dict, dict):
+        manifest_dict = yaml.safe_load(res["yaml"])
 
     fallback_ids = res.get("fallback_global_ids") or []
     if engine == "auto" and fallback_ids:
         _patch_fallback_geometry_multithreaded(ifc_path, manifest_dict, fallback_ids)
 
+    from debim.loader import coerce_manifest_string_fields
+    coerce_manifest_string_fields(manifest_dict)
     return ProjectManifest.model_validate(manifest_dict)
 
 

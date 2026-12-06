@@ -57,6 +57,7 @@ pub struct ImportStats {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportResult {
     pub yaml: String,
+    pub manifest: Value,
     pub fallback_global_ids: Vec<String>,
     pub stats: ImportStats,
 }
@@ -434,7 +435,7 @@ pub fn emit_manifest(
     model: &StepModel<'_>,
     graph: &IfcGraph,
     options: &ImportOptions,
-) -> (String, Vec<String>, f64, f64, usize) {
+) -> (String, Value, Vec<String>, f64, f64, usize) {
     let t_geom = std::time::Instant::now();
 
     // 1. Collect all target element IDs that need placement & geometry extraction
@@ -1730,7 +1731,7 @@ pub fn emit_manifest(
     let yaml = serde_yaml::to_string(&manifest_json).unwrap_or_default();
     let emit_ms = t_emit.elapsed().as_secs_f64() * 1000.0;
 
-    (yaml, fallback_gids, geometry_ms, emit_ms, extracted_count)
+    (yaml, manifest_json, fallback_gids, geometry_ms, emit_ms, extracted_count)
 }
 
 fn is_mep_type(upper: &str) -> bool {

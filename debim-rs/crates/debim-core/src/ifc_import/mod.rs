@@ -22,7 +22,7 @@ pub fn import_ifc_str(input: &str, options: &ImportOptions) -> Result<ImportResu
     let graph = graph::IfcGraph::build(&model);
     let graph_ms = t_graph.elapsed().as_secs_f64() * 1000.0;
 
-    let (yaml, fallback_global_ids, geometry_ms, emit_ms, extracted_elements) =
+    let (yaml, manifest, fallback_global_ids, geometry_ms, emit_ms, extracted_elements) =
         emitter::emit_manifest(&model, &graph, options);
 
     let fallback_elements = fallback_global_ids.len();
@@ -45,6 +45,7 @@ pub fn import_ifc_str(input: &str, options: &ImportOptions) -> Result<ImportResu
 
     Ok(ImportResult {
         yaml,
+        manifest,
         fallback_global_ids,
         stats,
     })
