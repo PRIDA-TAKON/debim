@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntermediateRepresentation {
+    #[serde(default = "crate::default_json_schema_version")]
+    pub schema_version: String,
     pub ir_version: String,
     pub project_name: String,
     pub storeys: Vec<crate::ast::Storey>,
@@ -14,6 +16,7 @@ pub struct IntermediateRepresentation {
 pub fn to_intermediate_representation(resolved: &ResolvedManifest) -> IntermediateRepresentation {
     let qto = calculate_qto(resolved);
     IntermediateRepresentation {
+        schema_version: crate::default_json_schema_version(),
         ir_version: "1.0.0".to_string(),
         project_name: resolved.project_name.clone(),
         storeys: resolved.storeys.clone(),

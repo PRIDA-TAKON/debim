@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://debim.dev/spec/json/audit.schema.json",
+  "title": "deBIM AuditReport",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "profile",
+    "total_checks",
+    "passed_count",
+    "warning_count",
+    "error_count",
+    "issues"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.1" },
+    "profile": { "type": "string" },
+    "total_checks": { "type": "integer", "minimum": 0 },
+    "passed_count": { "type": "integer", "minimum": 0 },
+    "warning_count": { "type": "integer", "minimum": 0 },
+    "error_count": { "type": "integer", "minimum": 0 },
+    "issues": { "type": "array" }
+  }
+}

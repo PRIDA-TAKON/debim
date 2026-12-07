@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://debim.dev/spec/json/ir.schema.json",
+  "title": "deBIM IntermediateRepresentation",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "ir_version",
+    "project_name",
+    "storeys",
+    "resolved",
+    "qto"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.1" },
+    "ir_version": { "type": "string" },
+    "project_name": { "type": "string" },
+    "storeys": { "type": "array" },
+    "resolved": { "type": "object" },
+    "qto": { "type": "object" }
+  }
+}

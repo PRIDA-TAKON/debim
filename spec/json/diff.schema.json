@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://debim.dev/spec/json/diff.schema.json",
+  "title": "deBIM DiffReport",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "base_project",
+    "target_project",
+    "added",
+    "removed",
+    "modified",
+    "qto_delta",
+    "boq_delta"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.1" },
+    "base_project": { "type": "string" },
+    "target_project": { "type": "string" },
+    "added": { "type": "array" },
+    "removed": { "type": "array" },
+    "modified": { "type": "array" },
+    "qto_delta": { "type": "object" },
+    "boq_delta": { "type": "object" }
+  }
+}

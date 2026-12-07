@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://debim.dev/spec/json/qto.schema.json",
+  "title": "deBIM QtoSummary",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "element_count",
+    "total_concrete_m3",
+    "total_formwork_m2",
+    "total_rebar_kg",
+    "total_slab_area_m2"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.1" },
+    "element_count": { "type": "integer", "minimum": 0 },
+    "total_concrete_m3": { "type": "number" },
+    "total_formwork_m2": { "type": "number" },
+    "total_rebar_kg": { "type": "number" },
+    "total_slab_area_m2": { "type": "number" },
+    "total_wall_net_area_m2": { "type": "number" },
+    "total_roof_area_m2": { "type": "number" },
+    "total_space_area_m2": { "type": "number" },
+    "total_bricks_pcs": { "type": "number" },
+    "total_mortar_m3": { "type": "number" },
+    "items": { "type": "array" }
+  }
+}

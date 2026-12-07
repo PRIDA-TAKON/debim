@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://debim.dev/spec/json/calc.schema.json",
+  "title": "deBIM CalcReport",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "project_name",
+    "discipline",
+    "standard",
+    "passed",
+    "summary",
+    "checks",
+    "notes"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.1" },
+    "project_name": { "type": "string" },
+    "discipline": { "type": "string" },
+    "standard": { "type": "string" },
+    "passed": { "type": "boolean" },
+    "summary": { "type": "object" },
+    "checks": { "type": "array" },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  }
+}
