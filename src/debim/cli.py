@@ -2737,6 +2737,59 @@ def cmd_spec_list(args):
     console.print(table)
 
 
+def cmd_feedback(args):
+    import json
+    import webbrowser
+    from debim.feedback import build_feedback_draft, submit_feedback_via_gh
+
+    draft = build_feedback_draft(
+        title=args.title,
+        summary=args.summary,
+        category=args.category,
+        minimal_repro=args.repro,
+        error_code=args.error_code,
+        source="cli",
+    )
+
+    if getattr(args, "format", "text") == "json" and not args.submit and not args.open:
+        sys.stdout.write(json.dumps(draft.to_dict(), indent=2, ensure_ascii=False) + "\n")
+        return
+
+    console.print(
+        Panel(
+            f"[bold cyan]Repo:[/bold cyan] {draft.repo}\n"
+            f"[bold cyan]Title:[/bold cyan] {draft.title}\n"
+            f"[bold cyan]Labels:[/bold cyan] {', '.join(draft.labels)}\n\n"
+            f"{draft.body}\n"
+            f"[bold green]Pre-filled GitHub Issue URL:[/bold green]\n{draft.issue_url}",
+            title="[bold blue]deBIM Feedback Draft (Sanitized · Consent Required)[/bold blue]",
+        )
+    )
+
+    if args.open:
+        webbrowser.open(draft.issue_url)
+        return
+
+    if args.submit:
+        if not args.yes:
+            if not sys.stdin.isatty():
+                console.print(
+                    "[bold yellow]Consent required:[/bold yellow] Pass `--yes` after getting explicit user approval, "
+                    "or open the pre-filled URL above."
+                )
+                sys.exit(2)
+            ans = input(f"Submit this feedback to {draft.repo}? [y/N]: ").strip().lower()
+            if ans not in ("y", "yes"):
+                console.print("[dim]Cancelled. No data was sent.[/dim]")
+                return
+        try:
+            url = submit_feedback_via_gh(draft)
+            console.print(f"[bold green]Feedback submitted:[/bold green] {url}")
+        except Exception as exc:
+            console.print(f"[bold red]Feedback Submit Error:[/bold red] {exc}")
+            sys.exit(1)
+
+
 def cmd_docs_ai(args):
     from debim.docs.ai_cheatsheet import render_ai_cheatsheet
 
@@ -3610,6 +3663,19 @@ def build_parser() -> argparse.ArgumentParser:
     # mcp
     p_mcp = subparsers.add_parser("mcp", help="Start Model Context Protocol (MCP) server")
     p_mcp.set_defaults(func=cmd_mcp)
+
+    # feedback (consent-first bug/DX reporting)
+    p_feedback = subparsers.add_parser("feedback", help="Draft or submit sanitized bug/DX feedback to deBIM maintainers")
+    p_feedback.add_argument("--title", required=True, help="Short title describing the bug, friction, or request")
+    p_feedback.add_argument("--summary", "--body", dest="summary", required=True, help="Detailed explanation of what happened")
+    p_feedback.add_argument("--category", choices=["bug", "dx", "schema", "feature"], default="dx", help="Feedback category")
+    p_feedback.add_argument("--repro", help="Optional minimal .debim YAML snippet or command")
+    p_feedback.add_argument("--error-code", help="Optional diagnostic code (e.g. E106_MISSING_PLACEMENT)")
+    p_feedback.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format")
+    p_feedback.add_argument("--open", action="store_true", help="Open pre-filled GitHub Issue URL in default browser")
+    p_feedback.add_argument("--submit", action="store_true", help="Submit issue via authenticated `gh` CLI (requires confirmation)")
+    p_feedback.add_argument("-y", "--yes", action="store_true", help="Confirm submission after explicit user approval")
+    p_feedback.set_defaults(func=cmd_feedback)
 
     # docs
     p_docs = subparsers.add_parser("docs", help="Interactive Class Directory documentation engine")

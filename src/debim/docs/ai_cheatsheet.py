@@ -136,4 +136,8 @@ elements:
 1. `debim validate project.debim --format json` — fix any reported diagnostics.
 2. `debim qto project.debim` — verify quantities (m3, m2, kg).
 3. `debim compile project.debim -o model.ifc` — compile deterministic IFC4.
+
+## 6. Reporting Bugs or Friction (Consent-First)
+- If you encounter a bug, unclear diagnostic, or schema friction, **ask the user for permission first**.
+- Use `debim_draft_feedback` (MCP) or `debim feedback --title "..." --summary "..."` to generate a privacy-sanitized draft + pre-filled GitHub Issue URL (no data is sent automatically).
 """
