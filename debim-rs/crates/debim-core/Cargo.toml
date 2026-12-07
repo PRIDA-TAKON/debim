@@ -3,12 +3,41 @@ name = "debim-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Pure engineering math, parser, spatial resolver, and QTO engine for debim"
+authors.workspace = true
+description = "Pure Rust declarative BIM engine: YAML parser, spatial resolver, QTO/BOQ, IFC4 STEP writer, compliance auditor, and fast IFC importer"
+repository = "https://github.com/PRIDA-TAKON/debim"
+homepage = "https://github.com/PRIDA-TAKON/debim"
+documentation = "https://docs.rs/debim-core"
+readme = "README.md"
+keywords = ["bim", "ifc", "cad", "architecture", "qto"]
+categories = ["science", "parsing", "mathematics"]
+
+[features]
+default = [
+    "native",
+    "parallel",
+    "ifc-import",
+    "step-writer",
+    "qto",
+    "compliance",
+    "diff",
+    "calc",
+    "spec",
+]
+native = ["dep:walkdir"]
+parallel = ["dep:rayon"]
+ifc-import = []
+step-writer = []
+qto = []
+compliance = []
+diff = ["qto"]
+calc = ["qto"]
+spec = ["qto"]
 
 [dependencies]
 serde.workspace = true
 serde_yaml.workspace = true
 serde_json.workspace = true
-rayon.workspace = true
 thiserror.workspace = true
-walkdir.workspace = true
+rayon = { workspace = true, optional = true }
+walkdir = { workspace = true, optional = true }

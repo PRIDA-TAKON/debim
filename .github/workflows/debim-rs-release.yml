@@ -134,3 +134,34 @@ jobs:
             ${{ env.ASSET_SHA256 }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish-crates:
+    name: Publish debim-core to crates.io
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Verify debim-core feature combinations
+        working-directory: debim-rs
+        run: |
+          cargo check -p debim-core --no-default-features
+          cargo check -p debim-core --no-default-features --features "ifc-import,qto"
+          cargo check -p debim-core --no-default-features --features "step-writer,compliance,diff,calc,spec"
+
+      - name: Publish debim-core to crates.io
+        working-directory: debim-rs
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -n "$CARGO_REGISTRY_TOKEN" ]; then
+            cargo publish -p debim-core --token "$CARGO_REGISTRY_TOKEN"
+          else
+            echo "CARGO_REGISTRY_TOKEN not configured; running dry-run only."
+            cargo publish --dry-run -p debim-core
+          fi

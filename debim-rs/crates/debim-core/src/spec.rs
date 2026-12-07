@@ -3,7 +3,9 @@ use crate::qto::calculate_qto;
 use crate::spatial::ResolvedManifest;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[cfg(feature = "native")]
 use std::fs;
+#[cfg(feature = "native")]
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,6 +48,7 @@ pub struct SpecMap {
     pub classes: HashMap<String, SpecSection>,
 }
 
+#[cfg(feature = "native")]
 pub fn load_spec_map<P: AsRef<Path>>(path: P) -> Result<SpecMap, String> {
     let path = path.as_ref();
     let content = fs::read_to_string(path)

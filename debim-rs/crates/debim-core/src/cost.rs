@@ -1,8 +1,11 @@
 use crate::qto::QtoSummary;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(feature = "native")]
 use std::fs::File;
+#[cfg(feature = "native")]
 use std::io::Read;
+#[cfg(feature = "native")]
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +30,7 @@ fn default_currency() -> String {
     "THB".to_string()
 }
 
+#[cfg(feature = "native")]
 pub fn load_price_catalog<P: AsRef<Path>>(path: P) -> Result<PriceCatalog, String> {
     let mut file = File::open(path).map_err(|e| format!("Cannot open price catalog: {}", e))?;
     let mut contents = String::new();

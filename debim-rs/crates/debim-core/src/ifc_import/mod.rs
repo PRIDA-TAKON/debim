@@ -4,6 +4,7 @@ pub mod graph;
 pub mod placement;
 pub mod step_parser;
 
+#[cfg(feature = "native")]
 use std::path::Path;
 use std::time::Instant;
 
@@ -52,6 +53,7 @@ pub fn import_ifc_str(input: &str, options: &ImportOptions) -> Result<ImportResu
 }
 
 /// Import an IFC file from disk into a `.debim` YAML manifest using the Rust Fast-Path engine.
+#[cfg(feature = "native")]
 pub fn import_ifc_file(path: &Path, options: &ImportOptions) -> Result<ImportResult, StepError> {
     let bytes = std::fs::read(path)?;
     let content = String::from_utf8_lossy(&bytes);

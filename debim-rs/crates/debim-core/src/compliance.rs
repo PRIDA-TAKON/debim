@@ -4,7 +4,9 @@ use crate::spatial::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(feature = "native")]
 use std::fs;
+#[cfg(feature = "native")]
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -57,6 +59,7 @@ impl Default for ComplianceRules {
 }
 
 /// Loads custom compliance rules from a YAML or JSON file (missing fields fall back to TH_MR55 defaults).
+#[cfg(feature = "native")]
 pub fn load_compliance_rules<P: AsRef<Path>>(path: P) -> Result<ComplianceRules, String> {
     let path = path.as_ref();
     let content = fs::read_to_string(path)

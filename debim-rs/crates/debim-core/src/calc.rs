@@ -2,7 +2,9 @@ use crate::ir::{to_intermediate_representation, IntermediateRepresentation};
 use crate::spatial::ResolvedManifest;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(feature = "native")]
 use std::fs;
+#[cfg(feature = "native")]
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,6 +136,7 @@ impl Default for CalcConfig {
     }
 }
 
+#[cfg(feature = "native")]
 pub fn load_calc_config<P: AsRef<Path>>(path: P) -> Result<CalcConfig, String> {
     let path = path.as_ref();
     let content = fs::read_to_string(path)
