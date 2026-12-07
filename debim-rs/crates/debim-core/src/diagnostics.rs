@@ -373,7 +373,7 @@ fn check_positive_dim(
 
 /// Parses raw YAML/JSON text and runs full semantic validation, converting syntax errors into `E001_YAML_SYNTAX`.
 pub fn validate_yaml_str(content: &str, strict: bool) -> ValidationReport {
-    match serde_yaml::from_str::<ProjectManifest>(content) {
+    match crate::parser::parse_manifest_yaml_str(content) {
         Ok(manifest) => validate_manifest_with_options(&manifest, strict),
         Err(err) => {
             let loc = err.location();
