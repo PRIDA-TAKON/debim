@@ -3,6 +3,7 @@ members = [
     "crates/debim-core",
     "crates/debim-cli",
     "crates/debim-py",
+    "crates/debim-wasm",
 ]
 resolver = "2"
 
