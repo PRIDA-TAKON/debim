@@ -474,6 +474,18 @@ def cmd_fit(args):
 def cmd_schema(args):
     import json
 
+    if getattr(args, "compact", False):
+        from debim.docs.ai_cheatsheet import render_ai_cheatsheet
+        text = render_ai_cheatsheet()
+        if args.output:
+            out_path = Path(args.output)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(text, encoding="utf-8")
+            console.print(f"[bold green]Success:[/bold green] Wrote compact AI cheat sheet to [cyan]{out_path}[/cyan]")
+        else:
+            sys.stdout.write(text)
+        return
+
     output_path = Path(args.output) if args.output else None
     schema_file = output_path or (Path("debim.schema.json") if args.vscode else None)
     schema = export_json_schema(output_path=schema_file, indent=args.indent)
@@ -2693,6 +2705,20 @@ def cmd_spec_list(args):
     console.print(table)
 
 
+def cmd_docs_ai(args):
+    from debim.docs.ai_cheatsheet import render_ai_cheatsheet
+
+    text = render_ai_cheatsheet()
+    output = getattr(args, "output", None)
+    if output:
+        out_path = Path(output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(text, encoding="utf-8")
+        console.print(f"[bold green]Success:[/bold green] Wrote AI cheat sheet to [cyan]{out_path}[/cyan]")
+    else:
+        sys.stdout.write(text)
+
+
 def cmd_docs_directory(args):
     output = Path(args.output)
     console.print(f"[bold green]Generating BIM Class Directory Webpage:[/bold green] -> [cyan]{output}[/cyan]")
@@ -3189,6 +3215,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_schema.add_argument("-o", "--output", help="Target file path to write JSON schema")
     p_schema.add_argument("--indent", type=int, default=2, help="JSON indentation level")
     p_schema.add_argument("--vscode", action="store_true", help="Configure .vscode/settings.json with schema mapping")
+    p_schema.add_argument("--compact", action="store_true", help="Output compact single-page AI cheat sheet instead of full JSON Schema")
     p_schema.set_defaults(func=cmd_schema)
 
     # split
@@ -3549,6 +3576,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     # docs
     p_docs = subparsers.add_parser("docs", help="Interactive Class Directory documentation engine")
+    p_docs.add_argument("--ai", action="store_true", help="Print compact single-page AI cheat sheet for authoring .debim manifests")
+    p_docs.add_argument("-o", "--output", help="Optional output file path (when used with --ai)")
+    p_docs.set_defaults(func=lambda a: cmd_docs_ai(a) if getattr(a, "ai", False) else p_docs.print_help())
     docs_subparsers = p_docs.add_subparsers(dest="docs_subcommand")
 
     p_docs_dir = docs_subparsers.add_parser("directory", help="Export interactive BIM Class Directory web app")
