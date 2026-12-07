@@ -192,6 +192,7 @@ jobs:
       - name: Build @debim/core WASM package
         run: |
           wasm-pack build debim-rs/crates/debim-wasm --release --target bundler --scope debim --out-name core
+          node -e "const fs=require('fs'), p='debim-rs/crates/debim-wasm/pkg/package.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); j.name='@debim/core'; fs.writeFileSync(p, JSON.stringify(j,null,2)+'\n');"
           wasm-pack build debim-rs/crates/debim-wasm --release --target nodejs --out-dir ../../../examples/wasm/pkg-node
           node examples/wasm/smoke_test.mjs
 
