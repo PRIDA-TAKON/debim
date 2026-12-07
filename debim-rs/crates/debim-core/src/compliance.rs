@@ -76,6 +76,8 @@ pub fn load_compliance_rules<P: AsRef<Path>>(path: P) -> Result<ComplianceRules,
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AuditReport {
+    #[serde(default = "crate::default_json_schema_version")]
+    pub schema_version: String,
     pub profile: String,
     pub total_checks: usize,
     pub passed_count: usize,
@@ -327,6 +329,7 @@ pub fn run_full_audit_with_rules(
     rules: &ComplianceRules,
 ) -> AuditReport {
     let mut report = AuditReport {
+        schema_version: crate::default_json_schema_version(),
         profile: rules.profile.clone(),
         ..Default::default()
     };

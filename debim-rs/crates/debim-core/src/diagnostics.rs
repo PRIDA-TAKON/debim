@@ -76,6 +76,8 @@ impl Diagnostic {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ValidationReport {
+    #[serde(default = "crate::default_json_schema_version")]
+    pub schema_version: String,
     pub valid: bool,
     #[serde(default)]
     pub strict: bool,
@@ -373,7 +375,7 @@ fn check_positive_dim(
 
 /// Parses raw YAML/JSON text and runs full semantic validation, converting syntax errors into `E001_YAML_SYNTAX`.
 pub fn validate_yaml_str(content: &str, strict: bool) -> ValidationReport {
-    match serde_yaml::from_str::<ProjectManifest>(content) {
+    match crate::parser::parse_manifest_yaml_str(content) {
         Ok(manifest) => validate_manifest_with_options(&manifest, strict),
         Err(err) => {
             let loc = err.location();
@@ -397,6 +399,7 @@ pub fn validate_yaml_str(content: &str, strict: bool) -> ValidationReport {
             d.line = line;
             d.column = column;
             ValidationReport {
+                schema_version: crate::default_json_schema_version(),
                 valid: false,
                 strict,
                 error_count: 1,
@@ -811,7 +814,18 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
 
         match elem.class.as_str() {
             "IfcColumn" => {
-                if let Some(g) = &placement.grid {
+                if let Some(pos) = &placement.position {
+                    if pos.len() < 2 {
+                        diags.push(Diagnostic::new(
+                            "E106_MISSING_PLACEMENT",
+                            DiagnosticLevel::Error,
+                            Some(tag.clone()),
+                            "placement.position",
+                            format!("IfcColumn '{}' has invalid 'placement.position' (expected [x, y] or [x, y, z]).", tag),
+                            "Specify placement.position: [x, y] or [x, y, z].",
+                        ));
+                    }
+                } else if let Some(g) = &placement.grid {
                     validate_point_ref(g, &manifest.grids, &tag, "placement.grid", &mut diags);
                 } else {
                     diags.push(Diagnostic::new(
@@ -819,39 +833,71 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
                         DiagnosticLevel::Error,
                         Some(tag.clone()),
                         "placement.grid",
-                        format!("IfcColumn '{}' is missing 'placement.grid'.", tag),
-                        "Specify placement.grid: ['1', 'A'] or { r: 'R1', theta: 'T1' }.",
+                        format!("IfcColumn '{}' is missing 'placement.grid' or 'placement.position'.", tag),
+                        "Specify placement.grid: ['1', 'A'] or placement.position: [x, y].",
                     ));
                 }
             }
             "IfcBeam" | "IfcWall" => {
-                if let Some(fg) = &placement.from_grid {
+                let p1_opt: Option<[f64; 2]> = if let Some(fp) = &placement.from_pos {
+                    if fp.len() >= 2 {
+                        Some([fp[0], fp[1]])
+                    } else {
+                        diags.push(Diagnostic::new(
+                            "E106_MISSING_PLACEMENT",
+                            DiagnosticLevel::Error,
+                            Some(tag.clone()),
+                            "placement.from_pos",
+                            format!("{} '{}' has invalid 'placement.from_pos'.", elem.class, tag),
+                            "Specify placement.from_pos: [x, y] or [x, y, z].",
+                        ));
+                        None
+                    }
+                } else if let Some(fg) = &placement.from_grid {
                     validate_point_ref(fg, &manifest.grids, &tag, "placement.from_grid", &mut diags);
+                    Some(resolve_point2d(fg, &manifest.grids))
                 } else {
                     diags.push(Diagnostic::new(
                         "E106_MISSING_PLACEMENT",
                         DiagnosticLevel::Error,
                         Some(tag.clone()),
                         "placement.from_grid",
-                        format!("{} '{}' is missing 'placement.from_grid'.", elem.class, tag),
-                        "Specify placement.from_grid and placement.to_grid.",
+                        format!("{} '{}' is missing 'placement.from_grid' or 'placement.from_pos'.", elem.class, tag),
+                        "Specify placement.from_grid/to_grid or placement.from_pos/to_pos.",
                     ));
-                }
-                if let Some(tg) = &placement.to_grid {
+                    None
+                };
+
+                let p2_opt: Option<[f64; 2]> = if let Some(tp) = &placement.to_pos {
+                    if tp.len() >= 2 {
+                        Some([tp[0], tp[1]])
+                    } else {
+                        diags.push(Diagnostic::new(
+                            "E106_MISSING_PLACEMENT",
+                            DiagnosticLevel::Error,
+                            Some(tag.clone()),
+                            "placement.to_pos",
+                            format!("{} '{}' has invalid 'placement.to_pos'.", elem.class, tag),
+                            "Specify placement.to_pos: [x, y] or [x, y, z].",
+                        ));
+                        None
+                    }
+                } else if let Some(tg) = &placement.to_grid {
                     validate_point_ref(tg, &manifest.grids, &tag, "placement.to_grid", &mut diags);
+                    Some(resolve_point2d(tg, &manifest.grids))
                 } else {
                     diags.push(Diagnostic::new(
                         "E106_MISSING_PLACEMENT",
                         DiagnosticLevel::Error,
                         Some(tag.clone()),
                         "placement.to_grid",
-                        format!("{} '{}' is missing 'placement.to_grid'.", elem.class, tag),
-                        "Specify placement.from_grid and placement.to_grid.",
+                        format!("{} '{}' is missing 'placement.to_grid' or 'placement.to_pos'.", elem.class, tag),
+                        "Specify placement.from_grid/to_grid or placement.from_pos/to_pos.",
                     ));
-                }
-                if let (Some(fg), Some(tg)) = (&placement.from_grid, &placement.to_grid) {
-                    let p1 = resolve_point2d(fg, &manifest.grids);
-                    let p2 = resolve_point2d(tg, &manifest.grids);
+                    None
+                };
+
+                if let (Some(p1), Some(p2)) = (p1_opt, p2_opt) {
                     let len = ((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2)).sqrt();
                     if len < 1e-4 {
                         diags.push(Diagnostic::new(
@@ -863,7 +909,7 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
                                 "{} '{}' resolves to zero length (start == end at [{:.3}, {:.3}]).",
                                 elem.class, tag, p1[0], p1[1]
                             ),
-                            "Ensure from_grid and to_grid resolve to two distinct 2D points.",
+                            "Ensure start and end points resolve to two distinct 2D points.",
                         ));
                     }
                 }
@@ -959,6 +1005,7 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
         .count();
 
     ValidationReport {
+        schema_version: crate::default_json_schema_version(),
         valid: error_count == 0,
         strict,
         error_count,

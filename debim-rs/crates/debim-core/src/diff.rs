@@ -50,6 +50,8 @@ pub struct BoqDelta {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DiffReport {
+    #[serde(default = "crate::default_json_schema_version")]
+    pub schema_version: String,
     pub base_project: String,
     pub target_project: String,
     pub added: Vec<DiffElementEntry>,
@@ -315,6 +317,7 @@ pub fn diff_manifests(
     };
 
     DiffReport {
+        schema_version: crate::default_json_schema_version(),
         base_project: base.project_name.clone(),
         target_project: target.project_name.clone(),
         added,

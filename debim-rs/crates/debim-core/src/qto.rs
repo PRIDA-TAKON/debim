@@ -94,6 +94,8 @@ pub struct QtoItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct QtoSummary {
+    #[serde(default = "crate::default_json_schema_version")]
+    pub schema_version: String,
     pub element_count: usize,
     pub total_concrete_m3: f64,
     pub total_formwork_m2: f64,
@@ -135,7 +137,10 @@ pub fn calculate_qto(resolved: &ResolvedManifest) -> QtoSummary {
 }
 
 pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFormulas) -> QtoSummary {
-    let mut summary = QtoSummary::default();
+    let mut summary = QtoSummary {
+        schema_version: crate::default_json_schema_version(),
+        ..Default::default()
+    };
     let conc_mult = 1.0 + formulas.concrete_waste_pct / 100.0;
     let form_mult = 1.0 + formulas.formwork_waste_pct / 100.0;
     let rebar_mult = 1.0 + formulas.rebar_waste_pct / 100.0;

@@ -149,7 +149,7 @@ def generate_cost_template(
 
     # 1. Manifest materials
     for m in manifest_obj.materials:
-        cost_ref = m.unit_cost_ref
+        cost_ref = m.unit_cost_ref or m.id
         if cost_ref not in required_items:
             cat = (m.category or "structure").lower()
             mat_name_lower = (m.name or "").lower()
@@ -995,7 +995,7 @@ def estimate_cost(
     # 1. Map element materials
     if manifest:
         resolved = resolve_manifest(manifest)
-        material_ref_map = {m.id: m.unit_cost_ref for m in manifest.materials}
+        material_ref_map = {m.id: (m.unit_cost_ref or m.id) for m in manifest.materials}
 
         for resolved_elem in resolved.elements:
             eqto = qto.get_element(resolved_elem.tag)

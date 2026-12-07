@@ -501,11 +501,17 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
         match elem.class.as_str() {
             "IfcColumn" => {
                 if let Some(placement) = &elem.placement {
-                    let (point, angle_opt) = placement
-                        .grid
-                        .as_ref()
-                        .map(|g| resolve_point2d_with_angle(g, &manifest.grids))
-                        .unwrap_or(([0.0, 0.0], None));
+                    let (point, pos_z, angle_opt) = if let Some(pos) = &placement.position {
+                        let px = pos.first().copied().unwrap_or(0.0);
+                        let py = pos.get(1).copied().unwrap_or(0.0);
+                        let pz = pos.get(2).copied().unwrap_or(0.0);
+                        ([px, py], pz, None)
+                    } else if let Some(g) = placement.grid.as_ref().or(placement.grid_anchor.as_ref()) {
+                        let (pt, ang) = resolve_point2d_with_angle(g, &manifest.grids);
+                        (pt, 0.0, ang)
+                    } else {
+                        ([0.0, 0.0], 0.0, None)
+                    };
                     let storey_id = placement.base_storey.as_deref().or(placement.storey.as_deref()).unwrap_or("L1");
                     let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
                     let storey_h = storey_map.get(storey_id).map(|s| s.height).unwrap_or(3.5);
@@ -522,7 +528,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         storey: storey_id.to_string(),
                         x: point[0] + placement.offset_x,
                         y: point[1] + placement.offset_y,
-                        z: storey_elev + placement.offset_z,
+                        z: storey_elev + placement.offset_z + pos_z,
                         width: w,
                         depth: d,
                         height: h,
@@ -533,8 +539,18 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
             }
             "IfcBeam" => {
                 if let Some(placement) = &elem.placement {
-                    let p1 = placement.from_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0]);
-                    let p2 = placement.to_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0]);
+                    let p1 = if let Some(fp) = &placement.from_pos {
+                        [fp.first().copied().unwrap_or(0.0), fp.get(1).copied().unwrap_or(0.0)]
+                    } else {
+                        placement.from_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0])
+                    };
+                    let p2 = if let Some(tp) = &placement.to_pos {
+                        [tp.first().copied().unwrap_or(0.0), tp.get(1).copied().unwrap_or(0.0)]
+                    } else {
+                        placement.to_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0])
+                    };
+                    let z1_pos = placement.from_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(0.0);
+                    let z2_pos = placement.to_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(z1_pos);
                     let storey_id = placement.storey.as_deref().unwrap_or("L1");
                     let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
 
@@ -551,8 +567,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     resolved.beams.push(ResolvedBeam {
                         tag,
                         storey: storey_id.to_string(),
-                        start: [p1[0], p1[1], storey_elev],
-                        end: [p2[0], p2[1], storey_elev],
+                        start: [p1[0], p1[1], storey_elev + z1_pos],
+                        end: [p2[0], p2[1], storey_elev + z2_pos],
                         width: w,
                         depth: d,
                         length,
@@ -562,8 +578,18 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
             }
             "IfcWall" => {
                 if let Some(placement) = &elem.placement {
-                    let p1 = placement.from_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0]);
-                    let p2 = placement.to_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0]);
+                    let p1 = if let Some(fp) = &placement.from_pos {
+                        [fp.first().copied().unwrap_or(0.0), fp.get(1).copied().unwrap_or(0.0)]
+                    } else {
+                        placement.from_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0])
+                    };
+                    let p2 = if let Some(tp) = &placement.to_pos {
+                        [tp.first().copied().unwrap_or(0.0), tp.get(1).copied().unwrap_or(0.0)]
+                    } else {
+                        placement.to_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0])
+                    };
+                    let z1_pos = placement.from_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(0.0);
+                    let z2_pos = placement.to_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(z1_pos);
                     let storey_id = placement.storey.as_deref().unwrap_or("L1");
                     let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
                     let storey_h = storey_map.get(storey_id).map(|s| s.height).unwrap_or(3.0);
@@ -577,8 +603,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     resolved.walls.push(ResolvedWall {
                         tag,
                         storey: storey_id.to_string(),
-                        start: [p1[0], p1[1], storey_elev],
-                        end: [p2[0], p2[1], storey_elev],
+                        start: [p1[0], p1[1], storey_elev + z1_pos],
+                        end: [p2[0], p2[1], storey_elev + z2_pos],
                         thickness,
                         height,
                         length,
