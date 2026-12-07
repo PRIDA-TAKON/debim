@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::RwLock;
 
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
 use super::placement::{
@@ -147,7 +148,7 @@ impl MappedGeomCache {
     }
 }
 
-/// Extract placement + direct geometry for a batch of element IDs in parallel via `rayon`.
+/// Extract placement + direct geometry for a batch of element IDs (parallel via `rayon` when `parallel` feature is enabled).
 pub fn extract_geometries_parallel(
     model: &StepModel<'_>,
     elem_ids: &[EntityId],
@@ -155,19 +156,22 @@ pub fn extract_geometries_parallel(
     mapped_cache: &MappedGeomCache,
     strict_geometry: bool,
 ) -> HashMap<EntityId, ElementGeometry> {
-    elem_ids
-        .par_iter()
-        .map(|&eid| {
-            let geom = extract_element_geometry(
-                model,
-                eid,
-                placements,
-                mapped_cache,
-                strict_geometry,
-            );
-            (eid, geom)
-        })
-        .collect()
+    #[cfg(feature = "parallel")]
+    let iter = elem_ids.par_iter();
+    #[cfg(not(feature = "parallel"))]
+    let iter = elem_ids.iter();
+
+    iter.map(|&eid| {
+        let geom = extract_element_geometry(
+            model,
+            eid,
+            placements,
+            mapped_cache,
+            strict_geometry,
+        );
+        (eid, geom)
+    })
+    .collect()
 }
 
 pub fn extract_element_geometry(

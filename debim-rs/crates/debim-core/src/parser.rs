@@ -1,10 +1,14 @@
 use crate::ast::ProjectManifest;
 use serde_yaml::{Mapping, Value};
 use std::collections::HashMap;
+#[cfg(feature = "native")]
 use std::fs::File;
+#[cfg(feature = "native")]
 use std::io::Read;
+#[cfg(feature = "native")]
 use std::path::Path;
 use thiserror::Error;
+#[cfg(feature = "native")]
 use walkdir::WalkDir;
 
 #[derive(Error, Debug)]
@@ -309,6 +313,14 @@ pub fn parse_manifest_yaml_str(contents: &str) -> Result<ProjectManifest, serde_
     serde_yaml::from_value(val)
 }
 
+/// Parses a `.debim` YAML or JSON string directly from memory (WASM-safe),
+/// expanding declarative `repeat` / `repeat_grid` / `$for` blocks.
+pub fn parse_manifest_str(contents: &str) -> Result<ProjectManifest, ParserError> {
+    Ok(parse_manifest_yaml_str(contents)?)
+}
+
+/// Loads a `.debim` or `project.yaml` manifest from disk and resolves `includes`.
+#[cfg(feature = "native")]
 pub fn load_manifest<P: AsRef<Path>>(path: P) -> Result<ProjectManifest, ParserError> {
     let path = path.as_ref();
     let mut file = File::open(path)?;

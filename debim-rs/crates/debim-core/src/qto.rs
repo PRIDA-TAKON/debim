@@ -1,7 +1,9 @@
 use crate::spatial::ResolvedManifest;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(feature = "native")]
 use std::fs;
+#[cfg(feature = "native")]
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +60,7 @@ impl Default for QtoFormulas {
     }
 }
 
+#[cfg(feature = "native")]
 pub fn load_qto_formulas<P: AsRef<Path>>(path: P) -> Result<QtoFormulas, String> {
     let path = path.as_ref();
     let content = fs::read_to_string(path)
