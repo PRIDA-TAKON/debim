@@ -5,6 +5,7 @@ Enables pure-Python VM/sandbox environments to load and parse declarative BIM mo
 
 import copy
 import glob
+import itertools
 import json
 import os
 from pathlib import Path
@@ -869,10 +870,201 @@ def coerce_manifest_string_fields(data: Any) -> Any:
     return data
 
 
+_SINGLE_PLACEHOLDER_RE = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+_ANY_PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def _substitute_template(obj: Any, ctx: Dict[str, Any]) -> Any:
+    """Recursively substitute {var} placeholders, preserving numeric/native types for exact matches."""
+    if isinstance(obj, str):
+        m = _SINGLE_PLACEHOLDER_RE.match(obj.strip())
+        if m and m.group(1) in ctx:
+            return ctx[m.group(1)]
+
+        def _repl(match: re.Match) -> str:
+            key = match.group(1)
+            return str(ctx[key]) if key in ctx else match.group(0)
+
+        return _ANY_PLACEHOLDER_RE.sub(_repl, obj)
+    if isinstance(obj, list):
+        return [_substitute_template(item, ctx) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _substitute_template(v, ctx) for k, v in obj.items()}
+    return copy.deepcopy(obj)
+
+
+def _finalize_expanded_elem(elem: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """Apply template substitution and promote tag_template -> tag."""
+    expanded = _substitute_template(elem, ctx)
+    if "tag_template" in expanded:
+        tag_val = expanded.pop("tag_template")
+        if "tag" not in expanded or not expanded["tag"]:
+            expanded["tag"] = str(tag_val)
+    return expanded
+
+
+def _expand_repeat_block(elem: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Expand Option A (`repeat` linear / 2D array block) into concrete elements."""
+    repeat_cfg = elem.get("repeat")
+    if not isinstance(repeat_cfg, dict):
+        return [elem]
+
+    base = {k: v for k, v in elem.items() if k != "repeat"}
+    results: List[Dict[str, Any]] = []
+
+    rows_cfg = repeat_cfg.get("rows")
+    cols_cfg = repeat_cfg.get("cols")
+
+    if isinstance(rows_cfg, dict) or isinstance(cols_cfg, dict):
+        r_cfg = rows_cfg if isinstance(rows_cfg, dict) else {"count": 1, "start": 0.0}
+        c_cfg = cols_cfg if isinstance(cols_cfg, dict) else {"count": 1, "start": 0.0}
+
+        r_count = int(r_cfg.get("count", 1))
+        c_count = int(c_cfg.get("count", 1))
+        r_start = float(r_cfg.get("start", r_cfg.get("start_x", 0.0)))
+        c_start = float(c_cfg.get("start", c_cfg.get("start_y", 0.0)))
+        r_step_x = float(r_cfg.get("step_x", r_cfg.get("step", 0.0)))
+        r_step_y = float(r_cfg.get("step_y", 0.0))
+        c_step_x = float(c_cfg.get("step_x", 0.0))
+        c_step_y = float(c_cfg.get("step_y", c_cfg.get("step", 0.0)))
+        z_start = float(repeat_cfg.get("start_z", 0.0))
+        z_step = float(repeat_cfg.get("step_z", 0.0))
+
+        idx = 0
+        for r in range(r_count):
+            for c in range(c_count):
+                x_val = round(r_start + r * r_step_x + c * c_step_x, 6)
+                y_val = round(c_start + c * c_step_y + r * r_step_y, 6)
+                z_val = round(z_start + idx * z_step, 6)
+                ctx = {
+                    "i": idx + 1,
+                    "index": idx,
+                    "row": r + 1,
+                    "col": c + 1,
+                    "x": x_val,
+                    "y": y_val,
+                    "z": z_val,
+                }
+                results.append(_finalize_expanded_elem(base, ctx))
+                idx += 1
+        return results
+
+    # 1D linear array: repeat: { count: N, start_x/start, step_x/step, ... }
+    count = int(repeat_cfg.get("count", 0))
+    if count <= 0:
+        return [base]
+    sx = float(repeat_cfg.get("start_x", repeat_cfg.get("start", 0.0)))
+    sy = float(repeat_cfg.get("start_y", 0.0))
+    sz = float(repeat_cfg.get("start_z", 0.0))
+    dx = float(repeat_cfg.get("step_x", repeat_cfg.get("step", 0.0)))
+    dy = float(repeat_cfg.get("step_y", 0.0))
+    dz = float(repeat_cfg.get("step_z", 0.0))
+    for idx in range(count):
+        ctx = {
+            "i": idx + 1,
+            "index": idx,
+            "row": idx + 1,
+            "col": 1,
+            "x": round(sx + idx * dx, 6),
+            "y": round(sy + idx * dy, 6),
+            "z": round(sz + idx * dz, 6),
+        }
+        results.append(_finalize_expanded_elem(base, ctx))
+    return results
+
+
+def _expand_repeat_grid_block(elem: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Expand Option B (`repeat_grid` points list) into concrete elements."""
+    rg_cfg = elem.get("repeat_grid")
+    if not isinstance(rg_cfg, dict):
+        return [elem]
+
+    points = rg_cfg.get("points")
+    if not isinstance(points, list):
+        return [elem]
+
+    base = {k: v for k, v in elem.items() if k != "repeat_grid"}
+    results: List[Dict[str, Any]] = []
+
+    for idx, pt in enumerate(points):
+        if not isinstance(pt, (list, tuple)) or len(pt) < 2:
+            continue
+        gx, gy = str(pt[0]), str(pt[1])
+        ctx = {"gx": gx, "gy": gy, "i": idx + 1, "index": idx}
+        inst = _finalize_expanded_elem(base, ctx)
+        placement = dict(inst.get("placement") or {})
+        placement.setdefault("grid", [gx, gy])
+        for storey_key in ("storey", "base_storey", "top_storey"):
+            if storey_key in rg_cfg and storey_key not in placement:
+                placement[storey_key] = rg_cfg[storey_key]
+        # For IfcColumn, promote storey -> base_storey if base_storey not explicitly set
+        if inst.get("class") == "IfcColumn" and "base_storey" not in placement and "storey" in placement:
+            placement["base_storey"] = placement["storey"]
+        inst["placement"] = placement
+        results.append(inst)
+
+    return results
+
+
+def _expand_for_block(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Expand Option C (`$for` + `template` cartesian product) into concrete elements."""
+    for_map = entry.get("$for")
+    template = entry.get("template")
+    if not isinstance(for_map, dict) or not isinstance(template, dict):
+        return [entry]
+
+    keys = list(for_map.keys())
+    value_lists = [v if isinstance(v, list) else [v] for v in for_map.values()]
+    results: List[Dict[str, Any]] = []
+
+    for idx, combo in enumerate(itertools.product(*value_lists)):
+        ctx: Dict[str, Any] = {"i": idx + 1, "index": idx}
+        for k, val in zip(keys, combo):
+            ctx[str(k)] = val
+        results.append(_finalize_expanded_elem(template, ctx))
+
+    return results
+
+
+def expand_declarative_loops(data: Any) -> Any:
+    """
+    Pre-process declarative repeat / repeat_grid / $for constructs inside manifest elements
+    before Pydantic validation. Deterministic and zero breaking changes for plain manifests.
+    """
+    if not isinstance(data, dict):
+        return data
+
+    elements = data.get("elements")
+    if not isinstance(elements, list):
+        return data
+
+    expanded: List[Any] = []
+    changed = False
+    for entry in elements:
+        if not isinstance(entry, dict):
+            expanded.append(entry)
+            continue
+        if "$for" in entry and "template" in entry:
+            changed = True
+            expanded.extend(_expand_for_block(entry))
+        elif "repeat" in entry:
+            changed = True
+            expanded.extend(_expand_repeat_block(entry))
+        elif "repeat_grid" in entry:
+            changed = True
+            expanded.extend(_expand_repeat_grid_block(entry))
+        else:
+            expanded.append(entry)
+
+    if changed:
+        data["elements"] = expanded
+    return data
+
+
 def load_manifest(path: Optional[Union[Path, str]] = None) -> Any:
     """
     Load and validate .debim / project.yaml manifest file, resolving included modular files,
-    expanding module instances, and returning a ProjectManifest instance.
+    expanding declarative repeat/$for blocks and module instances, and returning a ProjectManifest.
     """
     from debim.schema import ProjectManifest
     from debim.modular import expand_macro_elements
@@ -886,6 +1078,7 @@ def load_manifest(path: Optional[Union[Path, str]] = None) -> Any:
         data = expand_macro_elements(data)
     if data.get("modules") and data.get("instances"):
         data = expand_module_instances(data)
+    data = expand_declarative_loops(data)
     if "spaces" in data and ("grids" not in data or "spatial_structure" not in data):
         from debim.derive import derive_project_from_spaces
         return derive_project_from_spaces(data)

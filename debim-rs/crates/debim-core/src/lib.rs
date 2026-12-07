@@ -29,6 +29,13 @@
 //! assert_eq!(resolved.columns.len(), 1);
 //! ```
 
+/// Formal JSON output contract version for CLI, SDK, and WASM machine-readable reports.
+pub const JSON_SCHEMA_VERSION: &str = "2.1";
+
+pub fn default_json_schema_version() -> String {
+    JSON_SCHEMA_VERSION.to_string()
+}
+
 pub mod ast;
 pub mod parser;
 pub mod spatial;
