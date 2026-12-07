@@ -197,7 +197,7 @@ jobs:
           node examples/wasm/smoke_test.mjs
 
       - name: Publish @debim/core to npm
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         working-directory: debim-rs/crates/debim-wasm/pkg
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

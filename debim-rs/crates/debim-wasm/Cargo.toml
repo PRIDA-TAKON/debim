@@ -1,9 +1,9 @@
 [package]
 name = "debim-wasm"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-authors.workspace = true
+version = "2.2.0"
+edition = "2021"
+license = "MIT"
+authors = ["debim Architecture Team", "PRIDA-TAKON"]
 description = "WebAssembly bindings (@debim/core) for running deBIM natively in Browser, Node.js, and Edge Workers"
 repository = "https://github.com/PRIDA-TAKON/debim"
 homepage = "https://github.com/PRIDA-TAKON/debim"
