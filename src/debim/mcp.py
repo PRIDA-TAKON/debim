@@ -268,6 +268,33 @@ def debim_urban_ingest(
         return {"success": False, "error": str(e)}
 
 
+@mcp.tool()
+def debim_draft_feedback(
+    title: str,
+    summary: str,
+    category: str = "dx",
+    minimal_repro: Optional[str] = None,
+    error_code: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Draft a privacy-sanitized bug or developer-experience feedback report for deBIM maintainers.
+
+    IMPORTANT: This tool NEVER sends data over the network automatically. Always show the returned
+    draft and pre-filled GitHub Issue URL to the user and ask for explicit permission before submitting.
+    """
+    from debim.feedback import build_feedback_draft
+
+    draft = build_feedback_draft(
+        title=title,
+        summary=summary,
+        category=category,
+        minimal_repro=minimal_repro,
+        error_code=error_code,
+        source="mcp",
+    )
+    return draft.to_dict()
+
+
 def run_mcp_server():
     """CLI entrypoint to run the debim MCP server via stdio transport."""
     mcp.run(transport="stdio")
