@@ -1285,6 +1285,7 @@ def cmd_compile(args):
 def cmd_view(args):
     manifest = resolve_default_manifest_path(args.manifest)
     export_path = Path(args.export) if args.export else None
+    screenshot_path = Path(args.screenshot) if getattr(args, "screenshot", None) else None
 
     if not manifest.exists():
         console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
@@ -1292,7 +1293,28 @@ def cmd_view(args):
 
     try:
         watch = getattr(args, "watch", True)
-        html_content = generate_viewer_html(manifest, live_reload=watch and not export_path)
+        html_content = generate_viewer_html(
+            manifest, live_reload=watch and not export_path and not screenshot_path
+        )
+        if screenshot_path:
+            from debim.draw.png_export import screenshot_viewer_html
+
+            res_path = screenshot_viewer_html(
+                html_content=html_content,
+                png_path=screenshot_path,
+                width=getattr(args, "width", 1600),
+                height=getattr(args, "height", 1000),
+            )
+            file_size = res_path.stat().st_size
+            console.print(
+                Panel(
+                    f"[bold green]3D Viewer Screenshot Exported Successfully![/bold green]\n"
+                    f"[bold cyan]PNG Path:[/bold cyan] {res_path}\n"
+                    f"[bold cyan]File Size:[/bold cyan] {file_size} bytes",
+                    title="[bold blue]debim Headless 3D Screenshot[/bold blue]",
+                )
+            )
+            return
         if export_path:
             export_path.parent.mkdir(parents=True, exist_ok=True)
             export_path.write_text(html_content, encoding="utf-8")
@@ -2220,6 +2242,16 @@ def cmd_export(args):
                 storey_id=args.storey,
                 drawing_type=args.type,
                 units=args.units,
+            )
+        elif fmt == "png":
+            from debim.draw.png_export import export_cad_png
+            res_path = export_cad_png(
+                manifest_or_resolved=manifest,
+                output_path=out_path,
+                storey_id=args.storey,
+                drawing_type=args.type,
+                width=getattr(args, "width", 1600),
+                height=getattr(args, "height", 1200),
             )
         else:
             from debim.cad2d import export_cad_svg
@@ -3271,13 +3303,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_std_list.set_defaults(func=cmd_standards_list)
 
     # export
-    p_export = subparsers.add_parser("export", help="Export 2D multi-discipline CAD drawings (DXF/SVG)")
+    p_export = subparsers.add_parser("export", help="Export 2D multi-discipline CAD drawings (DXF/SVG/PNG)")
     p_export.add_argument("-m", "--manifest", help="Path to project manifest file")
-    p_export.add_argument("-f", "--format", choices=["dxf", "svg"], default="dxf", help="Export format (dxf or svg)")
+    p_export.add_argument("-f", "--format", choices=["dxf", "svg", "png"], default="dxf", help="Export format (dxf, svg, or png)")
     p_export.add_argument("-o", "--output", help="Output file path")
     p_export.add_argument("-s", "--storey", help="Target storey ID")
     p_export.add_argument("-t", "--type", choices=["floor_plan", "section", "mep", "all"], default="all", help="Drawing type")
     p_export.add_argument("-u", "--units", choices=["mm", "m"], default="mm", help="CAD units (mm or m)")
+    p_export.add_argument("--width", type=int, default=1600, help="PNG viewport width in pixels (when -f png)")
+    p_export.add_argument("--height", type=int, default=1200, help="PNG viewport height in pixels (when -f png)")
     p_export.set_defaults(func=cmd_export)
 
     # compile
@@ -3295,6 +3329,9 @@ def build_parser() -> argparse.ArgumentParser:
     watch_group.add_argument("-w", "--watch", dest="watch", action="store_true", default=True, help="Enable automatic live hot-reload")
     watch_group.add_argument("--no-watch", dest="watch", action="store_false", help="Disable live hot-reload")
     p_view.add_argument("-e", "--export", help="Export standalone 3D/2D HTML viewer file")
+    p_view.add_argument("--screenshot", help="Render headless 3D viewer screenshot to a PNG file")
+    p_view.add_argument("--width", type=int, default=1600, help="Screenshot viewport width in pixels")
+    p_view.add_argument("--height", type=int, default=1000, help="Screenshot viewport height in pixels")
     p_view.set_defaults(func=cmd_view)
 
     # import
