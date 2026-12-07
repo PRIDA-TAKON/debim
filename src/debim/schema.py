@@ -4265,7 +4265,7 @@ class Material(BaseModel):
     id: str
     name: str
     category: str
-    unit_cost_ref: str
+    unit_cost_ref: Optional[str] = None
     spec: Optional[str] = None
 
 
