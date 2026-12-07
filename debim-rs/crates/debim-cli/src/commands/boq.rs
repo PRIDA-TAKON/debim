@@ -9,6 +9,7 @@ pub fn execute_boq(
     prices_path: Option<&Path>,
     factor_f: Option<f64>,
     output_path: Option<&Path>,
+    format: &str,
 ) -> Result<(), String> {
     let t0 = Instant::now();
 
@@ -28,6 +29,16 @@ pub fn execute_boq(
 
     let boq = generate_boq(&qto, catalog_opt.as_ref(), factor_f);
     let elapsed = t0.elapsed();
+
+    if format.eq_ignore_ascii_case("json") {
+        let json = serde_json::to_string_pretty(&boq).map_err(|e| e.to_string())?;
+        if let Some(out_p) = output_path {
+            fs::write(out_p, &json).map_err(|e| format!("Failed to write JSON: {}", e))?;
+        } else {
+            println!("{}", json);
+        }
+        return Ok(());
+    }
 
     if let Some(out_p) = output_path {
         let csv_data = export_boq_csv(&boq);

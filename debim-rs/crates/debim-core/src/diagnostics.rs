@@ -76,6 +76,8 @@ impl Diagnostic {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ValidationReport {
+    #[serde(default = "crate::default_json_schema_version")]
+    pub schema_version: String,
     pub valid: bool,
     #[serde(default)]
     pub strict: bool,
@@ -397,6 +399,7 @@ pub fn validate_yaml_str(content: &str, strict: bool) -> ValidationReport {
             d.line = line;
             d.column = column;
             ValidationReport {
+                schema_version: crate::default_json_schema_version(),
                 valid: false,
                 strict,
                 error_count: 1,
@@ -959,6 +962,7 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
         .count();
 
     ValidationReport {
+        schema_version: crate::default_json_schema_version(),
         valid: error_count == 0,
         strict,
         error_count,

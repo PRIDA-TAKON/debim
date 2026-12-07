@@ -6,7 +6,7 @@ use debim_core::{
 use std::path::Path;
 use std::time::Instant;
 
-pub fn execute_audit(manifest_path: &Path, rules_path: Option<&Path>) -> Result<(), String> {
+pub fn execute_audit(manifest_path: &Path, rules_path: Option<&Path>, format: &str) -> Result<(), String> {
     let t0 = Instant::now();
 
     if !manifest_path.exists() {
@@ -22,6 +22,15 @@ pub fn execute_audit(manifest_path: &Path, rules_path: Option<&Path>) -> Result<
     let resolved = resolve_manifest(&manifest);
     let report = run_full_audit_with_rules(&resolved, &rules);
     let elapsed = t0.elapsed();
+
+    if format.eq_ignore_ascii_case("json") {
+        let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+        println!("{}", json);
+        if report.error_count > 0 {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
 
     println!("{}", "=========================================================================".dimmed());
     println!("{} COMPLIANCE & CONTINUITY AUDIT: {}", "⚖️ ".yellow().bold(), resolved.project_name.bold().cyan());

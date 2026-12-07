@@ -61,6 +61,10 @@ pub enum Commands {
         /// Path to custom building code rules file (YAML/JSON)
         #[arg(short = 'r', long = "rules")]
         rules: Option<PathBuf>,
+
+        /// Output format: text or json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
     },
 
     /// Computes Quantitative Take-Off (QTO) for concrete, rebar, and formwork
@@ -95,6 +99,10 @@ pub enum Commands {
         /// Output CSV file path (prints table to stdout if omitted)
         #[arg(short = 'o', long = "output")]
         output: Option<PathBuf>,
+
+        /// Output format: table or json
+        #[arg(short = 'f', long = "format", default_value = "table")]
+        format: String,
     },
 
     /// Emits the Intermediate Representation (JSON IR) to STDOUT or a file

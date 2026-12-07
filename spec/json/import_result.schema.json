@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://debim.dev/spec/json/import_result.schema.json",
+  "title": "deBIM ImportResult",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "yaml",
+    "manifest",
+    "fallback_global_ids",
+    "stats"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.1" },
+    "yaml": { "type": "string" },
+    "manifest": { "type": "object" },
+    "fallback_global_ids": { "type": "array", "items": { "type": "string" } },
+    "stats": {
+      "type": "object",
+      "required": ["total_elements", "fast_path_elements", "fallback_elements", "total_ms"]
+    }
+  }
+}

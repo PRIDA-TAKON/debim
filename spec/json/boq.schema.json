@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://debim.dev/spec/json/boq.schema.json",
+  "title": "deBIM BoqSummary",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "currency",
+    "items",
+    "subtotal_material",
+    "subtotal_labor",
+    "direct_cost",
+    "factor_f",
+    "grand_total"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.1" },
+    "currency": { "type": "string" },
+    "items": { "type": "array" },
+    "subtotal_material": { "type": "number" },
+    "subtotal_labor": { "type": "number" },
+    "direct_cost": { "type": "number" },
+    "factor_f": { "type": "number" },
+    "grand_total": { "type": "number" }
+  }
+}

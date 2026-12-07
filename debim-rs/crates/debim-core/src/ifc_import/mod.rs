@@ -44,6 +44,7 @@ pub fn import_ifc_str(input: &str, options: &ImportOptions) -> Result<ImportResu
     };
 
     Ok(ImportResult {
+        schema_version: crate::default_json_schema_version(),
         yaml,
         manifest,
         fallback_global_ids,

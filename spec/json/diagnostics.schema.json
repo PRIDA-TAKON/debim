@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://debim.dev/spec/json/diagnostics.schema.json",
+  "title": "deBIM ValidationReport",
+  "type": "object",
+  "required": ["schema_version", "valid", "error_count", "warning_count", "diagnostics"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.1" },
+    "valid": { "type": "boolean" },
+    "strict": { "type": "boolean" },
+    "error_count": { "type": "integer", "minimum": 0 },
+    "warning_count": { "type": "integer", "minimum": 0 },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "level", "field", "message", "hint"],
+        "properties": {
+          "code": { "type": "string" },
+          "level": { "type": "string", "enum": ["error", "warning"] },
+          "element": { "type": ["string", "null"] },
+          "field": { "type": "string" },
+          "message": { "type": "string" },
+          "hint": { "type": "string" },
+          "suggestion": { "type": ["string", "null"] },
+          "line": { "type": ["integer", "null"] },
+          "column": { "type": ["integer", "null"] }
+        }
+      }
+    }
+  }
+}

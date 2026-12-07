@@ -56,6 +56,8 @@ pub struct ImportStats {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportResult {
+    #[serde(default = "crate::default_json_schema_version")]
+    pub schema_version: String,
     pub yaml: String,
     pub manifest: Value,
     pub fallback_global_ids: Vec<String>,

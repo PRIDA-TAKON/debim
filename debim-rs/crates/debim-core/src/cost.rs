@@ -53,6 +53,8 @@ pub struct BoqLineItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct BoqSummary {
+    #[serde(default = "crate::default_json_schema_version")]
+    pub schema_version: String,
     pub currency: String,
     pub items: Vec<BoqLineItem>,
     pub subtotal_material: f64,
@@ -91,6 +93,7 @@ pub fn generate_boq(
     custom_factor_f: Option<f64>,
 ) -> BoqSummary {
     let mut boq = BoqSummary {
+        schema_version: crate::default_json_schema_version(),
         currency: catalog.map(|c| c.currency.clone()).unwrap_or_else(|| "THB".to_string()),
         ..Default::default()
     };

@@ -159,6 +159,8 @@ pub struct CalcCheckItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CalcReport {
+    #[serde(default = "crate::default_json_schema_version")]
+    pub schema_version: String,
     pub project_name: String,
     pub discipline: String,
     pub standard: String,
@@ -263,6 +265,7 @@ fn run_structural_calc(ir: &IntermediateRepresentation, cfg: &CalcConfig) -> Cal
 
     let passed = checks.iter().all(|c| c.status == "PASS");
     CalcReport {
+        schema_version: crate::default_json_schema_version(),
         project_name: ir.project_name.clone(),
         discipline: "structural".to_string(),
         standard: cfg.standard.clone(),
@@ -365,6 +368,7 @@ fn run_electrical_calc(ir: &IntermediateRepresentation, cfg: &CalcConfig) -> Cal
     ));
 
     CalcReport {
+        schema_version: crate::default_json_schema_version(),
         project_name: ir.project_name.clone(),
         discipline: "electrical".to_string(),
         standard: cfg.standard.clone(),
