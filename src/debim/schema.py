@@ -645,9 +645,21 @@ Solid = Annotated[
 
 
 
+def _coerce_position_3d(v: Any) -> Any:
+    """Normalize [x, y] or [x, y, z] position vectors into a 3-float tuple."""
+    if isinstance(v, (list, tuple)):
+        if len(v) == 2:
+            return (float(v[0]), float(v[1]), 0.0)
+        if len(v) == 3:
+            return (float(v[0]), float(v[1]), float(v[2]))
+    return v
+
+
 # Column placement & element
 class ColumnPlacement(BaseModel):
-    grid: Tuple[str, str]
+    grid: Optional[Tuple[str, str]] = None
+    position: Optional[Tuple[float, float, float]] = None
+    storey: Optional[str] = None
     base_storey: Optional[str] = None
     top_storey: Optional[str] = None
     base_elevation: Optional[float] = None
@@ -667,12 +679,25 @@ class ColumnPlacement(BaseModel):
             return tuple(str(x) for x in v)
         return v
 
+    @field_validator("position", mode="before")
+    @classmethod
+    def convert_position_3d(cls, v):
+        return _coerce_position_3d(v)
+
     @field_validator("offset_base", "offset_top", mode="before")
     @classmethod
     def convert_offset_tuple(cls, v):
         if isinstance(v, (list, tuple)):
             return tuple(float(x) for x in v)
         return v
+
+    @model_validator(mode="after")
+    def validate_grid_or_position(self) -> "ColumnPlacement":
+        if self.grid is None and self.position is None:
+            raise ValueError("ColumnPlacement requires either 'grid' or 'position'.")
+        if self.base_storey is None and self.storey is not None:
+            self.base_storey = self.storey
+        return self
 
 
 class ColumnReinforcement(BaseModel):
@@ -707,7 +732,8 @@ class FootingProfile(BaseModel):
 
 
 class FootingPlacement(BaseModel):
-    grid: Tuple[str, str]
+    grid: Optional[Tuple[str, str]] = None
+    position: Optional[Tuple[float, float, float]] = None
     storey: str
     offset_x: Optional[float] = 0.0
     offset_y: Optional[float] = 0.0
@@ -719,6 +745,17 @@ class FootingPlacement(BaseModel):
         if isinstance(v, (list, tuple)):
             return tuple(str(x) for x in v)
         return v
+
+    @field_validator("position", mode="before")
+    @classmethod
+    def convert_position_3d(cls, v):
+        return _coerce_position_3d(v)
+
+    @model_validator(mode="after")
+    def validate_grid_or_position(self) -> "FootingPlacement":
+        if self.grid is None and self.position is None:
+            raise ValueError("FootingPlacement requires either 'grid' or 'position'.")
+        return self
 
 
 class FootingReinforcement(BaseModel):
@@ -786,8 +823,10 @@ class BeamWaypoint(BaseModel):
 
 # Beam placement & element
 class BeamPlacement(BaseModel):
-    from_grid: Tuple[str, str]
-    to_grid: Tuple[str, str]
+    from_grid: Optional[Tuple[str, str]] = None
+    to_grid: Optional[Tuple[str, str]] = None
+    from_pos: Optional[Tuple[float, float, float]] = None
+    to_pos: Optional[Tuple[float, float, float]] = None
     storey: str
     offset_z: float = 0.00
     to_storey: Optional[str] = None
@@ -805,12 +844,25 @@ class BeamPlacement(BaseModel):
             return tuple(str(x) for x in v)
         return v
 
+    @field_validator("from_pos", "to_pos", mode="before")
+    @classmethod
+    def convert_pos_3d(cls, v):
+        return _coerce_position_3d(v)
+
     @field_validator("support_type", "cantilever_end", mode="before")
     @classmethod
     def upper_support_string(cls, v):
         if isinstance(v, str):
             return v.upper()
         return v
+
+    @model_validator(mode="after")
+    def validate_endpoints(self) -> "BeamPlacement":
+        if self.from_grid is None and self.from_pos is None:
+            raise ValueError("BeamPlacement requires either 'from_grid' or 'from_pos'.")
+        if self.to_grid is None and self.to_pos is None:
+            raise ValueError("BeamPlacement requires either 'to_grid' or 'to_pos'.")
+        return self
 
 
 class BeamReinforcement(BaseModel):
@@ -1022,8 +1074,10 @@ WallChild = Annotated[Union[IfcDoor, IfcWindow], Field(discriminator="class_")]
 
 # Wall placement & element
 class WallPlacement(BaseModel):
-    from_grid: Tuple[str, str]
-    to_grid: Tuple[str, str]
+    from_grid: Optional[Tuple[str, str]] = None
+    to_grid: Optional[Tuple[str, str]] = None
+    from_pos: Optional[Tuple[float, float, float]] = None
+    to_pos: Optional[Tuple[float, float, float]] = None
     storey: str
     offset_x: Optional[float] = 0.0
     offset_y: Optional[float] = 0.0
@@ -1034,6 +1088,19 @@ class WallPlacement(BaseModel):
         if isinstance(v, (list, tuple)):
             return tuple(str(x) for x in v)
         return v
+
+    @field_validator("from_pos", "to_pos", mode="before")
+    @classmethod
+    def convert_pos_3d(cls, v):
+        return _coerce_position_3d(v)
+
+    @model_validator(mode="after")
+    def validate_endpoints(self) -> "WallPlacement":
+        if self.from_grid is None and self.from_pos is None:
+            raise ValueError("WallPlacement requires either 'from_grid' or 'from_pos'.")
+        if self.to_grid is None and self.to_pos is None:
+            raise ValueError("WallPlacement requires either 'to_grid' or 'to_pos'.")
+        return self
 
 
 PlasterType = Literal["BOTH", "INTERIOR", "EXTERIOR", "NONE"]
@@ -1335,7 +1402,9 @@ StairType = Literal["DOG_LEG", "STRAIGHT", "L_SHAPE", "SPIRAL", "LADDER"]
 
 # Stair placement & element
 class StairPlacement(BaseModel):
-    grid_anchor: Tuple[str, str]  # Starting grid intersection, e.g. ["2", "B"]
+    grid_anchor: Optional[Tuple[str, str]] = None  # Starting grid intersection, e.g. ["2", "B"]
+    grid: Optional[Tuple[str, str]] = None  # Unified alias for grid_anchor
+    position: Optional[Tuple[float, float, float]] = None
     from_storey: str
     to_storey: str
     offset_x: float = 0.00
@@ -1343,12 +1412,25 @@ class StairPlacement(BaseModel):
     offset_z: float = 0.00
     orientation: Literal["+X", "-X", "+Y", "-Y"] = "+Y"
 
-    @field_validator("grid_anchor", mode="before")
+    @field_validator("grid_anchor", "grid", mode="before")
     @classmethod
     def convert_grid_anchor_to_str(cls, v):
         if isinstance(v, (list, tuple)):
             return tuple(str(x) for x in v)
         return v
+
+    @field_validator("position", mode="before")
+    @classmethod
+    def convert_position_3d(cls, v):
+        return _coerce_position_3d(v)
+
+    @model_validator(mode="after")
+    def validate_anchor_or_position(self) -> "StairPlacement":
+        if self.grid_anchor is None and self.grid is not None:
+            self.grid_anchor = self.grid
+        if self.grid_anchor is None and self.position is None:
+            raise ValueError("StairPlacement requires 'grid_anchor', 'grid', or 'position'.")
+        return self
 
 
 class LandingEdgeBeamConfig(BaseModel):
@@ -1641,8 +1723,10 @@ CurtainWallType = Literal["POST_AND_BEAM", "UNITIZED", "USERDEFINED", "NOTDEFINE
 
 
 class CurtainWallPlacement(BaseModel):
-    from_grid: Tuple[str, str]
-    to_grid: Tuple[str, str]
+    from_grid: Optional[Tuple[str, str]] = None
+    to_grid: Optional[Tuple[str, str]] = None
+    from_pos: Optional[Tuple[float, float, float]] = None
+    to_pos: Optional[Tuple[float, float, float]] = None
     storey: str
     offset_z: float = 0.00
 
@@ -1652,6 +1736,19 @@ class CurtainWallPlacement(BaseModel):
         if isinstance(v, (list, tuple)):
             return tuple(str(x) for x in v)
         return v
+
+    @field_validator("from_pos", "to_pos", mode="before")
+    @classmethod
+    def convert_pos_3d(cls, v):
+        return _coerce_position_3d(v)
+
+    @model_validator(mode="after")
+    def validate_endpoints(self) -> "CurtainWallPlacement":
+        if self.from_grid is None and self.from_pos is None:
+            raise ValueError("CurtainWallPlacement requires either 'from_grid' or 'from_pos'.")
+        if self.to_grid is None and self.to_pos is None:
+            raise ValueError("CurtainWallPlacement requires either 'to_grid' or 'to_pos'.")
+        return self
 
 
 class IfcCurtainWall(BaseModel):
@@ -1750,12 +1847,30 @@ class IfcDistributionPort(BaseModel):
 
 
 class FurniturePlacement(BaseModel):
-    position: Tuple[float, float, float] = Field(..., description="Position vector [x, y, z] in meters")
+    position: Optional[Tuple[float, float, float]] = Field(
+        default=None, description="Position vector [x, y] or [x, y, z] in meters"
+    )
+    grid: Optional[Tuple[str, str]] = None
+    offset_x: float = 0.0
+    offset_y: float = 0.0
+    offset_z: float = 0.0
     storey: str
     rotation: Optional[Union[float, Tuple[float, float, float]]] = Field(
         default=None,
         description="Euler rotation angles in radians [rx, ry, rz] or single yaw float in radians."
     )
+
+    @field_validator("grid", mode="before")
+    @classmethod
+    def convert_grid_items_to_str(cls, v):
+        if isinstance(v, (list, tuple)):
+            return tuple(str(x) for x in v)
+        return v
+
+    @field_validator("position", mode="before")
+    @classmethod
+    def convert_position_3d(cls, v):
+        return _coerce_position_3d(v)
 
     @field_validator("rotation", mode="before")
     @classmethod
@@ -1767,6 +1882,12 @@ class FurniturePlacement(BaseModel):
                 return (0.0, 0.0, float(v[0]))
             return tuple(float(x) for x in v)
         return v
+
+    @model_validator(mode="after")
+    def validate_position_or_grid(self) -> "FurniturePlacement":
+        if self.position is None and self.grid is None:
+            raise ValueError("FurniturePlacement requires either 'position' or 'grid'.")
+        return self
 
 
 class IfcFurniture(BaseModel):
@@ -4558,15 +4679,16 @@ class ProjectManifest(BaseModel):
                     raise ValueError(
                         f"Element '{elem.tag}' references unknown top_storey '{elem.placement.top_storey}'"
                     )
-                gx, gy = elem.placement.grid
-                if not _is_valid_grid_ref(gx, grid_x_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' references unknown X grid '{gx}'"
-                    )
-                if not _is_valid_grid_ref(gy, grid_y_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' references unknown Y grid '{gy}'"
-                    )
+                if elem.placement.grid:
+                    gx, gy = elem.placement.grid
+                    if not _is_valid_grid_ref(gx, grid_x_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' references unknown X grid '{gx}'"
+                        )
+                    if not _is_valid_grid_ref(gy, grid_y_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' references unknown Y grid '{gy}'"
+                        )
                 if elem.placement.top_grid:
                     tgx, tgy = elem.placement.top_grid
                     if not _is_valid_grid_ref(tgx, grid_x_ids):
@@ -4587,63 +4709,68 @@ class ProjectManifest(BaseModel):
                     raise ValueError(
                         f"Element '{elem.tag}' references unknown to_storey '{elem.placement.to_storey}'"
                     )
-                fgx, fgy = elem.placement.from_grid
-                tgx, tgy = elem.placement.to_grid
-                if not _is_valid_grid_ref(fgx, grid_x_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'"
-                    )
-                if not _is_valid_grid_ref(fgy, grid_y_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'"
-                    )
-                if not _is_valid_grid_ref(tgx, grid_x_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'"
-                    )
-                if not _is_valid_grid_ref(tgy, grid_y_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'"
-                    )
+                if elem.placement.from_grid:
+                    fgx, fgy = elem.placement.from_grid
+                    if not _is_valid_grid_ref(fgx, grid_x_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'"
+                        )
+                    if not _is_valid_grid_ref(fgy, grid_y_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'"
+                        )
+                if elem.placement.to_grid:
+                    tgx, tgy = elem.placement.to_grid
+                    if not _is_valid_grid_ref(tgx, grid_x_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'"
+                        )
+                    if not _is_valid_grid_ref(tgy, grid_y_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'"
+                        )
 
             elif isinstance(elem, IfcWall):
                 if elem.placement.storey not in storey_ids:
                     raise ValueError(
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
-                fgx, fgy = elem.placement.from_grid
-                tgx, tgy = elem.placement.to_grid
-                if not _is_valid_grid_ref(fgx, grid_x_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'"
-                    )
-                if not _is_valid_grid_ref(fgy, grid_y_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'"
-                    )
-                if not _is_valid_grid_ref(tgx, grid_x_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'"
-                    )
-                if not _is_valid_grid_ref(tgy, grid_y_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'"
-                    )
+                if elem.placement.from_grid:
+                    fgx, fgy = elem.placement.from_grid
+                    if not _is_valid_grid_ref(fgx, grid_x_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'"
+                        )
+                    if not _is_valid_grid_ref(fgy, grid_y_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'"
+                        )
+                if elem.placement.to_grid:
+                    tgx, tgy = elem.placement.to_grid
+                    if not _is_valid_grid_ref(tgx, grid_x_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'"
+                        )
+                    if not _is_valid_grid_ref(tgy, grid_y_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'"
+                        )
 
             elif isinstance(elem, IfcFooting):
                 if elem.placement.storey not in storey_ids:
                     raise ValueError(
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
-                gx, gy = elem.placement.grid
-                if not _is_valid_grid_ref(gx, grid_x_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' references unknown X grid '{gx}'"
-                    )
-                if not _is_valid_grid_ref(gy, grid_y_ids):
-                    raise ValueError(
-                        f"Element '{elem.tag}' references unknown Y grid '{gy}'"
-                    )
+                if elem.placement.grid:
+                    gx, gy = elem.placement.grid
+                    if not _is_valid_grid_ref(gx, grid_x_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' references unknown X grid '{gx}'"
+                        )
+                    if not _is_valid_grid_ref(gy, grid_y_ids):
+                        raise ValueError(
+                            f"Element '{elem.tag}' references unknown Y grid '{gy}'"
+                        )
                 if elem.piles and elem.piles.material and elem.piles.material not in material_ids:
                     raise ValueError(
                         f"Element '{elem.tag}' piles references unknown material '{elem.piles.material}'"
@@ -4691,15 +4818,16 @@ class ProjectManifest(BaseModel):
                     raise ValueError(
                         f"Element '{elem.tag}' references unknown to_storey '{elem.placement.to_storey}'"
                     )
-                gx, gy = elem.placement.grid_anchor
-                if gx not in grid_x_ids:
-                    raise ValueError(
-                        f"Element '{elem.tag}' grid_anchor references unknown X grid '{gx}'"
-                    )
-                if gy not in grid_y_ids:
-                    raise ValueError(
-                        f"Element '{elem.tag}' grid_anchor references unknown Y grid '{gy}'"
-                    )
+                if elem.placement.grid_anchor:
+                    gx, gy = elem.placement.grid_anchor
+                    if gx not in grid_x_ids:
+                        raise ValueError(
+                            f"Element '{elem.tag}' grid_anchor references unknown X grid '{gx}'"
+                        )
+                    if gy not in grid_y_ids:
+                        raise ValueError(
+                            f"Element '{elem.tag}' grid_anchor references unknown Y grid '{gy}'"
+                        )
 
             elif isinstance(elem, IfcRamp):
                 if elem.placement.storey not in storey_ids:
@@ -4800,16 +4928,18 @@ class ProjectManifest(BaseModel):
                     raise ValueError(
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
-                fgx, fgy = elem.placement.from_grid
-                tgx, tgy = elem.placement.to_grid
-                if fgx not in grid_x_ids:
-                    raise ValueError(f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'")
-                if fgy not in grid_y_ids:
-                    raise ValueError(f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'")
-                if tgx not in grid_x_ids:
-                    raise ValueError(f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'")
-                if tgy not in grid_y_ids:
-                    raise ValueError(f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'")
+                if elem.placement.from_grid:
+                    fgx, fgy = elem.placement.from_grid
+                    if fgx not in grid_x_ids:
+                        raise ValueError(f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'")
+                    if fgy not in grid_y_ids:
+                        raise ValueError(f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'")
+                if elem.placement.to_grid:
+                    tgx, tgy = elem.placement.to_grid
+                    if tgx not in grid_x_ids:
+                        raise ValueError(f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'")
+                    if tgy not in grid_y_ids:
+                        raise ValueError(f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'")
                 if elem.frame_material and elem.frame_material not in material_ids:
                     raise ValueError(
                         f"Element '{elem.tag}' frame_material references unknown material '{elem.frame_material}'"

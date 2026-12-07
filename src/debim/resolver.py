@@ -2377,8 +2377,24 @@ class SpatialResolver:
             raise ValueError(f"Storey '{storey_id}' not found in spatial structure.")
         return self.storeys[storey_id]
 
+    def _resolve_point_xy_z(
+        self,
+        grid: Optional[Tuple[str, str]] = None,
+        position: Optional[Tuple[float, float, float]] = None,
+    ) -> Tuple[float, float, float]:
+        """Resolve unified point placement from either grid pair or [x, y(, z)] position."""
+        if position is not None:
+            px = float(position[0])
+            py = float(position[1])
+            pz = float(position[2]) if len(position) > 2 else 0.0
+            return px, py, pz
+        if grid is not None:
+            gx, gy = self.get_grid_xy(grid)
+            return gx, gy, 0.0
+        raise ValueError("Placement requires either 'grid' or 'position'.")
+
     def resolve_column(self, col: IfcColumn) -> ResolvedColumn:
-        gx1, gy1 = self.get_grid_xy(col.placement.grid)
+        gx1, gy1, pos_z = self._resolve_point_xy_z(col.placement.grid, col.placement.position)
         base_s = self.get_storey(col.placement.base_storey) if col.placement.base_storey else None
         top_s = self.get_storey(col.placement.top_storey) if col.placement.top_storey else None
 
@@ -2392,11 +2408,11 @@ class SpatialResolver:
         y1 = gy1 + ob[1] + off_y
 
         if col.placement.base_elevation is not None:
-            z1 = col.placement.base_elevation + ob[2]
+            z1 = col.placement.base_elevation + ob[2] + pos_z
         elif base_s:
-            z1 = base_s.elevation + ob[2]
+            z1 = base_s.elevation + ob[2] + pos_z
         else:
-            z1 = ob[2]
+            z1 = ob[2] + pos_z
 
         if col.placement.top_grid:
             gx2, gy2 = self.get_grid_xy(col.placement.top_grid)
@@ -2448,11 +2464,11 @@ class SpatialResolver:
         )
 
     def resolve_beam(self, beam: IfcBeam) -> ResolvedBeam:
-        x1, y1 = self.get_grid_xy(beam.placement.from_grid)
-        x2, y2 = self.get_grid_xy(beam.placement.to_grid)
+        x1, y1, z1_pos = self._resolve_point_xy_z(beam.placement.from_grid, beam.placement.from_pos)
+        x2, y2, _z2_pos = self._resolve_point_xy_z(beam.placement.to_grid, beam.placement.to_pos)
         from_st = self.get_storey(beam.placement.storey)
 
-        z1 = from_st.elevation + beam.placement.offset_z
+        z1 = from_st.elevation + beam.placement.offset_z + z1_pos
 
         dx = x2 - x1
         dy = y2 - y1
@@ -2690,8 +2706,8 @@ class SpatialResolver:
     def resolve_wall(
         self, wall: IfcWall
     ) -> Tuple[ResolvedWall, List[ResolvedDoor], List[ResolvedWindow]]:
-        x1, y1 = self.get_grid_xy(wall.placement.from_grid)
-        x2, y2 = self.get_grid_xy(wall.placement.to_grid)
+        x1, y1, z1_pos = self._resolve_point_xy_z(wall.placement.from_grid, wall.placement.from_pos)
+        x2, y2, _z2_pos = self._resolve_point_xy_z(wall.placement.to_grid, wall.placement.to_pos)
         off_x = wall.placement.offset_x or 0.0
         off_y = wall.placement.offset_y or 0.0
         x1 += off_x
@@ -2700,7 +2716,7 @@ class SpatialResolver:
         y2 += off_y
         storey = self.get_storey(wall.placement.storey)
 
-        z = storey.elevation
+        z = storey.elevation + z1_pos
         dx = x2 - x1
         dy = y2 - y1
         length = math.hypot(dx, dy)
@@ -2804,7 +2820,10 @@ class SpatialResolver:
         self, furn: Union[IfcFurniture, IfcFurnishingElement]
     ) -> ResolvedFurniture:
         storey = self.get_storey(furn.placement.storey)
-        pos_x, pos_y, pos_z = furn.placement.position
+        pos_x, pos_y, pos_z = self._resolve_point_xy_z(furn.placement.grid, furn.placement.position)
+        pos_x += furn.placement.offset_x
+        pos_y += furn.placement.offset_y
+        pos_z += furn.placement.offset_z
         world_pos = (pos_x, pos_y, storey.elevation + pos_z)
         rot = furn.placement.rotation if furn.placement.rotation is not None else (0.0, 0.0, 0.0)
 
@@ -3141,13 +3160,13 @@ class SpatialResolver:
         )
 
     def resolve_footing(self, footing: IfcFooting) -> ResolvedFooting:
-        gx, gy = self.get_grid_xy(footing.placement.grid)
+        gx, gy, pos_z = self._resolve_point_xy_z(footing.placement.grid, footing.placement.position)
         off_x = footing.placement.offset_x or 0.0
         off_y = footing.placement.offset_y or 0.0
         gx += off_x
         gy += off_y
         storey = self.get_storey(footing.placement.storey)
-        z = storey.elevation + footing.placement.offset_z
+        z = storey.elevation + footing.placement.offset_z + pos_z
 
         resolved_piles: List[ResolvedPile] = []
         if footing.piles and footing.piles.count > 0:
@@ -3734,7 +3753,12 @@ class SpatialResolver:
         z_top = to_st.elevation + to_off_z
         total_height = z_top - z_bottom
 
-        gx, gy = self.get_grid_xy(stair.placement.grid_anchor)
+        gx, gy, pos_z = self._resolve_point_xy_z(
+            stair.placement.grid_anchor or stair.placement.grid,
+            stair.placement.position,
+        )
+        z_bottom += pos_z
+        total_height = z_top - z_bottom
         base_x = gx + stair.placement.offset_x
         base_y = gy + stair.placement.offset_y
 
@@ -5473,11 +5497,11 @@ class SpatialResolver:
         )
 
     def resolve_curtain_wall(self, cw: IfcCurtainWall) -> ResolvedCurtainWall:
-        x1, y1 = self.get_grid_xy(cw.placement.from_grid)
-        x2, y2 = self.get_grid_xy(cw.placement.to_grid)
+        x1, y1, z1_pos = self._resolve_point_xy_z(cw.placement.from_grid, cw.placement.from_pos)
+        x2, y2, _z2_pos = self._resolve_point_xy_z(cw.placement.to_grid, cw.placement.to_pos)
         storey = self.get_storey(cw.placement.storey)
 
-        z = storey.elevation + cw.placement.offset_z
+        z = storey.elevation + cw.placement.offset_z + z1_pos
         dx = x2 - x1
         dy = y2 - y1
         length = math.hypot(dx, dy)

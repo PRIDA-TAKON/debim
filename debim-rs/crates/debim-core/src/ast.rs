@@ -95,8 +95,12 @@ pub struct Profile {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Placement {
     pub grid: Option<serde_json::Value>,
+    pub grid_anchor: Option<serde_json::Value>,
+    pub position: Option<Vec<f64>>,
     pub from_grid: Option<serde_json::Value>,
     pub to_grid: Option<serde_json::Value>,
+    pub from_pos: Option<Vec<f64>>,
+    pub to_pos: Option<Vec<f64>>,
     pub boundary: Option<Vec<serde_json::Value>>,
     pub boundary_points: Option<Vec<[f64; 2]>>,
     pub storey: Option<String>,
