@@ -438,7 +438,7 @@ pub fn emit_manifest(
     graph: &IfcGraph,
     options: &ImportOptions,
 ) -> (String, Value, Vec<String>, f64, f64, usize) {
-    let t_geom = std::time::Instant::now();
+    let t_geom = super::PerfTimer::start();
 
     // 1. Collect all target element IDs that need placement & geometry extraction
     let mut candidate_ids: Vec<EntityId> = Vec::with_capacity(model.entity_count / 16);
@@ -460,9 +460,9 @@ pub fn emit_manifest(
         &mapped_cache,
         options.strict_geometry,
     );
-    let geometry_ms = t_geom.elapsed().as_secs_f64() * 1000.0;
+    let geometry_ms = t_geom.elapsed_ms();
 
-    let t_emit = std::time::Instant::now();
+    let t_emit = super::PerfTimer::start();
 
     // Project Info
     let proj_id_ent = model.ids_by_exact_type("IFCPROJECT").first().copied();
@@ -1731,7 +1731,7 @@ pub fn emit_manifest(
     });
 
     let yaml = serde_yaml::to_string(&manifest_json).unwrap_or_default();
-    let emit_ms = t_emit.elapsed().as_secs_f64() * 1000.0;
+    let emit_ms = t_emit.elapsed_ms();
 
     (yaml, manifest_json, fallback_gids, geometry_ms, emit_ms, extracted_count)
 }

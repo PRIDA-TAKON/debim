@@ -6,29 +6,53 @@ pub mod step_parser;
 
 #[cfg(feature = "native")]
 use std::path::Path;
-use std::time::Instant;
 
 pub use emitter::{ImportOptions, ImportResult, ImportStats};
 pub use step_parser::StepError;
 
+pub(crate) struct PerfTimer {
+    #[cfg(not(target_arch = "wasm32"))]
+    start: std::time::Instant,
+}
+
+impl PerfTimer {
+    pub(crate) fn start() -> Self {
+        Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            start: std::time::Instant::now(),
+        }
+    }
+
+    pub(crate) fn elapsed_ms(&self) -> f64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.start.elapsed().as_secs_f64() * 1000.0
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            0.0
+        }
+    }
+}
+
 /// Import an IFC STEP string into a `.debim` YAML manifest using the Rust Fast-Path engine.
 pub fn import_ifc_str(input: &str, options: &ImportOptions) -> Result<ImportResult, StepError> {
-    let t_total = Instant::now();
+    let t_total = PerfTimer::start();
 
-    let t_parse = Instant::now();
+    let t_parse = PerfTimer::start();
     let model = step_parser::StepModel::parse(input)?;
-    let parse_ms = t_parse.elapsed().as_secs_f64() * 1000.0;
+    let parse_ms = t_parse.elapsed_ms();
 
-    let t_graph = Instant::now();
+    let t_graph = PerfTimer::start();
     let graph = graph::IfcGraph::build(&model);
-    let graph_ms = t_graph.elapsed().as_secs_f64() * 1000.0;
+    let graph_ms = t_graph.elapsed_ms();
 
     let (yaml, manifest, fallback_global_ids, geometry_ms, emit_ms, extracted_elements) =
         emitter::emit_manifest(&model, &graph, options);
 
     let fallback_elements = fallback_global_ids.len();
     let fast_path_elements = extracted_elements.saturating_sub(fallback_elements);
-    let total_ms = t_total.elapsed().as_secs_f64() * 1000.0;
+    let total_ms = t_total.elapsed_ms();
 
     let stats = ImportStats {
         schema: model.schema,
