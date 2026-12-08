@@ -97,7 +97,8 @@ def test_cheatsheet_exact_profile_shapes_and_new_features():
             assert legacy not in md, f"Legacy profile.shape '{legacy}' should be removed"
 
     for token in (
-        "A + 2.5",
+        "A + 1.00",
+        "sub_grids",
         "R1 + 1.0",
         "radial_grids",
         "variables",

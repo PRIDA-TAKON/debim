@@ -51,9 +51,9 @@ def test_contemporary_thai_house_resolution_and_qto():
     # Total concrete volume including 17 footings, 19 slabs, and 1 stair
     assert 50.0 <= qto_result.total_concrete_volume <= 58.0
 
-    # Wall masonry takeoffs (brick area net of openings)
+    # Wall masonry takeoffs (brick area net of openings; masonry walls report wall_masonry_area, not concrete_volume)
     masonry_area = sum(
-        eq.concrete_volume / 0.10
+        eq.wall_masonry_area
         for eq in qto_result.elements
         if eq.material == "BRICK_MON"
     )
@@ -171,9 +171,10 @@ def test_contemporary_thai_house_cost_estimation():
 
     estimate = estimate_cost(qto_result, catalog, manifest)
     assert estimate.currency == "THB"
-    assert 1140000.0 <= estimate.total_material_cost <= 1160000.0
-    assert 400000.0 <= estimate.total_labor_cost <= 410000.0
-    assert 1540000.0 <= estimate.grand_total <= 1570000.0
+    # Masonry walls no longer add bogus concrete formwork (Issue #598)
+    assert 980000.0 <= estimate.total_material_cost <= 1000000.0
+    assert 330000.0 <= estimate.total_labor_cost <= 345000.0
+    assert 1315000.0 <= estimate.grand_total <= 1340000.0
 
 
 def test_contemporary_thai_house_viewer_generation():

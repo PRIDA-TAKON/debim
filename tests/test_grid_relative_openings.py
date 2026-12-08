@@ -306,11 +306,11 @@ def test_opening_net_wall_qto_deduction():
     gross_area = 8.0 * 3.0  # 24.0 m2
     opening_area = (1.0 * 2.0) + (1.5 * 1.2)  # 2.0 + 1.8 = 3.8 m2
     net_area = gross_area - opening_area  # 20.2 m2
-    expected_vol = net_area * 0.15  # 3.03 m3
-    expected_formwork = 2.0 * net_area  # 40.4 m2
 
-    assert pytest.approx(wall_qto.concrete_volume, abs=1e-3) == expected_vol
-    assert pytest.approx(wall_qto.formwork_area, abs=1e-3) == expected_formwork
+    # Masonry walls report net area in wall_masonry_area (concrete_volume & formwork_area are 0.0)
+    assert pytest.approx(wall_qto.wall_masonry_area, abs=1e-3) == net_area
+    assert pytest.approx(wall_qto.concrete_volume, abs=1e-3) == 0.0
+    assert pytest.approx(wall_qto.formwork_area, abs=1e-3) == 0.0
 
 
 def test_opening_ifc_compilation(tmp_path):

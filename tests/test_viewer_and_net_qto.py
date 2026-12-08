@@ -123,7 +123,8 @@ def test_qto_net_wall_opening_deduction_inline_and_host_wall():
     # Gross area = 15.0 m2, cutout = 2.0 m2 -> Net area = 13.0 m2
     w1_qto = qto.get_element("W-INLINE")
     assert w1_qto is not None
-    assert w1_qto.concrete_volume == pytest.approx(13.0 * 0.15)
+    assert w1_qto.concrete_volume == pytest.approx(0.0)
+    assert w1_qto.wall_masonry_area == pytest.approx(13.0)
     assert w1_qto.wall_finishes is not None
     assert w1_qto.wall_finishes.net_area_one_side == pytest.approx(13.0)
     assert w1_qto.wall_finishes.plaster_area == pytest.approx(26.0)  # BOTH sides = 2 * 13.0
@@ -132,7 +133,8 @@ def test_qto_net_wall_opening_deduction_inline_and_host_wall():
     # Gross area = 15.0 m2, cutout = 1.5 m2 -> Net area = 13.5 m2
     w2_qto = qto.get_element("W-HOST")
     assert w2_qto is not None
-    assert w2_qto.concrete_volume == pytest.approx(13.5 * 0.15)
+    assert w2_qto.concrete_volume == pytest.approx(0.0)
+    assert w2_qto.wall_masonry_area == pytest.approx(13.5)
     assert w2_qto.wall_finishes is not None
     assert w2_qto.wall_finishes.net_area_one_side == pytest.approx(13.5)
     assert w2_qto.wall_finishes.plaster_area == pytest.approx(27.0)  # BOTH sides = 2 * 13.5

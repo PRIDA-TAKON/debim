@@ -108,11 +108,13 @@ def test_wall_qto_opening_void_deduction():
 
 
 def test_duplex_overall_wall_qto_reduction(duplex_manifest):
-    """Verify that calculate_qto on Duplex manifest calculates wall volume in expected 205-215 m3 range."""
+    """Verify that calculate_qto on Duplex manifest separates concrete wall volume and masonry/partition wall area."""
     project_qto = calculate_qto(duplex_manifest)
-    wall_volume = sum(e.concrete_volume for e in project_qto.elements if e.element_class == "IfcWall")
+    concrete_wall_volume = sum(e.concrete_volume for e in project_qto.elements if e.element_class == "IfcWall")
+    masonry_wall_area = sum(e.wall_masonry_area for e in project_qto.elements if e.element_class == "IfcWall")
 
-    assert 205.0 <= wall_volume <= 215.0, f"Expected wall volume between 205 and 215 m3, got {wall_volume}"
+    assert 30.0 <= concrete_wall_volume <= 36.0, f"Expected concrete wall volume between 30 and 36 m3, got {concrete_wall_volume}"
+    assert masonry_wall_area > 0.0, f"Expected positive masonry/partition wall area, got {masonry_wall_area}"
 
 
 def test_door_window_dual_sub_mesh_structure():
