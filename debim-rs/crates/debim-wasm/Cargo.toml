@@ -1,6 +1,6 @@
 [package]
 name = "debim-wasm"
-version = "2.2.1"
+version = "2.2.2"
 edition = "2021"
 license = "MIT"
 authors = ["debim Architecture Team", "PRIDA-TAKON"]
