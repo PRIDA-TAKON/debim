@@ -3,8 +3,8 @@ class Debim < Formula
 
   desc "Minimal Git-native Declarative BIM engine & MCP Server for AI agents and humans"
   homepage "https://github.com/PRIDA-TAKON/debim"
-  url "https://github.com/PRIDA-TAKON/debim/archive/refs/tags/v0.3.0.tar.gz"
-  sha256 "735377f2d34a6b457bc2713b0a050033f048e5fd6cf26703a22f8c885b50fdea"
+  url "https://github.com/PRIDA-TAKON/debim/archive/refs/tags/v2.2.2.tar.gz"
+  sha256 "b77844b9dfe3c49bf18aadf3cbda0077675443504f28cd27286c08bdbaf83b2b"
   license "MIT"
 
   depends_on "python@3.11"
