@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Tuple, Union
 from pydantic import BaseModel, Field
 
 from debim.qto import ProjectQTO, calculate_qto
-from debim.resolver import ResolvedDoor, ResolvedWindow, ResolvedMember, resolve_manifest
+from debim.resolver import ResolvedDoor, ResolvedWindow, ResolvedMember, ResolvedWall, resolve_manifest
 from debim.schema import ProjectManifest, load_manifest
 from debim.standards_client import get_material_price, get_unit_cost
 
@@ -157,7 +157,10 @@ def generate_cost_template(
                 unit = "m3"
                 mf, uf = "03 30 00", "B1010"
                 disc = "structure"
-            elif "block" in cat or "brick" in cat or "aac" in m.id.lower() or "aac" in mat_name_lower:
+            elif any(
+                k in cat or k in m.id.lower() or k in mat_name_lower
+                for k in ("block", "brick", "masonry", "aac", "qcon", "superblock", "cmu")
+            ):
                 unit = "m2"
                 mf, uf = "04 20 00", "C1010"
                 disc = "architecture"
@@ -1045,7 +1048,17 @@ def estimate_cost(
                     qty = resolved_elem.width * resolved_elem.height
                 elif eqto.mep and eqto.mep.width > 0 and eqto.mep.height > 0 and eqto.mep.system_type in ("DOOR", "WINDOW"):
                     qty = eqto.mep.width * eqto.mep.height
-                # For wall, net surface area = volume / thickness if thickness > 0
+                # For wall, net surface area = wall_masonry_area or volume / thickness
+                elif isinstance(resolved_elem, ResolvedWall):
+                    if eqto.wall_masonry_area > 0:
+                        qty = eqto.wall_masonry_area
+                    elif eqto.wall_finishes and eqto.wall_finishes.net_area_one_side > 0:
+                        qty = eqto.wall_finishes.net_area_one_side
+                    elif resolved_elem.thickness > 0 and eqto.concrete_volume > 0:
+                        qty = eqto.concrete_volume / resolved_elem.thickness
+                    else:
+                        opening_area = sum(c.width * c.height for c in resolved_elem.children)
+                        qty = max(0.0, (resolved_elem.height * resolved_elem.length) - opening_area)
                 elif hasattr(resolved_elem, "thickness") and resolved_elem.thickness > 0:
                     qty = eqto.concrete_volume / resolved_elem.thickness
                 else:

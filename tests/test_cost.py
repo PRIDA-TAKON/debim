@@ -255,12 +255,12 @@ def test_townhouse_cost_estimate(sample_project_path, sample_prices_path):
     assert item_aac.total_labor_cost == pytest.approx(1644.0, rel=1e-2)
     assert item_aac.total_amount == pytest.approx(5480.0, rel=1e-2)
 
-    # MAT-FORMWORK: qty 34.200 m2, mat 11970.0, labor 5130.0, total 17100.0
+    # MAT-FORMWORK: qty 6.720 m2 (C-A1 2.80 + B-A1_B1 3.92), mat 2352.0, labor 1008.0, total 3360.0
     item_form = items_by_code["MAT-FORMWORK"]
-    assert item_form.quantity == pytest.approx(34.200, rel=1e-2)
-    assert item_form.total_material_cost == pytest.approx(11970.0, rel=1e-2)
-    assert item_form.total_labor_cost == pytest.approx(5130.0, rel=1e-2)
-    assert item_form.total_amount == pytest.approx(17100.0, rel=1e-2)
+    assert item_form.quantity == pytest.approx(6.720, rel=1e-2)
+    assert item_form.total_material_cost == pytest.approx(2352.0, rel=1e-2)
+    assert item_form.total_labor_cost == pytest.approx(1008.0, rel=1e-2)
+    assert item_form.total_amount == pytest.approx(3360.0, rel=1e-2)
 
     # MAT-REBAR-DB16: qty 84.738 kg, mat 2330.30, labor 381.32, total 2711.62
     item_rebar = items_by_code["MAT-REBAR-DB16"]
@@ -270,9 +270,9 @@ def test_townhouse_cost_estimate(sample_project_path, sample_prices_path):
     assert item_rebar.total_amount == pytest.approx(2711.62, rel=1e-2)
 
     # Project totals
-    assert estimate.total_material_cost == pytest.approx(19102.30, rel=1e-2)
-    assert estimate.total_labor_cost == pytest.approx(7362.32, rel=1e-2)
-    assert estimate.grand_total == pytest.approx(26464.62, rel=1e-2)
+    assert estimate.total_material_cost == pytest.approx(9484.30, rel=1e-2)
+    assert estimate.total_labor_cost == pytest.approx(3240.32, rel=1e-2)
+    assert estimate.grand_total == pytest.approx(12724.62, rel=1e-2)
 
 
 def test_export_csv(sample_project_path, sample_prices_path, tmp_path):
@@ -317,7 +317,7 @@ def test_cli_cost_and_template_commands(sample_project_path, sample_prices_path,
     assert res_cost.exit_code == 0
     assert "Cost Estimate Summary" in res_cost.output
     assert "Project Budget Summary" in res_cost.output
-    assert "19,062.30" in res_cost.output or "19,102.30" in res_cost.output or "19," in res_cost.output
+    assert "9,484.30" in res_cost.output or "12,724.62" in res_cost.output
     assert "Exported BOQ CSV to:" in res_cost.output
     assert out_csv.exists()
 
@@ -330,7 +330,7 @@ def test_cli_cost_and_template_commands(sample_project_path, sample_prices_path,
     )
     assert res_stdin.exit_code == 0
     assert "Cost Estimate Summary" in res_stdin.output
-    assert "19,062.30" in res_stdin.output or "19,102.30" in res_stdin.output or "19," in res_stdin.output
+    assert "9,484.30" in res_stdin.output or "12,724.62" in res_stdin.output
 
     # Test `debim cost template`
     tmpl_file = tmp_path / "prices.template.yaml"

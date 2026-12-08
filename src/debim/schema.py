@@ -1030,13 +1030,45 @@ STANDARD_FURNITURE_VARIABLES: Dict[str, FurnitureVariable] = {
 }
 
 
+def _normalize_opening_data(data: Any) -> Any:
+    """Normalize Rust .debim opening fields (overall_width/overall_height/placement.offset_x) to Pydantic format."""
+    if not isinstance(data, dict):
+        return data
+    data = dict(data)
+    if "dimensions" not in data or data["dimensions"] is None:
+        w = data.get("overall_width") if data.get("overall_width") is not None else data.get("width")
+        h = data.get("overall_height") if data.get("overall_height") is not None else data.get("height")
+        if w is not None and h is not None:
+            dims: Dict[str, Any] = {"width": w, "height": h}
+            if data.get("depth") is not None:
+                dims["depth"] = data["depth"]
+            data["dimensions"] = dims
+    placement = data.get("placement")
+    if isinstance(placement, dict):
+        if data.get("offset_distance") is None:
+            if placement.get("offset_x") is not None:
+                data["offset_distance"] = placement["offset_x"]
+            elif placement.get("offset_distance") is not None:
+                data["offset_distance"] = placement["offset_distance"]
+        if data.get("at_grid") is None and placement.get("grid") is not None:
+            data["at_grid"] = placement["grid"]
+        if data.get("host_wall") is None and placement.get("host_wall") is not None:
+            data["host_wall"] = placement["host_wall"]
+        if data.get("offset_distance") is None and data.get("at_grid") is None:
+            data["offset_distance"] = 0.0
+    return data
+
+
 class IfcDoor(BaseModel):
     class_: Literal["IfcDoor"] = Field(alias="class", default="IfcDoor")
     tag: str
     material: Optional[str] = None
     dimensions: Dimensions
+    overall_width: Optional[float] = None
+    overall_height: Optional[float] = None
     offset_distance: Optional[float] = None
     at_grid: Optional[Union[str, Tuple[str, str], List[str]]] = None
+    placement: Optional[Dict[str, Any]] = None
     sill_height: float = 0.00
     frame_thickness: Optional[float] = None
     operation_type: Optional[str] = None
@@ -1044,6 +1076,11 @@ class IfcDoor(BaseModel):
     host_wall: Optional[str] = None
     span_storeys: Optional[List[str]] = None
     layer: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_rust_fields(cls, data: Any) -> Any:
+        return _normalize_opening_data(data)
 
     @model_validator(mode="after")
     def validate_positioning(self) -> "IfcDoor":
@@ -1057,8 +1094,11 @@ class IfcWindow(BaseModel):
     tag: str
     material: Optional[str] = None
     dimensions: Dimensions
+    overall_width: Optional[float] = None
+    overall_height: Optional[float] = None
     offset_distance: Optional[float] = None
     at_grid: Optional[Union[str, Tuple[str, str], List[str]]] = None
+    placement: Optional[Dict[str, Any]] = None
     sill_height: float = 0.00
     frame_thickness: Optional[float] = None
     operation_type: Optional[str] = None
@@ -1066,6 +1106,11 @@ class IfcWindow(BaseModel):
     host_wall: Optional[str] = None
     span_storeys: Optional[List[str]] = None
     layer: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_rust_fields(cls, data: Any) -> Any:
+        return _normalize_opening_data(data)
 
     @model_validator(mode="after")
     def validate_positioning(self) -> "IfcWindow":
@@ -1141,7 +1186,7 @@ class IfcWall(BaseModel):
     tag: str
     material: Optional[str] = None
     thickness: Optional[float] = Field(default=None, description="Wall thickness in meters. Anchor: BOTTOM-START-CENTERLINE")
-    height: float = Field(..., description="Wall height in meters. Anchor: BOTTOM-START-CENTERLINE")
+    height: Optional[float] = Field(default=None, description="Wall height in meters. Anchor: BOTTOM-START-CENTERLINE (inherits storey height if omitted)")
     placement: WallPlacement
     children: List[WallChild] = Field(default_factory=list)
     finishes: Optional[WallFinishesConfig] = None
@@ -4654,7 +4699,8 @@ class ProjectManifest(BaseModel):
     def validate_references(self) -> "ProjectManifest":
         if self.modules and self.instances:
             self._modules_expanded = True
-        storey_ids = {s.id for s in self.spatial_structure.storeys}
+        storey_map = {s.id: s for s in self.spatial_structure.storeys}
+        storey_ids = set(storey_map.keys())
         grid_x_ids = set(self.grids.axes_x.keys())
         grid_y_ids = set(self.grids.axes_y.keys())
         material_ids = {m.id for m in self.materials}
@@ -4749,6 +4795,8 @@ class ProjectManifest(BaseModel):
                     raise ValueError(
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
+                if elem.height is None:
+                    elem.height = storey_map[elem.placement.storey].height
                 if elem.placement.from_grid:
                     fgx, fgy = elem.placement.from_grid
                     if not _is_valid_grid_ref(fgx, grid_x_ids):

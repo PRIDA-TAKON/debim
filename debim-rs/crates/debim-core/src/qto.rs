@@ -44,10 +44,11 @@ impl Default for QtoFormulas {
     fn default() -> Self {
         let mut rebar_ratio = HashMap::new();
         rebar_ratio.insert("IfcColumn".to_string(), 160.0);
-        rebar_ratio.insert("IfcBeam".to_string(), 180.0);
+        rebar_ratio.insert("IfcBeam".to_string(), 130.0);
         rebar_ratio.insert("IfcWall".to_string(), 80.0);
-        rebar_ratio.insert("IfcSlab".to_string(), 100.0);
-        rebar_ratio.insert("IfcStair".to_string(), 120.0);
+        rebar_ratio.insert("IfcSlab".to_string(), 90.0);
+        rebar_ratio.insert("IfcStair".to_string(), 110.0);
+        rebar_ratio.insert("IfcFooting".to_string(), 110.0);
         Self {
             concrete_waste_pct: 0.0,
             formwork_waste_pct: 0.0,
@@ -447,7 +448,7 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
     // 6. Roofs
     for roof in &resolved.roofs {
         let steel_weight = roof.actual_area * formulas.roof_steel_kg_per_m2 * rebar_mult;
-        summary.total_rebar_kg += steel_weight;
+        summary.total_steel_kg += steel_weight;
         summary.total_roof_area_m2 += roof.actual_area;
 
         summary.items.push(QtoItem {
@@ -459,9 +460,9 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             area_m2: roof.actual_area,
             perimeter_m: polygon_perimeter(&roof.boundary),
             concrete_m3: 0.0,
-            formwork_m2: roof.actual_area,
-            rebar_kg: steel_weight,
-            steel_kg: 0.0,
+            formwork_m2: 0.0,
+            rebar_kg: 0.0,
+            steel_kg: steel_weight,
             glazing_area_m2: 0.0,
         });
     }

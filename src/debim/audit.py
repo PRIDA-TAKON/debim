@@ -272,8 +272,17 @@ class AuditMatrixEvaluator:
         for r_space in self.resolved.spaces:
             s_name = (r_space.element.name or "").lower()
             s_tag = r_space.tag.lower()
-            # Non-habitable store rooms or shafts can be skipped
-            if any(k in s_name or k in s_tag for k in ["store", "storage", "mep", "shaft", "lift"]):
+            # Non-habitable store rooms, shafts, and open exterior balconies/terraces can be skipped
+            if any(
+                k in s_name or k in s_tag
+                for k in [
+                    "store", "storage", "mep", "shaft", "lift",
+                    "balcony", "terrace", "veranda", "porch", "patio", "deck", "courtyard",
+                    "ระเบียง", "เฉลียง", "ชาน", "ลาน", "ดาดฟ้า",
+                ]
+            ):
+                continue
+            if getattr(r_space.element, "is_external", False):
                 continue
 
             net_a = r_space.net_floor_area
@@ -488,59 +497,107 @@ class AuditMatrixEvaluator:
             )
 
         # Check 2: Beam Supporting Upper Walls
+        floor_storeys = [
+            s for s in self.manifest.spatial_structure.storeys
+            if not any(
+                k in (s.name or "").lower() or k in s.id.lower()
+                for k in ("footing", "foundation", "ฐานราก", "substructure")
+            )
+        ]
+        if not floor_storeys:
+            floor_storeys = list(self.manifest.spatial_structure.storeys)
+        ground_elev = min((s.elevation for s in floor_storeys), default=0.0)
+        ground_storey_ids = {s.id for s in floor_storeys if abs(s.elevation - ground_elev) <= 0.25}
+
         for wall in self.resolved.walls:
             w_z = wall.start_point[2]
-            # If wall is above ground floor (> 0.20m elevation)
-            if w_z > 0.20:
-                # Check if wall sits on a supporting beam or lower wall
-                has_support = False
-                wx1, wy1 = wall.start_point[0], wall.start_point[1]
-                wx2, wy2 = wall.end_point[0], wall.end_point[1]
+            w_storey = getattr(wall.element.placement, "storey", None)
+            # Skip ground-floor walls (including raised plinths)
+            if w_storey in ground_storey_ids or w_z <= ground_elev + 0.20:
+                continue
+
+            wx1, wy1 = wall.start_point[0], wall.start_point[1]
+            wx2, wy2 = wall.end_point[0], wall.end_point[1]
+            wall_len = math.hypot(wx2 - wx1, wy2 - wy1)
+            has_support = False
+
+            if wall_len < 1e-6:
+                for beam in self.resolved.beams:
+                    bx1, by1, bz = beam.start_point
+                    bx2, by2, _ = beam.end_point
+                    if point_to_segment_distance(wx1, wy1, bx1, by1, bx2, by2) <= 0.30 and abs(w_z - bz) <= 0.40:
+                        has_support = True
+                        break
+            else:
+                ux = (wx2 - wx1) / wall_len
+                uy = (wy2 - wy1) / wall_len
+                intervals: List[Tuple[float, float]] = []
 
                 for beam in self.resolved.beams:
                     bx1, by1, bz = beam.start_point
                     bx2, by2, _ = beam.end_point
-                    # Distance between wall baseline and beam baseline
-                    d1 = point_to_segment_distance(wx1, wy1, bx1, by1, bx2, by2)
-                    d2 = point_to_segment_distance(wx2, wy2, bx1, by1, bx2, by2)
-                    if d1 <= 0.30 and d2 <= 0.30 and abs(w_z - bz) <= 0.40:
+                    if abs(w_z - bz) > 0.40:
+                        continue
+                    t1 = (bx1 - wx1) * ux + (by1 - wy1) * uy
+                    d1 = abs((bx1 - wx1) * (-uy) + (by1 - wy1) * ux)
+                    t2 = (bx2 - wx1) * ux + (by2 - wy1) * uy
+                    d2 = abs((bx2 - wx1) * (-uy) + (by2 - wy1) * ux)
+                    if d1 <= 0.30 and d2 <= 0.30:
+                        lo = max(0.0, min(t1, t2))
+                        hi = min(wall_len, max(t1, t2))
+                        if hi > lo:
+                            intervals.append((lo, hi))
+
+                for l_wall in self.resolved.walls:
+                    if l_wall.tag == wall.tag:
+                        continue
+                    lx1, ly1, lz = l_wall.start_point
+                    lx2, ly2, _ = l_wall.end_point
+                    l_top = lz + l_wall.height
+                    if abs(w_z - l_top) > 0.30:
+                        continue
+                    t1 = (lx1 - wx1) * ux + (ly1 - wy1) * uy
+                    d1 = abs((lx1 - wx1) * (-uy) + (ly1 - wy1) * ux)
+                    t2 = (lx2 - wx1) * ux + (ly2 - wy1) * uy
+                    d2 = abs((lx2 - wx1) * (-uy) + (ly2 - wy1) * ux)
+                    if d1 <= 0.30 and d2 <= 0.30:
+                        lo = max(0.0, min(t1, t2))
+                        hi = min(wall_len, max(t1, t2))
+                        if hi > lo:
+                            intervals.append((lo, hi))
+
+                if intervals:
+                    intervals.sort()
+                    merged = [intervals[0]]
+                    for lo, hi in intervals[1:]:
+                        if lo <= merged[-1][1] + 0.30:
+                            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+                        else:
+                            merged.append((lo, hi))
+                    if len(merged) == 1 and merged[0][0] <= 0.30 and merged[0][1] >= wall_len - 0.30:
                         has_support = True
-                        break
 
-                if not has_support:
-                    for l_wall in self.resolved.walls:
-                        if l_wall.tag == wall.tag:
-                            continue
-                        lx1, ly1, lz = l_wall.start_point
-                        lx2, ly2, _ = l_wall.end_point
-                        l_top = lz + l_wall.height
-                        d1 = point_to_segment_distance(wx1, wy1, lx1, ly1, lx2, ly2)
-                        d2 = point_to_segment_distance(wx2, wy2, lx1, ly1, lx2, ly2)
-                        if d1 <= 0.30 and d2 <= 0.30 and abs(w_z - l_top) <= 0.30:
-                            has_support = True
-                            break
-
-                if not has_support:
-                    items.append(
-                        AuditViolation(
-                            layer=3,
-                            layer_name=layer_name,
-                            rule_code="LAYER3_BEAM_SUPPORT_WALL",
-                            passed=False,
-                            severity="ERROR",
-                            element_tag=wall.tag,
-                            element_class="IfcWall",
-                            message=f"Upper story wall '{wall.tag}' at elevation z={w_z:.2f}m is not supported by a beam or load-bearing wall directly underneath.",
-                            details={"wall_z": w_z},
-                            remediation=RemediationAction(
-                                fix_action="ADD_SUPPORTING_BEAM",
-                                target_tag=wall.tag,
-                                target_class="IfcWall",
-                                description=f"Add supporting RC beam under wall '{wall.tag}'",
-                                parameters={"wall_tag": wall.tag, "from_grid": wall.element.placement.from_grid, "to_grid": wall.element.placement.to_grid},
-                            ),
-                        )
+            if not has_support:
+                items.append(
+                    AuditViolation(
+                        layer=3,
+                        layer_name=layer_name,
+                        rule_code="LAYER3_BEAM_SUPPORT_WALL",
+                        passed=False,
+                        severity="ERROR",
+                        element_tag=wall.tag,
+                        element_class="IfcWall",
+                        message=f"Upper story wall '{wall.tag}' at elevation z={w_z:.2f}m is not supported by a beam or load-bearing wall directly underneath.",
+                        details={"wall_z": w_z},
+                        remediation=RemediationAction(
+                            fix_action="ADD_SUPPORTING_BEAM",
+                            target_tag=wall.tag,
+                            target_class="IfcWall",
+                            description=f"Add supporting RC beam under wall '{wall.tag}'",
+                            parameters={"wall_tag": wall.tag, "from_grid": wall.element.placement.from_grid, "to_grid": wall.element.placement.to_grid},
+                        ),
                     )
+                )
 
         checks_count = len(self.resolved.columns) + len(self.resolved.beams) + len(self.resolved.walls)
         passed = len(items) == 0

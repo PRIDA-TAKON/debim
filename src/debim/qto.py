@@ -666,6 +666,7 @@ class ElementQTO(BaseModel):
     stair_assembly: Optional[StairQTO] = None
     wall_finishes: Optional[WallFinishesQTO] = None
     wall_layers: Optional[List[WallLayerQTO]] = None
+    wall_masonry_area: float = 0.0
     roof: Optional[RoofQTO] = None
     curtain_wall: Optional[CurtainWallQTO] = None
     plate: Optional[PlateQTO] = None
@@ -1275,9 +1276,25 @@ def calculate_element_qto(
         opening_area = sum(child.width * child.height for child in resolved.children)
         opening_volume = opening_area * t
 
-        vol = (t * h * length) - opening_volume
-        formwork = 2.0 * (h * length) - 2.0 * opening_area
         net_one_side = max(0.0, (h * length) - opening_area)
+        mat_id_lower = (elem.material or "").lower()
+        mat_cat_lower = (mat_cat or "").lower()
+        mat_name_lower = (mat_name or "").lower()
+        is_masonry_wall = any(
+            k in mat_cat_lower or k in mat_id_lower or k in mat_name_lower
+            for k in ("masonry", "brick", "block", "aac", "qcon", "superblock", "cmu", "drywall", "gypsum", "partition")
+        )
+        is_non_concrete_wall = is_masonry_wall or any(
+            k in mat_cat_lower or k in mat_id_lower or k in mat_name_lower
+            for k in ("glass", "steel", "metal", "timber", "wood", "water")
+        )
+        if is_non_concrete_wall:
+            vol = 0.0
+            formwork = 0.0
+        else:
+            vol = max(0.0, (t * h * length) - opening_volume)
+            formwork = 2.0 * net_one_side
+        wall_masonry_area_val = net_one_side if is_masonry_wall else 0.0
 
         finishes_qto = None
         if elem.finishes:
@@ -1343,6 +1360,7 @@ def calculate_element_qto(
             total_rebar_weight=0.0,
             wall_finishes=finishes_qto,
             wall_layers=wall_layer_qtos,
+            wall_masonry_area=wall_masonry_area_val,
         )
 
     elif isinstance(resolved, ResolvedSlab):
@@ -3000,7 +3018,9 @@ def calculate_qto(
             total_railway_turnouts_count += eqto.railway.turnout_count
 
         if eqto.element_class == "IfcWall":
-            if hasattr(elem, "thickness") and elem.thickness > 0:
+            if eqto.wall_masonry_area > 0:
+                total_wall_masonry += eqto.wall_masonry_area
+            elif hasattr(elem, "thickness") and elem.thickness > 0 and eqto.concrete_volume > 0:
                 total_wall_masonry += eqto.concrete_volume / elem.thickness
             if eqto.wall_finishes:
                 total_wall_plaster += eqto.wall_finishes.plaster_area

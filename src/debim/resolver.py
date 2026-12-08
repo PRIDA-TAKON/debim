@@ -2829,7 +2829,7 @@ class SpatialResolver:
             end_point=end_point,
             length=length,
             thickness=wall.thickness,
-            height=wall.height,
+            height=wall.height if wall.height is not None else storey.height,
             children=resolved_children,
             layer=derive_default_layer(wall),
         )

@@ -222,10 +222,15 @@ DEBIM_BANNER = (
 
 # --- Command Handlers ---
 
-def _add_manifest_args(parser: argparse.ArgumentParser, help_text: str = "Path to project manifest") -> None:
+def _add_manifest_args(
+    parser: argparse.ArgumentParser,
+    help_text: str = "Path to project manifest",
+    suppress_defaults: bool = False,
+) -> None:
     """Register both positional manifest path and -m/--manifest consistently on a subcommand parser."""
-    parser.add_argument("positional_manifest", nargs="?", metavar="manifest", help=f"Positional {help_text.lower()}")
-    parser.add_argument("-m", "--manifest", default=None, help=f"{help_text} (auto-detected if omitted)")
+    default_val = argparse.SUPPRESS if suppress_defaults else None
+    parser.add_argument("positional_manifest", nargs="?", default=default_val, metavar="manifest", help=f"Positional {help_text.lower()}")
+    parser.add_argument("-m", "--manifest", default=default_val, help=f"{help_text} (auto-detected if omitted)")
 
 
 def _resolve_manifest(args) -> Path:
@@ -2523,8 +2528,9 @@ def cmd_draw_batch_pdf(args):
 
 def cmd_draw_view(args):
     manifest = _resolve_manifest(args)
-    output = Path(args.output)
-    sheets = Path(args.sheets) if args.sheets else None
+    output = Path(getattr(args, "output", None) or "dist/viewer_2d.html")
+    sheets_val = getattr(args, "sheets", None)
+    sheets = Path(sheets_val) if sheets_val else None
 
     if not manifest.exists():
         console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
@@ -2560,7 +2566,7 @@ def cmd_draw_view(args):
 
 def cmd_draw_export_dxf(args):
     manifest = _resolve_manifest(args)
-    output = Path(args.output)
+    output = Path(getattr(args, "output", None) or "dist/plan.dxf")
 
     if not manifest.exists():
         console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
@@ -2656,7 +2662,7 @@ def cmd_export(args):
 def cmd_draw_generate_vqa(args):
     manifest_target = getattr(args, "manifest", None) or getattr(args, "positional_manifest", None)
     manifest = Path(manifest_target) if manifest_target else None
-    output = Path(args.output)
+    output = Path(getattr(args, "output", None) or "dist/vqa_dataset.json")
     image_dir = Path(args.image_dir)
 
     console.print(f"[bold green]Generating VQA MCQ Dataset:[/bold green] -> [cyan]{output}[/cyan]")
@@ -3651,6 +3657,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit = subparsers.add_parser("audit", help="Run 5-Layer Architectural & Engineering Audit Matrix")
     _add_manifest_args(p_audit)
     p_audit.add_argument("-j", "--jurisdiction", default="th", help="Building control regulations jurisdiction (default: 'th', e.g. 'sg', 'us', 'uk')")
+    p_audit.add_argument("-r", "--rules", help="Path to custom audit rules YAML file")
     p_audit.add_argument("--fix", action="store_true", help="Apply auto-fix structured remediations")
     p_audit.add_argument("--log-dir", help="Directory path to export telemetry audit_log.json and audit_report.md")
     p_audit.set_defaults(func=cmd_audit)
@@ -3774,6 +3781,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_manifest_args(p_compile)
     p_compile.add_argument("-o", "--output", default="dist/model.ifc", help="Output IFC file path")
     p_compile.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format (text or json)")
+    p_compile.add_argument("--strict", action="store_true", default=False, help="Enable strict schema and topology checks before compiling")
     p_compile.set_defaults(func=cmd_compile)
 
     # view
@@ -3784,7 +3792,7 @@ def build_parser() -> argparse.ArgumentParser:
     watch_group = p_view.add_mutually_exclusive_group()
     watch_group.add_argument("-w", "--watch", dest="watch", action="store_true", default=True, help="Enable automatic live hot-reload")
     watch_group.add_argument("--no-watch", dest="watch", action="store_false", help="Disable live hot-reload")
-    p_view.add_argument("-e", "--export", help="Export standalone 3D/2D HTML viewer file")
+    p_view.add_argument("-e", "--export", "-o", "--output", dest="export", help="Export standalone 3D/2D HTML viewer file")
     p_view.add_argument("--screenshot", help="Render headless 3D viewer screenshot to a PNG file")
     p_view.add_argument("--width", type=int, default=1600, help="Screenshot viewport width in pixels")
     p_view.add_argument("--height", type=int, default=1000, help="Screenshot viewport height in pixels")
@@ -3871,8 +3879,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_draw = subparsers.add_parser("draw", help="2D Architectural Blueprint & CAD export commands")
     p_draw.add_argument("positional_manifest", nargs="?", help="Positional path to project manifest")
     p_draw.add_argument("-m", "--manifest", help="Path to project manifest")
-    p_draw.add_argument("--layout", default="A3", help="Paper space size layout ('A3', 'A2', 'A1', 'A0', 'A4')")
-    p_draw.add_argument("--scale", default="1:100", help="Standard drawing scale ratio e.g. '1:100' or '1:50'")
+    p_draw.add_argument("--layout", default=None, help="Paper space size layout ('A3', 'A2', 'A1', 'A0', 'A4')")
+    p_draw.add_argument("--scale", default=None, help="Standard drawing scale ratio e.g. '1:100' or '1:50'")
     p_draw.add_argument("--batch-pdf", help="Target output PDF file path for multi-sheet blueprint plotting")
     p_draw.add_argument("--sheets", help="Directory containing custom sheet configs or single sheet file")
     p_draw.add_argument("-o", "--output", help="Output file path destination")
@@ -3881,24 +3889,24 @@ def build_parser() -> argparse.ArgumentParser:
     draw_subparsers = p_draw.add_subparsers(dest="draw_subcommand")
 
     p_draw_batch = draw_subparsers.add_parser("batch-pdf", help="Batch plot consolidated multi-sheet vector PDF blueprints")
-    _add_manifest_args(p_draw_batch)
-    p_draw_batch.add_argument("--layout", default="A3", help="Paper space size layout ('A3', 'A2', 'A1', 'A0', 'A4')")
-    p_draw_batch.add_argument("--scale", default="1:100", help="Standard drawing scale ratio e.g. '1:100' or '1:50'")
-    p_draw_batch.add_argument("-o", "--output", dest="batch_pdf", default="dist/blueprints.pdf", help="Output PDF file path")
-    p_draw_batch.add_argument("--batch-pdf", help="Alias for output PDF file path")
-    p_draw_batch.add_argument("--sheets", help="Directory containing custom sheet configs")
+    _add_manifest_args(p_draw_batch, suppress_defaults=True)
+    p_draw_batch.add_argument("--layout", default=argparse.SUPPRESS, help="Paper space size layout ('A3', 'A2', 'A1', 'A0', 'A4')")
+    p_draw_batch.add_argument("--scale", default=argparse.SUPPRESS, help="Standard drawing scale ratio e.g. '1:100' or '1:50'")
+    p_draw_batch.add_argument("-o", "--output", dest="batch_pdf", default=argparse.SUPPRESS, help="Output PDF file path")
+    p_draw_batch.add_argument("--batch-pdf", default=argparse.SUPPRESS, help="Alias for output PDF file path")
+    p_draw_batch.add_argument("--sheets", default=argparse.SUPPRESS, help="Directory containing custom sheet configs")
     p_draw_batch.set_defaults(func=cmd_draw_batch_pdf)
 
     p_draw_view = draw_subparsers.add_parser("view", help="Generate standalone interactive 2D HTML blueprint viewer")
-    _add_manifest_args(p_draw_view)
-    p_draw_view.add_argument("--sheets", help="Directory containing sheet configs or single sheet file")
-    p_draw_view.add_argument("--scale", help="Standard drawing scale ratio e.g. '1:100', '1:200' or '200'")
-    p_draw_view.add_argument("-o", "--output", default="dist/viewer_2d.html", help="Output 2D HTML viewer file path")
+    _add_manifest_args(p_draw_view, suppress_defaults=True)
+    p_draw_view.add_argument("--sheets", default=argparse.SUPPRESS, help="Directory containing sheet configs or single sheet file")
+    p_draw_view.add_argument("--scale", default=argparse.SUPPRESS, help="Standard drawing scale ratio e.g. '1:100', '1:200' or '200'")
+    p_draw_view.add_argument("-o", "--output", default=argparse.SUPPRESS, help="Output 2D HTML viewer file path")
     p_draw_view.set_defaults(func=cmd_draw_view)
 
     p_draw_dxf = draw_subparsers.add_parser("export-dxf", help="Export 2D floor plan to AutoCAD DXF")
-    _add_manifest_args(p_draw_dxf)
-    p_draw_dxf.add_argument("-o", "--output", default="dist/plan.dxf", help="Output DXF file path")
+    _add_manifest_args(p_draw_dxf, suppress_defaults=True)
+    p_draw_dxf.add_argument("-o", "--output", default=argparse.SUPPRESS, help="Output DXF file path")
     p_draw_dxf.add_argument("-s", "--storey", help="Target storey ID to slice")
     p_draw_dxf.add_argument("-u", "--units", default="mm", help="Output DXF length units ('mm' or 'm')")
     p_draw_dxf.add_argument("--cut-offset-z", type=float, default=1.20, help="Cut-plane elevation offset above storey")
@@ -3907,19 +3915,20 @@ def build_parser() -> argparse.ArgumentParser:
     def _cmd_draw_styled_dxf(args):
         from debim.document import readfile
         doc = readfile(_resolve_manifest(args))
-        out = doc.export_dxf(args.output, style=args.style, storey=args.storey)
+        out_target = getattr(args, "output", None) or "dist/plan_styled.dxf"
+        out = doc.export_dxf(out_target, style=args.style, storey=args.storey)
         console.print(f"[bold green]✓ Styled 2D DXF exported to {out}[/bold green]")
 
     p_draw_styled_dxf = draw_subparsers.add_parser("dxf", help="Direct .debim -> styled 2D DXF using dxf_style.yaml")
-    _add_manifest_args(p_draw_styled_dxf, "Path to .debim manifest")
+    _add_manifest_args(p_draw_styled_dxf, "Path to .debim manifest", suppress_defaults=True)
     p_draw_styled_dxf.add_argument("--style", help="Path to dxf_style.yaml")
     p_draw_styled_dxf.add_argument("-s", "--storey", help="Target storey ID")
-    p_draw_styled_dxf.add_argument("-o", "--output", default="dist/plan_styled.dxf", help="Output DXF file path")
+    p_draw_styled_dxf.add_argument("-o", "--output", default=argparse.SUPPRESS, help="Output DXF file path")
     p_draw_styled_dxf.set_defaults(func=_cmd_draw_styled_dxf)
 
     p_draw_vqa = draw_subparsers.add_parser("generate-vqa", help="Generate 2D Construction Blueprint VQA MCQ Dataset")
-    _add_manifest_args(p_draw_vqa)
-    p_draw_vqa.add_argument("-o", "--output", default="dist/vqa_dataset.json", help="Output VQA dataset JSON path")
+    _add_manifest_args(p_draw_vqa, suppress_defaults=True)
+    p_draw_vqa.add_argument("-o", "--output", default=argparse.SUPPRESS, help="Output VQA dataset JSON path")
     p_draw_vqa.add_argument("--image-dir", default="dist/vqa_images", help="Directory to export rendered 2D SVG images")
     p_draw_vqa.add_argument("--seed", type=int, default=42, help="Random seed")
     p_draw_vqa.set_defaults(func=cmd_draw_generate_vqa)

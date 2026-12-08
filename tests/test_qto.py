@@ -117,19 +117,20 @@ def test_townhouse_qto_calculations(sample_project_path):
     assert beam_qto.formwork_area == pytest.approx(3.920, rel=1e-2)
     assert beam_qto.total_rebar_weight == pytest.approx(58.384, rel=1e-2)
 
-    # Wall W-A1_A2
+    # Wall W-A1_A2 (AAC masonry: 0 concrete, 0 formwork, 13.70 m2 masonry)
     wall_qto = qto.get_element("W-A1_A2")
     assert wall_qto is not None
-    assert wall_qto.concrete_volume == pytest.approx(1.0275, rel=1e-2)
-    assert wall_qto.formwork_area == pytest.approx(27.400, rel=1e-2)
+    assert wall_qto.concrete_volume == 0.0
+    assert wall_qto.formwork_area == 0.0
+    assert wall_qto.wall_masonry_area == pytest.approx(13.70, rel=1e-2)
     assert wall_qto.total_rebar_weight == 0.0
 
     # Project QTO Totals
     # Total Concrete Volume (Columns + Beams): 0.140 + 0.320 = 0.460 m³
     assert qto.total_concrete_volume == pytest.approx(0.460, rel=1e-2)
 
-    # Total Formwork Area: 2.80 + 4.00 + 27.40 = 34.20 m²
-    assert qto.total_formwork_area == pytest.approx(34.200, rel=1e-2)
+    # Total Formwork Area (Columns + Beams): 2.80 + 3.92 = 6.72 m²
+    assert qto.total_formwork_area == pytest.approx(6.720, rel=1e-2)
 
     # Total Rebar Weight: 26.3544 + 58.3836 = 84.738 kg
     assert qto.total_rebar_weight == pytest.approx(84.738, rel=1e-2)
