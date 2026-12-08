@@ -57,15 +57,51 @@ pub struct RadialGrid {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SubGrids {
+    #[serde(default)]
+    pub axes_x: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub axes_y: HashMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Grids {
     #[serde(default)]
     pub axes_x: HashMap<String, f64>,
     #[serde(default)]
     pub axes_y: HashMap<String, f64>,
     #[serde(default)]
+    pub sub_grids: Option<SubGrids>,
+    #[serde(default)]
     pub radial: Option<RadialGrid>,
     #[serde(default)]
     pub radial_grids: HashMap<String, RadialGrid>,
+}
+
+impl Grids {
+    /// Merge main axes with resolved `sub_grids` (supports numbers or `"AXIS + offset"` expressions).
+    pub fn merged_axes_x(&self) -> HashMap<String, f64> {
+        merge_sub_axes(&self.axes_x, self.sub_grids.as_ref().map(|sg| &sg.axes_x))
+    }
+
+    /// Merge main axes with resolved `sub_grids` (supports numbers or `"AXIS + offset"` expressions).
+    pub fn merged_axes_y(&self) -> HashMap<String, f64> {
+        merge_sub_axes(&self.axes_y, self.sub_grids.as_ref().map(|sg| &sg.axes_y))
+    }
+}
+
+fn merge_sub_axes(
+    main: &HashMap<String, f64>,
+    sub: Option<&HashMap<String, serde_json::Value>>,
+) -> HashMap<String, f64> {
+    let mut merged = main.clone();
+    if let Some(sub_map) = sub {
+        for (k, v) in sub_map {
+            let resolved = crate::spatial::resolve_grid_value(v, main);
+            merged.insert(k.clone(), resolved);
+        }
+    }
+    merged
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

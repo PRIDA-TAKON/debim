@@ -23,7 +23,8 @@ def render_ai_cheatsheet(domain: str = "all") -> str:
 - **All lengths, widths, depths, thicknesses, heights, elevations, and offsets are in METERS (`m`)** unless explicitly suffixed (`_mm`, `_deg`, `_kg_m3`).
 - Right-handed Cartesian coordinates: `+X` East, `+Y` North, `+Z` Up (storey elevation + `offset_z`).
 - Grid references use `[x_axis, y_axis]` string pairs (e.g. `["A", "1"]`). Quote numeric grid names (`"1"`, `"2"`).
-- **Grid Offset Expressions (Axis Arithmetic):** offset any grid axis inline, e.g. `["A + 2.5", "1 - 0.5"]` or radial `["R1 + 1.0", "T2 - 15"]`.
+- **Grid Offset Expressions (Axis Arithmetic):** offset any grid axis inline, e.g. `["A + 1.00", "1 - 0.20"]`, `["B + 2.20", "1"]`, or radial `["R1 + 1.0", "T2 - 15"]`. Also supports explicit `offset_x` / `offset_y` / `offset_z` on `placement`.
+- **Sub-Grids (`grids.sub_grids`):** define named secondary axes once (numeric or `"AXIS + offset"`), e.g. `sub_grids: {{ axes_y: {{ "B1": "B + 2.20" }} }}`, then reference `["1", "B1"]` anywhere without cluttering main structural grids.
 - **Radial Grids (`radial` / `radial_grids`):** define polar grids via `grids.radial: {{ origin: [0.0, 0.0], axes_r: {{ R1: 4.0 }}, axes_theta: {{ T0: 0.0, T1: 60.0 }} }}` and place with `grid: {{ r: "R1", theta: "T0" }}` (or named `radial_grids`).
 - Steel section strings (e.g. `H200x200x8x12`) are parsed in `mm` and converted to `m` automatically.
 

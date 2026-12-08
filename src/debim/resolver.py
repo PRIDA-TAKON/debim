@@ -2312,8 +2312,14 @@ class SpatialResolver:
             s.id: s for s in manifest.spatial_structure.storeys
         }
         self._resolved_marine_parts: Dict[str, ResolvedMarinePart] = {}
-        self.axes_x: Dict[str, float] = manifest.grids.axes_x
-        self.axes_y: Dict[str, float] = manifest.grids.axes_y
+        self.axes_x: Dict[str, float] = dict(manifest.grids.axes_x)
+        self.axes_y: Dict[str, float] = dict(manifest.grids.axes_y)
+        sub_grids = getattr(manifest.grids, "sub_grids", None)
+        if sub_grids:
+            for k, expr in (sub_grids.axes_x or {}).items():
+                self.axes_x[str(k)] = self.parse_coordinate_expression(str(expr), is_x=True)
+            for k, expr in (sub_grids.axes_y or {}).items():
+                self.axes_y[str(k)] = self.parse_coordinate_expression(str(expr), is_x=False)
         self.walls_by_tag: Dict[str, ResolvedWall] = {}
         self.terrain_mesh: Optional[Any] = None
 

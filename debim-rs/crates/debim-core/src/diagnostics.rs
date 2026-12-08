@@ -321,9 +321,11 @@ fn validate_point_ref(
 
         let a0 = extract_base_axis(&arr[0]);
         let a1 = extract_base_axis(&arr[1]);
+        let axes_x = grids.merged_axes_x();
+        let axes_y = grids.merged_axes_y();
 
-        let in_cart_x = a0.as_ref().map(|k| grids.axes_x.contains_key(k)).unwrap_or(false);
-        let in_cart_y = a1.as_ref().map(|k| grids.axes_y.contains_key(k)).unwrap_or(false);
+        let in_cart_x = a0.as_ref().map(|k| axes_x.contains_key(k)).unwrap_or(false);
+        let in_cart_y = a1.as_ref().map(|k| axes_y.contains_key(k)).unwrap_or(false);
         let in_rad_r = grids
             .radial
             .as_ref()
@@ -337,7 +339,7 @@ fn validate_point_ref(
 
         if let Some(k0) = &a0 {
             if !in_cart_x && !in_rad_r {
-                let mut cands: Vec<String> = sorted_keys(&grids.axes_x);
+                let mut cands: Vec<String> = sorted_keys(&axes_x);
                 if let Some(rg) = &grids.radial {
                     cands.extend(sorted_keys(&rg.axes_r));
                 }
@@ -356,7 +358,7 @@ fn validate_point_ref(
                         format!(
                             "{}Available axes_x: {:?}{}",
                             prefix,
-                            sorted_keys(&grids.axes_x),
+                            sorted_keys(&axes_x),
                             grids
                                 .radial
                                 .as_ref()
@@ -370,7 +372,7 @@ fn validate_point_ref(
         }
         if let Some(k1) = &a1 {
             if !in_cart_y && !in_rad_t {
-                let mut cands: Vec<String> = sorted_keys(&grids.axes_y);
+                let mut cands: Vec<String> = sorted_keys(&axes_y);
                 if let Some(rg) = &grids.radial {
                     cands.extend(sorted_keys(&rg.axes_theta));
                 }
@@ -389,7 +391,7 @@ fn validate_point_ref(
                         format!(
                             "{}Available axes_y: {:?}{}",
                             prefix,
-                            sorted_keys(&grids.axes_y),
+                            sorted_keys(&axes_y),
                             grids
                                 .radial
                                 .as_ref()

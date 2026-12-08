@@ -7,6 +7,7 @@ const COMPACT_AI_SCHEMA: &str = r#"# deBIM v2.0.0 — Compact AI Specification (
 - `spatial_structure`: `{ storeys: [ { id, name, elevation, height } ] }`
 - `grids`:
   - Cartesian: `axes_x: { "1": 0.0, "2": 4.0 }`, `axes_y: { "A": 0.0, "B": 4.0 }`
+  - Sub-grids (optional): `sub_grids: { axes_x: { "1A": "1 + 1.50" }, axes_y: { "B1": "B + 2.20" } }`
   - Radial (optional): `radial: { origin: [0,0], axes_r: { R1: 5.0 }, axes_theta: { T0: 0.0 } }`
   - Multi-zone radial (optional): `radial_grids: { zone_name: { origin, axes_r, axes_theta } }`
 - `materials`: `[ { id, name, category? } ]`
@@ -26,8 +27,10 @@ const COMPACT_AI_SCHEMA: &str = r#"# deBIM v2.0.0 — Compact AI Specification (
 8. `IfcDoor` / `IfcWindow`: `host_wall`, `overall_width`, `overall_height`, `sill_height?`, `placement: { storey }`
 9. `ComponentInstance`: `component: <comp_id>`, `placement: { grid, storey, rotation_deg? }`
 
-## Grid Offset Expressions
-- Axis arithmetic: `"1 + 0.50"`, `"B - 0.25"`, `"R1 + 1.0"`, `"T2 - 15"`
+## Grid Offset Expressions & Sub-Grids
+- Axis arithmetic (inline): `"1 + 0.50"`, `"1 - 0.20"`, `"A + 1.00"`, `"B - 0.25"`, `"R1 + 1.0"`, `"T2 - 15"`
+- Explicit offsets on placement: `offset_x`, `offset_y`, `offset_z` (meters)
+- Reusable sub-grids (`grids.sub_grids`): define named offset axes once (`"B1": "B + 2.20"`) and reference `["1", "B1"]` anywhere.
 
 ## 1-Page Working Example
 ```yaml
@@ -92,6 +95,13 @@ pub fn execute_schema(format: &str) -> Result<(), String> {
                     "properties": {
                         "axes_x": { "type": "object", "additionalProperties": { "type": "number" } },
                         "axes_y": { "type": "object", "additionalProperties": { "type": "number" } },
+                        "sub_grids": {
+                            "type": "object",
+                            "properties": {
+                                "axes_x": { "type": "object" },
+                                "axes_y": { "type": "object" }
+                            }
+                        },
                         "radial": { "type": "object" },
                         "radial_grids": { "type": "object" }
                     }

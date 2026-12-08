@@ -102,9 +102,22 @@ class SpatialStructure(BaseModel):
     marine_facilities: Optional[List[IfcMarineFacility]] = None
 
 
+class SubGrids(BaseModel):
+    axes_x: Dict[str, Union[float, str]] = Field(default_factory=dict)
+    axes_y: Dict[str, Union[float, str]] = Field(default_factory=dict)
+
+    @field_validator("axes_x", "axes_y", mode="before")
+    @classmethod
+    def convert_keys_to_string(cls, v):
+        if isinstance(v, dict):
+            return {str(k): val for k, val in v.items()}
+        return v
+
+
 class Grids(BaseModel):
     axes_x: Dict[str, float]
     axes_y: Dict[str, float]
+    sub_grids: Optional[SubGrids] = None
 
     @field_validator("axes_x", "axes_y", mode="before")
     @classmethod
@@ -4703,6 +4716,9 @@ class ProjectManifest(BaseModel):
         storey_ids = set(storey_map.keys())
         grid_x_ids = set(self.grids.axes_x.keys())
         grid_y_ids = set(self.grids.axes_y.keys())
+        if self.grids.sub_grids:
+            grid_x_ids.update(self.grids.sub_grids.axes_x.keys())
+            grid_y_ids.update(self.grids.sub_grids.axes_y.keys())
         material_ids = {m.id for m in self.materials}
 
         all_manifest_elements = list(self.elements) + list(self.proxies)
