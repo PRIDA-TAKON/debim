@@ -835,6 +835,7 @@ class BeamPlacement(BaseModel):
     curve: Optional[Dict[str, Any]] = None
     support_type: Optional[Literal["PINNED", "FIXED", "SOIL_BEARING", "CANTILEVER"]] = None
     allow_cantilever: Optional[bool] = False
+    cantilever: Optional[bool] = None
     cantilever_end: Optional[Literal["START", "END", "BOTH"]] = None
 
     @field_validator("from_grid", "to_grid", mode="before")
@@ -888,6 +889,8 @@ class IfcBeam(BaseModel):
     placement: BeamPlacement
     reinforcement: Optional[BeamReinforcement] = None
     pitch_deg: Optional[float] = None
+    cantilever: Optional[bool] = None
+    structural: Optional[bool] = None
     layer: Optional[str] = None
 
 
@@ -907,6 +910,8 @@ class IfcMember(BaseModel):
     profile: Profile
     placement: BeamPlacement
     pitch_deg: Optional[float] = None
+    cantilever: Optional[bool] = None
+    structural: Optional[bool] = None
     layer: Optional[str] = None
 
 

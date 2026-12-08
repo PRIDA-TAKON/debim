@@ -772,9 +772,16 @@ def check_topological_continuity(
 
             return False
 
+        if getattr(beam.element, "structural", None) is False:
+            continue
+
         st_upper = str(getattr(beam.element.placement, "support_type", "") or "").upper()
         cant_end_upper = str(getattr(beam.element.placement, "cantilever_end", "") or "").upper() if getattr(beam.element.placement, "cantilever_end", None) else None
-        allow_cant = bool(getattr(beam.element.placement, "allow_cantilever", False))
+        allow_cant = bool(
+            getattr(beam.element.placement, "allow_cantilever", False)
+            or getattr(beam.element, "cantilever", False)
+            or getattr(beam.element.placement, "cantilever", False)
+        )
 
         is_soil_bearing = (st_upper == "SOIL_BEARING")
         is_cantilever = (st_upper == "CANTILEVER" or allow_cant or cant_end_upper is not None)

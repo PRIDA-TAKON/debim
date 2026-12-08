@@ -4,15 +4,27 @@ from __future__ import annotations
 
 from debim.version import __version__
 
+VALID_DOMAINS = ("all", "arch", "struct", "mep", "infra")
 
-def render_ai_cheatsheet() -> str:
-    """Return a token-efficient, single-page Markdown reference for authoring valid `.debim` manifests."""
-    return f"""# deBIM v{__version__} — Compact AI Authoring Cheat Sheet
+
+def render_ai_cheatsheet(domain: str = "all") -> str:
+    """Return a token-efficient, single-page Markdown reference for authoring valid `.debim` manifests.
+
+    Args:
+        domain: Optional domain filter: ``all``, ``arch``, ``struct``, ``mep``, or ``infra``.
+    """
+    norm_domain = (domain or "all").strip().lower()
+    if norm_domain not in VALID_DOMAINS:
+        raise ValueError(f"Invalid domain '{domain}'. Expected one of: {', '.join(VALID_DOMAINS)}")
+
+    header = f"""# deBIM v{__version__} — Compact AI Authoring Cheat Sheet (domain: {norm_domain})
 
 ## 1. Units & Coordinate Conventions
 - **All lengths, widths, depths, thicknesses, heights, elevations, and offsets are in METERS (`m`)** unless explicitly suffixed (`_mm`, `_deg`, `_kg_m3`).
 - Right-handed Cartesian coordinates: `+X` East, `+Y` North, `+Z` Up (storey elevation + `offset_z`).
 - Grid references use `[x_axis, y_axis]` string pairs (e.g. `["A", "1"]`). Quote numeric grid names (`"1"`, `"2"`).
+- **Grid Offset Expressions (Axis Arithmetic):** offset any grid axis inline, e.g. `["A + 2.5", "1 - 0.5"]` or radial `["R1 + 1.0", "T2 - 15"]`.
+- **Radial Grids (`radial` / `radial_grids`):** define polar grids via `grids.radial: {{ origin: [0.0, 0.0], axes_r: {{ R1: 4.0 }}, axes_theta: {{ T0: 0.0, T1: 60.0 }} }}` and place with `grid: {{ r: "R1", theta: "T0" }}` (or named `radial_grids`).
 - Steel section strings (e.g. `H200x200x8x12`) are parsed in `mm` and converted to `m` automatically.
 
 ## 2. Minimal Project Skeleton
@@ -34,57 +46,39 @@ materials:
 elements: []
 ```
 *(Note: `unit_cost_ref` is only required for BOQ/cost workflows; `category` is a free-form string such as `concrete`, `steel`, `masonry`, `wood`, `glass`.)*
+- **Optional top-level keys:** `variables`, `includes`, `modules`, `instances`, `macro_elements`, `proxies`, `systems`, `mep_systems`, `connections`, `compliances`, `site`, `crs`.
 
 ## 3. Exact Enum Values (Common Pitfalls)
-- **`profile.shape`**: `BOX` (NOT `RECTANGULAR`), `CIRCULAR`, `ELLIPSE`, `I_SHAPE`, `C_SHAPE`, `L_SHAPE`, `T_SHAPE`, `RECTANGULAR_HOLLOW`, `CIRCULAR_HOLLOW`, `STEEL_SECTION`
+- **`profile.shape`**: `BOX` (NOT `RECTANGULAR`), `CIRCULAR`, `ELLIPSE`, `ISHAPE`, `LSHAPE`, `USHAPE`, `TSHAPE`, `RHS`, `CHS`, `ARBITRARY`
 - **`IfcStair.stair_type`**: `STRAIGHT`, `DOG_LEG`, `L_SHAPE`, `SPIRAL`, `LADDER`
+  - *`SPIRAL` parameters:* `inner_radius`, `total_angle`, `direction` (`CW`/`CCW`), `central_column` (`bool`), `central_column_radius`
 - **`IfcStair.placement.orientation`**: `"+X"`, `"-X"`, `"+Y"`, `"-Y"`
 - **`IfcRoof.roof_type`**: `FLAT`, `GABLE`, `HIP`, `SHED`, `BUTTERFLY`, `MANSARD`
 - **`IfcCurtainWall.predefined_type`**: `POST_AND_BEAM`, `UNITIZED`, `USERDEFINED`, `NOTDEFINED`
 - **`IfcDoor` / `IfcWindow`**: nested under `IfcWall.children` with `dimensions: {{ width, height }}` and `offset_distance` (m) or `at_grid`.
+"""
 
-## 4. Minimal Valid Element Snippets
-```yaml
-elements:
-  # Column (point-based: grid + base_storey, optional top_storey/height)
+    struct_snippets = """  # Column (point-based: grid + base_storey, optional top_storey/height)
   - class: IfcColumn
     tag: C1
     material: CONC
-    profile: {{ shape: BOX, width: 0.30, depth: 0.30 }}
-    placement: {{ grid: ["A", "1"], base_storey: L0, height: 3.5 }}
+    profile: { shape: BOX, width: 0.30, depth: 0.30 }
+    placement: { grid: ["A", "1"], base_storey: L0, height: 3.5 }
 
-  # Beam (linear: from_grid -> to_grid)
+  # Beam (linear: from_grid -> to_grid; optional cantilever: true or structural: false)
   - class: IfcBeam
     tag: B1
     material: CONC
-    profile: {{ shape: BOX, width: 0.20, depth: 0.40 }}
-    placement: {{ from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L1 }}
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L1 }
 
-  # Wall with embedded Door & Window (linear: from_grid -> to_grid)
-  - class: IfcWall
-    tag: W1
+  # Member (bracing / truss / rafter / purlin)
+  - class: IfcMember
+    tag: MB1
     material: CONC
-    thickness: 0.15
-    height: 3.5
-    placement: {{ from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L0 }}
-    children:
-      - class: IfcDoor
-        tag: D1
-        dimensions: {{ width: 0.90, height: 2.10 }}
-        offset_distance: 1.50
-      - class: IfcWindow
-        tag: WIN1
-        dimensions: {{ width: 1.20, height: 1.20 }}
-        sill_height: 0.90
-        offset_distance: 3.50
-
-  # Curtain Wall (linear: from_grid -> to_grid)
-  - class: IfcCurtainWall
-    tag: CW1
-    material: GLASS
-    predefined_type: POST_AND_BEAM
-    height: 3.5
-    placement: {{ from_grid: ["A", "2"], to_grid: ["B", "2"], storey: L0 }}
+    structural: false
+    profile: { shape: RHS, width: 0.10, depth: 0.15, wall_thickness: 0.005 }
+    placement: { from_grid: ["A", "1"], to_grid: ["B", "2"], storey: L1 }
 
   # Slab (polygon boundary of >=3 grid pairs)
   - class: IfcSlab
@@ -94,6 +88,39 @@ elements:
     placement:
       storey: L0
       boundary: [["A", "1"], ["B", "1"], ["B", "2"], ["A", "2"]]
+
+  # Footing (grid + storey + BOX profile with thickness)
+  - class: IfcFooting
+    tag: F1
+    material: CONC
+    profile: { shape: BOX, width: 1.20, depth: 1.20, thickness: 0.40 }
+    placement: { grid: ["A", "1"], storey: L0 }"""
+
+    arch_snippets = """  # Wall with embedded Door & Window (linear: from_grid -> to_grid)
+  - class: IfcWall
+    tag: W1
+    material: CONC
+    thickness: 0.15
+    height: 3.5
+    placement: { from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L0 }
+    children:
+      - class: IfcDoor
+        tag: D1
+        dimensions: { width: 0.90, height: 2.10 }
+        offset_distance: 1.50
+      - class: IfcWindow
+        tag: WIN1
+        dimensions: { width: 1.20, height: 1.20 }
+        sill_height: 0.90
+        offset_distance: 3.50
+
+  # Curtain Wall (linear: from_grid -> to_grid)
+  - class: IfcCurtainWall
+    tag: CW1
+    material: GLASS
+    predefined_type: POST_AND_BEAM
+    height: 3.5
+    placement: { from_grid: ["A", "2"], to_grid: ["B", "2"], storey: L0 }
 
   # Roof (polygon boundary + roof_type + pitch_deg)
   - class: IfcRoof
@@ -117,27 +144,104 @@ elements:
       to_storey: L1
       orientation: "+X"
 
-  # Footing (grid + storey + BOX profile with thickness)
-  - class: IfcFooting
-    tag: F1
+  # Space (functional room zone)
+  - class: IfcSpace
+    tag: RM1
+    name: "Living Room"
+    placement:
+      storey: L0
+      boundary: [["A", "1"], ["B", "1"], ["B", "2"], ["A", "2"]]
+
+  # Railing & Ramp (circulation / safety)
+  - class: IfcRailing
+    tag: RL1
+    material: WOOD
+    height: 1.00
+    placement: { from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L1 }
+  - class: IfcRamp
+    tag: RMP1
     material: CONC
-    profile: {{ shape: BOX, width: 1.20, depth: 1.20, thickness: 0.40 }}
-    placement: {{ grid: ["A", "1"], storey: L0 }}
+    width: 1.20
+    thickness: 0.15
+    placement: { from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L0, rise: 0.30 }
 
   # Furniture (position: [x, y, z] + storey + dimensions)
   - class: IfcFurniture
     tag: FN1
     material: WOOD
-    dimensions: {{ width: 1.80, depth: 0.80, height: 0.75 }}
-    placement: {{ position: [3.0, 2.0, 0.0], storey: L0 }}
+    dimensions: { width: 1.80, depth: 0.80, height: 0.75 }
+    placement: { position: [3.0, 2.0, 0.0], storey: L0 }"""
+
+    mep_snippets = """  # Pipe / Duct / Conduit Segments (linear MEP routing)
+  - class: IfcPipeSegment
+    tag: P1
+    system_type: COLD_WATER
+    diameter: 0.025
+    placement: { from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L0, from_offset: [0, 0, 2.6], to_offset: [0, 0, 2.6] }
+  - class: IfcDuctSegment
+    tag: D-SUP-1
+    system_type: SUPPLY_AIR
+    width: 0.40
+    height: 0.25
+    placement: { from_grid: ["A", "2"], to_grid: ["B", "2"], storey: L0, from_offset: [0, 0, 2.8], to_offset: [0, 0, 2.8] }"""
+
+    infra_snippets = """  # Retaining Wall & Earthworks (civil / site infrastructure)
+  - class: IfcRetainingWall
+    tag: RW1
+    material: CONC
+    predefined_type: CANTILEVER_WALL
+    height: 2.50
+    thickness: 0.30
+    placement: { from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L0 }"""
+
+    if norm_domain == "all":
+        selected_snippets = "\n\n".join([struct_snippets, arch_snippets])
+    elif norm_domain == "struct":
+        selected_snippets = struct_snippets
+    elif norm_domain == "arch":
+        selected_snippets = arch_snippets
+    elif norm_domain == "mep":
+        selected_snippets = mep_snippets
+    else:  # infra
+        selected_snippets = infra_snippets
+
+    domain_index_lines = []
+    if norm_domain in ("all", "arch"):
+        domain_index_lines.append(
+            "- **Arch / Envelope & Freeform:** `IfcWall`, `IfcCurtainWall`, `IfcDoor`, `IfcWindow`, `IfcSlab`, `IfcRoof`, `IfcStair`, `IfcStairFlight`, `IfcRamp`, `IfcRailing`, `IfcSpace`, `IfcCovering`, `IfcFurniture`, `IfcBuildingElementProxy` (top-level `proxies:` or `elements:`)"
+        )
+    if norm_domain in ("all", "struct"):
+        domain_index_lines.append(
+            "- **Structural:** `IfcColumn`, `IfcBeam`, `IfcMember`, `IfcFooting`, `IfcPile`, `IfcSlab`, `IfcWall` (load-bearing), `IfcReinforcingBar`"
+        )
+    if norm_domain in ("all", "mep"):
+        domain_index_lines.append(
+            "- **MEP (Plumbing / HVAC / Electrical):** `IfcPipeSegment`, `IfcPipeFitting`, `IfcValve`, `IfcSanitaryTerminal`, `IfcDuctSegment`, `IfcDuctFitting`, `IfcAirTerminal`, `IfcUnitaryEquipment`, `IfcFan`, `IfcPump`, `IfcChiller`, `IfcBoiler`, `IfcTank`, `IfcCableCarrierSegment`, `IfcDistributionBoard`, `IfcLightFixture`, `IfcOutlet`, `IfcSwitchingDevice`, `IfcSensor`, `IfcFlowMeter`"
+        )
+    if norm_domain in ("all", "infra"):
+        domain_index_lines.append(
+            "- **Infra / Civil / Marine:** `IfcAlignment`, `IfcRoad`, `IfcBridge`, `IfcBridgePart`, `IfcBearing`, `IfcRailway`, `IfcRailwayPart`, `IfcTrackElement`, `IfcEarthworksElement`, `IfcEarthworksCut`, `IfcEarthworksFill`, `IfcGeotechnicalStratum`, `IfcSoil`, `IfcRetainingWall`, `IfcMarineFacility`, `IfcMarinePart`, `IfcMooringDevice`, `IfcNavigationElement`"
+        )
+
+    domain_index = "\n".join(domain_index_lines)
+
+    return f"""{header}
+## 4. Minimal Valid Element Snippets
+```yaml
+elements:
+{selected_snippets}
 ```
 
 ## 5. Recommended Validation Loop
-1. `debim validate project.debim --format json` — fix any reported diagnostics.
-2. `debim qto project.debim` — verify quantities (m3, m2, kg).
-3. `debim compile project.debim -o model.ifc` — compile deterministic IFC4.
+1. `debim validate project.debim --format json` — fix errors (exit `1`); warnings return exit `0` unless `--strict` is set.
+2. `debim qto project.debim --format json` — verify quantities (m3, m2, kg).
+3. `debim compile project.debim -o model.ifc --format json` — compile deterministic IFC4.
 
-## 6. Reporting Bugs or Friction (Consent-First)
+## 6. Domain Class Index
+{domain_index}
+- Run `debim docs exemplar -c <ClassName>` for a complete, ready-to-validate `.debim` snippet for any supported IFC class.
+
+## 7. Reporting Bugs or Friction (Consent-First)
 - If you encounter a bug, unclear diagnostic, or schema friction, **ask the user for permission first**.
 - Use `debim_draft_feedback` (MCP) or `debim feedback --title "..." --summary "..."` to generate a privacy-sanitized draft + pre-filled GitHub Issue URL (no data is sent automatically).
 """

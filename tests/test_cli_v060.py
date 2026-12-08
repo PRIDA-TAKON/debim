@@ -152,9 +152,12 @@ elements:
 
     runner = CliRunner()
     res = runner.invoke(app, ["validate", "-m", str(manifest_file)])
-    assert res.exit_code == 1
+    assert res.exit_code == 0
     assert "FLOATING_COLUMN" in res.output or "Floating Column" in res.output
     assert "AABB Clash" in res.output or "MEP vs Structural AABB Clash" in res.output or "Diagnostic Warnings" in res.output
+
+    res_strict = runner.invoke(app, ["validate", "-m", str(manifest_file), "--strict"])
+    assert res_strict.exit_code == 1
 
 
 def test_cli_boq_cg_v480(tmp_path):

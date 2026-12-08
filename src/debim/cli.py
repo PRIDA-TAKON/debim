@@ -222,6 +222,18 @@ DEBIM_BANNER = (
 
 # --- Command Handlers ---
 
+def _add_manifest_args(parser: argparse.ArgumentParser, help_text: str = "Path to project manifest") -> None:
+    """Register both positional manifest path and -m/--manifest consistently on a subcommand parser."""
+    parser.add_argument("positional_manifest", nargs="?", metavar="manifest", help=f"Positional {help_text.lower()}")
+    parser.add_argument("-m", "--manifest", default=None, help=f"{help_text} (auto-detected if omitted)")
+
+
+def _resolve_manifest(args) -> Path:
+    """Resolve manifest path from either -m/--manifest or positional argument."""
+    manifest_target = getattr(args, "manifest", None) or getattr(args, "positional_manifest", None)
+    return resolve_default_manifest_path(manifest_target)
+
+
 def cmd_init(args):
     project_dir = Path(args.name)
     if project_dir.exists():
@@ -237,127 +249,243 @@ def cmd_init(args):
 
 
 def cmd_validate(args):
-    manifest_target = args.manifest or getattr(args, "positional_manifest", None)
+    import json
+
+    manifest_target = getattr(args, "manifest", None) or getattr(args, "positional_manifest", None)
     manifest = resolve_default_manifest_path(manifest_target)
+    fmt = (getattr(args, "format", "text") or "text").lower()
+    strict = bool(getattr(args, "strict", False))
+
     if not manifest.exists():
-        console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
+        if fmt == "json":
+            payload = {
+                "status": "error",
+                "manifest": str(manifest),
+                "valid": False,
+                "error_count": 1,
+                "warning_count": 0,
+                "errors": [{"type": "FILE_NOT_FOUND", "message": f"Manifest '{manifest}' not found."}],
+                "warnings": [],
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
         sys.exit(1)
-    console.print(f"[bold green]Validating:[/bold green] {manifest}")
+
+    if fmt != "json":
+        console.print(f"[bold green]Validating:[/bold green] {manifest}")
+
+    warnings_list = []
+    errors_list = []
     has_diagnostic_warnings = False
     try:
         manifest_obj = load_manifest(manifest)
-        console.print("[bold green]Pydantic Schema Validation passed.[/bold green]")
+        if fmt != "json":
+            console.print("[bold green]Pydantic Schema Validation passed.[/bold green]")
 
         # 1. Topological continuity check
         resolved_manifest = resolve_manifest(manifest_obj)
         topo_warnings = check_topological_continuity(resolved_manifest)
         if topo_warnings:
             has_diagnostic_warnings = True
-            topo_table = Table(
-                title="Topological Continuity Diagnostic Warnings",
-                show_header=True,
-                header_style="bold yellow",
-            )
-            topo_table.add_column("Type", style="bold red")
-            topo_table.add_column("Tag", style="bold yellow")
-            topo_table.add_column("Class", style="white")
-            topo_table.add_column("Position", style="cyan")
-            topo_table.add_column("Message", style="dim")
-
             for tw in topo_warnings:
-                pos_str = f"({tw['position'][0]:.2f}, {tw['position'][1]:.2f}, {tw['position'][2]:.2f})"
-                topo_table.add_row(
-                    tw["type"],
-                    tw["tag"],
-                    tw["class"],
-                    pos_str,
-                    tw["message"],
+                warnings_list.append({
+                    "type": tw["type"],
+                    "tag": tw["tag"],
+                    "class": tw["class"],
+                    "position": list(tw["position"]),
+                    "message": tw["message"],
+                })
+            if fmt != "json":
+                topo_table = Table(
+                    title="Topological Continuity Diagnostic Warnings",
+                    show_header=True,
+                    header_style="bold yellow",
                 )
-            console.print(topo_table)
-        else:
+                topo_table.add_column("Type", style="bold red")
+                topo_table.add_column("Tag", style="bold yellow")
+                topo_table.add_column("Class", style="white")
+                topo_table.add_column("Position", style="cyan")
+                topo_table.add_column("Message", style="dim")
+
+                for tw in topo_warnings:
+                    pos_str = f"({tw['position'][0]:.2f}, {tw['position'][1]:.2f}, {tw['position'][2]:.2f})"
+                    topo_table.add_row(
+                        tw["type"],
+                        tw["tag"],
+                        tw["class"],
+                        pos_str,
+                        tw["message"],
+                    )
+                console.print(topo_table)
+        elif fmt != "json":
             console.print("[bold green]Topological Continuity Validation passed (no floating columns or unsupported beams).[/bold green]")
 
         # 2. MEP vs Structural AABB Clash Detection
         mep_clashes = detect_mep_structural_clashes(resolved_manifest)
         if mep_clashes:
             has_diagnostic_warnings = True
-            clash_table = Table(
-                title="MEP vs Structural AABB Clash Detection Summary",
-                show_header=True,
-                header_style="bold yellow",
-            )
-            clash_table.add_column("MEP Tag", style="bold yellow")
-            clash_table.add_column("MEP Class", style="cyan")
-            clash_table.add_column("Structural Tag", style="bold magenta")
-            clash_table.add_column("Structural Class", style="white")
-            clash_table.add_column("Diagnostic Message", style="dim")
-
             for c in mep_clashes:
-                clash_table.add_row(
-                    c["mep_tag"],
-                    c["mep_class"],
-                    c["struct_tag"],
-                    c["struct_class"],
-                    c["message"],
+                warnings_list.append({
+                    "type": "AABB_CLASH",
+                    "mep_tag": c["mep_tag"],
+                    "mep_class": c["mep_class"],
+                    "struct_tag": c["struct_tag"],
+                    "struct_class": c["struct_class"],
+                    "message": c["message"],
+                })
+            if fmt != "json":
+                clash_table = Table(
+                    title="MEP vs Structural AABB Clash Detection Summary",
+                    show_header=True,
+                    header_style="bold yellow",
                 )
-            console.print(clash_table)
-        else:
+                clash_table.add_column("MEP Tag", style="bold yellow")
+                clash_table.add_column("MEP Class", style="cyan")
+                clash_table.add_column("Structural Tag", style="bold magenta")
+                clash_table.add_column("Structural Class", style="white")
+                clash_table.add_column("Diagnostic Message", style="dim")
+
+                for c in mep_clashes:
+                    clash_table.add_row(
+                        c["mep_tag"],
+                        c["mep_class"],
+                        c["struct_tag"],
+                        c["struct_class"],
+                        c["message"],
+                    )
+                console.print(clash_table)
+        elif fmt != "json":
             console.print("[bold green]AABB Clash Detection passed (no MEP-structure intersections).[/bold green]")
 
         # 3. bSDD Property Sets validation
+        pset_failed = False
         if getattr(args, "bsdd", True):
             pset_results = validate_manifest_psets(manifest_obj)
             if pset_results:
-                table = Table(
-                    title="buildingSMART bSDD Pset Validation Summary",
-                    show_header=True,
-                    header_style="bold cyan",
-                )
-                table.add_column("Tag", style="bold yellow")
-                table.add_column("Property Set", style="magenta")
-                table.add_column("Property", style="white")
-                table.add_column("Expected Type", style="cyan")
-                table.add_column("Status", justify="center")
-                table.add_column("Details", style="dim")
-
                 has_pset_errors = False
                 for r in pset_results:
                     if r.status in (PropertyValidationStatus.TYPE_MISMATCH, PropertyValidationStatus.VALUE_CONSTRAINT_VIOLATION):
                         has_pset_errors = True
-                        status_str = f"[bold red]{r.status.value}[/bold red]"
+                        errors_list.append({
+                            "type": r.status.value,
+                            "tag": r.element_tag,
+                            "pset": r.pset_name,
+                            "property": r.property_name,
+                            "message": r.message,
+                        })
                     elif r.status in (PropertyValidationStatus.NON_STANDARD_PROPERTY, PropertyValidationStatus.NON_STANDARD_PSET):
-                        status_str = f"[yellow]{r.status.value}[/yellow]"
-                    else:
-                        status_str = f"[green]{r.status.value}[/green]"
+                        has_diagnostic_warnings = True
+                        warnings_list.append({
+                            "type": r.status.value,
+                            "tag": r.element_tag,
+                            "pset": r.pset_name,
+                            "property": r.property_name,
+                            "message": r.message,
+                        })
 
-                    table.add_row(
-                        r.element_tag,
-                        r.pset_name,
-                        r.property_name,
-                        r.expected_type or "-",
-                        status_str,
-                        r.message,
+                if fmt != "json":
+                    table = Table(
+                        title="buildingSMART bSDD Pset Validation Summary",
+                        show_header=True,
+                        header_style="bold cyan",
                     )
+                    table.add_column("Tag", style="bold yellow")
+                    table.add_column("Property Set", style="magenta")
+                    table.add_column("Property", style="white")
+                    table.add_column("Expected Type", style="cyan")
+                    table.add_column("Status", justify="center")
+                    table.add_column("Details", style="dim")
 
-                console.print(table)
+                    for r in pset_results:
+                        if r.status in (PropertyValidationStatus.TYPE_MISMATCH, PropertyValidationStatus.VALUE_CONSTRAINT_VIOLATION):
+                            status_str = f"[bold red]{r.status.value}[/bold red]"
+                        elif r.status in (PropertyValidationStatus.NON_STANDARD_PROPERTY, PropertyValidationStatus.NON_STANDARD_PSET):
+                            status_str = f"[yellow]{r.status.value}[/yellow]"
+                        else:
+                            status_str = f"[green]{r.status.value}[/green]"
+
+                        table.add_row(
+                            r.element_tag,
+                            r.pset_name,
+                            r.property_name,
+                            r.expected_type or "-",
+                            status_str,
+                            r.message,
+                        )
+
+                    console.print(table)
 
                 if getattr(args, "strict_psets", False) and (has_pset_errors or any(r.status != PropertyValidationStatus.VALID for r in pset_results)):
-                    console.print("[bold red]Strict Pset Validation Failed! Non-compliant Property Sets detected.[/bold red]")
-                    sys.exit(1)
+                    pset_failed = True
+
+        has_errors = len(errors_list) > 0 or pset_failed
+        exit_code = 1 if (has_errors or (strict and has_diagnostic_warnings)) else 0
+
+        if fmt == "json":
+            status_val = "error" if has_errors else ("warning" if has_diagnostic_warnings else "ok")
+            payload = {
+                "status": status_val,
+                "manifest": str(manifest),
+                "valid": exit_code == 0,
+                "strict": strict,
+                "error_count": len(errors_list),
+                "warning_count": len(warnings_list),
+                "counts": {
+                    "elements": len(manifest_obj.elements),
+                    "storeys": len(manifest_obj.spatial_structure.storeys),
+                },
+                "errors": errors_list,
+                "warnings": warnings_list,
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+            if exit_code != 0:
+                sys.exit(exit_code)
+            return
+
+        if pset_failed:
+            console.print("[bold red]Strict Pset Validation Failed! Non-compliant Property Sets detected.[/bold red]")
+            sys.exit(1)
 
         if has_diagnostic_warnings:
-            console.print("[bold yellow]Validation completed with diagnostic warnings.[/bold yellow]")
-            sys.exit(1)
+            if strict:
+                console.print("[bold red]Validation failed under --strict due to diagnostic warnings.[/bold red]")
+                sys.exit(1)
+            console.print("[bold yellow]Validation completed with diagnostic warnings (exit code 0; pass --strict to fail on warnings).[/bold yellow]")
         else:
             console.print("[bold green]Validation completed successfully with 0 warnings or errors.[/bold green]")
 
     except (ValidationError, ValueError) as e:
-        console.print(f"[bold red]Validation Error:[/bold red]\n{e}")
+        if fmt == "json":
+            payload = {
+                "status": "error",
+                "manifest": str(manifest),
+                "valid": False,
+                "error_count": 1,
+                "warning_count": len(warnings_list),
+                "errors": [{"type": type(e).__name__, "message": str(e)}],
+                "warnings": warnings_list,
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Validation Error:[/bold red]\n{e}")
         sys.exit(1)
     except SystemExit:
         raise
     except Exception as e:
-        console.print(f"[bold red]Validation Error:[/bold red]\n{e}")
+        if fmt == "json":
+            payload = {
+                "status": "error",
+                "manifest": str(manifest),
+                "valid": False,
+                "error_count": 1,
+                "warning_count": len(warnings_list),
+                "errors": [{"type": type(e).__name__, "message": str(e)}],
+                "warnings": warnings_list,
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Validation Error:[/bold red]\n{e}")
         sys.exit(1)
 
 
@@ -476,7 +604,8 @@ def cmd_schema(args):
 
     if getattr(args, "compact", False):
         from debim.docs.ai_cheatsheet import render_ai_cheatsheet
-        text = render_ai_cheatsheet()
+        domain = getattr(args, "domain", "all") or "all"
+        text = render_ai_cheatsheet(domain=domain)
         if args.output:
             out_path = Path(args.output)
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -527,7 +656,7 @@ def cmd_schema(args):
 
 
 def cmd_split(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     if not manifest.exists():
         console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
         sys.exit(1)
@@ -578,7 +707,7 @@ def cmd_split(args):
 
 
 def cmd_bundle(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     if not manifest.exists():
         console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
         sys.exit(1)
@@ -727,10 +856,22 @@ def cmd_test(args):
 
 
 def cmd_summary(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    import json
+
+    manifest = _resolve_manifest(args)
     prices = Path(args.prices)
+    fmt = (getattr(args, "format", "text") or "text").lower()
+
     if not manifest.exists():
-        console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
+        if fmt == "json":
+            sys.stdout.write(json.dumps({
+                "status": "error",
+                "manifest": str(manifest),
+                "errors": [{"type": "FILE_NOT_FOUND", "message": f"Manifest '{manifest}' not found."}],
+                "warnings": [],
+            }, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
         sys.exit(1)
 
     try:
@@ -739,6 +880,76 @@ def cmd_summary(args):
         project_qto = calculate_qto(resolved)
 
         proj = manifest_obj.project
+        axes_x = list(manifest_obj.grids.axes_x.values())
+        axes_y = list(manifest_obj.grids.axes_y.values())
+        min_x, max_x = (min(axes_x), max(axes_x)) if axes_x else (0.0, 0.0)
+        min_y, max_y = (min(axes_y), max(axes_y)) if axes_y else (0.0, 0.0)
+        span_x = max_x - min_x
+        span_y = max_y - min_y
+        bounding_area = span_x * span_y
+
+        class_counts = {}
+        for elem in manifest_obj.elements:
+            cls = elem.class_
+            class_counts[cls] = class_counts.get(cls, 0) + 1
+
+        door_count = len(resolved.doors)
+        window_count = len(resolved.windows)
+        if door_count > 0:
+            class_counts["IfcDoor"] = door_count
+        if window_count > 0:
+            class_counts["IfcWindow"] = window_count
+
+        cost_str = "N/A (prices.json not found)"
+        budget_info = None
+        if prices.exists():
+            try:
+                price_catalog = load_price_catalog(prices)
+                estimate = estimate_cost(project_qto, price_catalog, manifest_obj)
+                cost_str = f"{estimate.grand_total:,.2f} {estimate.currency}"
+                budget_info = {"grand_total": round(estimate.grand_total, 2), "currency": estimate.currency}
+            except Exception:
+                pass
+
+        if fmt == "json":
+            payload = {
+                "status": "ok",
+                "manifest": str(manifest),
+                "project": {
+                    "id": proj.id,
+                    "name": proj.name,
+                    "units": {
+                        "length": proj.units.length,
+                        "area": proj.units.area,
+                        "volume": proj.units.volume,
+                    },
+                },
+                "bounds": {
+                    "x_min": min_x,
+                    "x_max": max_x,
+                    "x_span": span_x,
+                    "y_min": min_y,
+                    "y_max": max_y,
+                    "y_span": span_y,
+                    "bounding_area": bounding_area,
+                },
+                "storeys": [
+                    {"id": s.id, "name": s.name, "elevation": s.elevation, "height": s.height}
+                    for s in manifest_obj.spatial_structure.storeys
+                ],
+                "counts": class_counts,
+                "quantities": {
+                    "concrete_volume_m3": round(project_qto.total_concrete_volume, 4),
+                    "formwork_area_m2": round(project_qto.total_formwork_area, 4),
+                    "rebar_weight_kg": round(project_qto.total_rebar_weight, 4),
+                },
+                "estimated_budget": budget_info,
+                "warnings": [],
+                "errors": [],
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+            return
+
         console.print(
             Panel(
                 f"[bold cyan]Project Name:[/bold cyan] {proj.name}\n"
@@ -747,14 +958,6 @@ def cmd_summary(args):
                 title="[bold green]Project Overview[/bold green]",
             )
         )
-
-        axes_x = list(manifest_obj.grids.axes_x.values())
-        axes_y = list(manifest_obj.grids.axes_y.values())
-        min_x, max_x = (min(axes_x), max(axes_x)) if axes_x else (0.0, 0.0)
-        min_y, max_y = (min(axes_y), max(axes_y)) if axes_y else (0.0, 0.0)
-        span_x = max_x - min_x
-        span_y = max_y - min_y
-        bounding_area = span_x * span_y
 
         site_table = Table(title="Site Bounds & Spatial Structure", show_header=True, header_style="bold cyan")
         site_table.add_column("Property", style="bold yellow")
@@ -769,18 +972,6 @@ def cmd_summary(args):
 
         console.print(site_table)
 
-        class_counts = {}
-        for elem in manifest_obj.elements:
-            cls = elem.class_
-            class_counts[cls] = class_counts.get(cls, 0) + 1
-
-        door_count = len(resolved.doors)
-        window_count = len(resolved.windows)
-        if door_count > 0:
-            class_counts["IfcDoor"] = door_count
-        if window_count > 0:
-            class_counts["IfcWindow"] = window_count
-
         elem_table = Table(title="Element Statistics Breakdown", show_header=True, header_style="bold cyan")
         elem_table.add_column("IFC Class", style="bold green")
         elem_table.add_column("Count", justify="right", style="bold yellow")
@@ -789,15 +980,6 @@ def cmd_summary(args):
             elem_table.add_row(cls, str(count))
 
         console.print(elem_table)
-
-        cost_str = "N/A (prices.json not found)"
-        if prices.exists():
-            try:
-                price_catalog = load_price_catalog(prices)
-                estimate = estimate_cost(project_qto, price_catalog, manifest_obj)
-                cost_str = f"{estimate.grand_total:,.2f} {estimate.currency}"
-            except Exception:
-                pass
 
         qto_summary = (
             f"[bold cyan]Total Concrete Volume:[/bold cyan] {project_qto.total_concrete_volume:.3f} m3\n"
@@ -808,20 +990,77 @@ def cmd_summary(args):
         console.print(Panel(qto_summary, title="[bold green]QTO & Cost Snapshot[/bold green]"))
 
     except Exception as e:
-        console.print(f"[bold red]Summary Error:[/bold red]\n{e}")
+        if fmt == "json":
+            sys.stdout.write(json.dumps({
+                "status": "error",
+                "manifest": str(manifest),
+                "errors": [{"type": type(e).__name__, "message": str(e)}],
+                "warnings": [],
+            }, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Summary Error:[/bold red]\n{e}")
         sys.exit(1)
 
 
 def cmd_qto(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    import json
+
+    manifest = _resolve_manifest(args)
+    fmt = (getattr(args, "format", "text") or "text").lower()
+
     if not manifest.exists():
-        console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
+        if fmt == "json":
+            sys.stdout.write(json.dumps({
+                "status": "error",
+                "manifest": str(manifest),
+                "errors": [{"type": "FILE_NOT_FOUND", "message": f"Manifest '{manifest}' not found."}],
+                "warnings": [],
+            }, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
         sys.exit(1)
 
-    console.print(f"[bold blue]Calculating QTO for:[/bold blue] {manifest}")
+    if fmt != "json":
+        console.print(f"[bold blue]Calculating QTO for:[/bold blue] {manifest}")
     try:
         manifest_obj = load_manifest(manifest)
         project_qto = calculate_qto(manifest_obj)
+
+        if fmt == "json":
+            payload = {
+                "status": "ok",
+                "manifest": str(manifest),
+                "counts": {
+                    "elements": len(project_qto.elements),
+                },
+                "quantities": {
+                    "concrete_volume_m3": round(project_qto.total_concrete_volume, 4),
+                    "formwork_area_m2": round(project_qto.total_formwork_area, 4),
+                    "rebar_weight_kg": round(project_qto.total_rebar_weight, 4),
+                    "excavation_volume_m3": round(project_qto.total_excavation_volume, 4),
+                    "lean_concrete_volume_m3": round(project_qto.total_lean_concrete_volume, 4),
+                    "sand_bedding_volume_m3": round(project_qto.total_sand_bedding_volume, 4),
+                    "structural_steel_weight_kg": round(project_qto.total_structural_steel_weight, 4),
+                    "painting_area_m2": round(project_qto.total_painting_area, 4),
+                    "timber_volume_m3": round(project_qto.total_timber_volume, 4),
+                    "roof_covering_area_m2": round(project_qto.total_roof_covering_area, 4),
+                },
+                "elements": [
+                    {
+                        "tag": eqto.tag,
+                        "class": eqto.element_class,
+                        "material": eqto.material,
+                        "concrete_volume_m3": round(eqto.concrete_volume, 4),
+                        "formwork_area_m2": round(eqto.formwork_area, 4),
+                        "rebar_weight_kg": round(eqto.total_rebar_weight, 4),
+                    }
+                    for eqto in project_qto.elements
+                ],
+                "warnings": [],
+                "errors": [],
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+            return
 
         table = Table(
             title="Quantitative Take-Off (QTO) Summary",
@@ -928,12 +1167,20 @@ def cmd_qto(args):
         console.print(Panel(summary_text, title="[bold green]QTO Totals[/bold green]"))
 
     except Exception as e:
-        console.print(f"[bold red]QTO Error:[/bold red]\n{e}")
+        if fmt == "json":
+            sys.stdout.write(json.dumps({
+                "status": "error",
+                "manifest": str(manifest),
+                "errors": [{"type": type(e).__name__, "message": str(e)}],
+                "warnings": [],
+            }, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]QTO Error:[/bold red]\n{e}")
         sys.exit(1)
 
 
 def cmd_cost(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     prices = Path(args.prices)
     if not manifest.exists():
         console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
@@ -1024,10 +1271,20 @@ PROVINCIAL_PRICE_INDEX: Dict[str, float] = {
 
 
 def cmd_boq(args):
-    manifest_target = args.manifest or args.positional_manifest
-    manifest = resolve_default_manifest_path(manifest_target)
+    import json
+
+    manifest = _resolve_manifest(args)
+    fmt = (getattr(args, "format", "text") or "text").lower()
     if not manifest.exists():
-        console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
+        if fmt == "json":
+            sys.stdout.write(json.dumps({
+                "status": "error",
+                "manifest": str(manifest),
+                "errors": [{"type": "FILE_NOT_FOUND", "message": f"Manifest '{manifest}' not found."}],
+                "warnings": [],
+            }, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
         sys.exit(1)
 
     rules_mode = (args.rules or "cg-v480").lower()
@@ -1038,10 +1295,11 @@ def cmd_boq(args):
         prov_key = province_name.upper()
         province_mult = PROVINCIAL_PRICE_INDEX.get(prov_key, PROVINCIAL_PRICE_INDEX.get(province_name, 1.05))
 
-    console.print(
-        f"[bold blue]Generating Bill of Quantities (BOQ) for:[/bold blue] {manifest} "
-        f"[dim](Rules: {rules_mode.upper()}, Jurisdiction: {jurisdiction.upper()}, Province: {province_name or 'Bangkok Standard'}{f' [x{province_mult:.2f}]' if province_name else ''})[/dim]"
-    )
+    if fmt != "json":
+        console.print(
+            f"[bold blue]Generating Bill of Quantities (BOQ) for:[/bold blue] {manifest} "
+            f"[dim](Rules: {rules_mode.upper()}, Jurisdiction: {jurisdiction.upper()}, Province: {province_name or 'Bangkok Standard'}{f' [x{province_mult:.2f}]' if province_name else ''})[/dim]"
+        )
 
     try:
         manifest_obj = load_manifest(manifest)
@@ -1095,68 +1353,70 @@ def cmd_boq(args):
         pr5 = estimate.generate_pr5(project_name=proj_name)
 
         # 1. Print ANSI formatted summary table for แบบ ปร.4
-        pr4_table = Table(
-            title=f"แบบ ปร.4 - รายการปริมาณงานและราคา ({pr4.project_name})",
-            show_header=True,
-            header_style="bold cyan",
-        )
-        pr4_table.add_column("ลำดับ", justify="center", style="dim")
-        pr4_table.add_column("รายการ (Description)", style="white")
-        pr4_table.add_column("หน่วย", justify="center", style="cyan")
-        pr4_table.add_column("จำนวน", justify="right", style="yellow")
-        pr4_table.add_column("ค่าวัสดุรวม", justify="right")
-        pr4_table.add_column("ค่าแรงงานรวม", justify="right")
-        pr4_table.add_column("รวมเป็นเงิน (THB)", justify="right", style="bold green")
-
-        for item in pr4.items:
-            pr4_table.add_row(
-                str(item.item_no),
-                item.description,
-                item.unit,
-                f"{item.quantity:,.2f}",
-                f"{item.material_total_cost:,.2f}",
-                f"{item.labor_total_cost:,.2f}",
-                f"{item.total_amount:,.2f}",
-            )
-        console.print(pr4_table)
-
-        # 2. Print Summary for แบบ ปร.4(พ)
-        if pr4_p.items:
-            pr4p_table = Table(
-                title=f"แบบ ปร.4(พ) - สรุปตารางเหล็กเสริมและไม้แบบ ({pr4_p.project_name})",
+        if fmt != "json":
+            pr4_table = Table(
+                title=f"แบบ ปร.4 - รายการปริมาณงานและราคา ({pr4.project_name})",
                 show_header=True,
-                header_style="bold magenta",
+                header_style="bold cyan",
             )
-            pr4p_table.add_column("หมวดงาน", style="cyan")
-            pr4p_table.add_column("ประเภท / ขนาด", style="white")
-            pr4p_table.add_column("ปริมาณ", justify="right", style="yellow")
-            pr4p_table.add_column("หน่วย", justify="center")
-            pr4p_table.add_column("รวมเป็นเงิน (THB)", justify="right", style="bold green")
+            pr4_table.add_column("ลำดับ", justify="center", style="dim")
+            pr4_table.add_column("รายการ (Description)", style="white")
+            pr4_table.add_column("หน่วย", justify="center", style="cyan")
+            pr4_table.add_column("จำนวน", justify="right", style="yellow")
+            pr4_table.add_column("ค่าวัสดุรวม", justify="right")
+            pr4_table.add_column("ค่าแรงงานรวม", justify="right")
+            pr4_table.add_column("รวมเป็นเงิน (THB)", justify="right", style="bold green")
 
-            for item in pr4_p.items:
-                pr4p_table.add_row(
-                    item.category,
-                    item.bar_type_or_type,
-                    f"{item.quantity:,.2f}",
+            for item in pr4.items:
+                pr4_table.add_row(
+                    str(item.item_no),
+                    item.description,
                     item.unit,
+                    f"{item.quantity:,.2f}",
+                    f"{item.material_total_cost:,.2f}",
+                    f"{item.labor_total_cost:,.2f}",
                     f"{item.total_amount:,.2f}",
                 )
-            console.print(pr4p_table)
+            console.print(pr4_table)
 
-        # 3. Print แบบ ปร.5 Summary Panel (Direct Cost + Factor F)
-        summary_panel_text = (
-            f"[bold cyan]โครงการ:[/bold cyan] {pr5.project_name}\n"
-            f"[bold cyan]ราคาทุนทางตรง (Direct Cost):[/bold cyan] {pr5.direct_cost:,.2f} THB\n"
-            f"[bold yellow]ตัวคูณ Factor F (กรมบัญชีกลาง ว480):[/bold yellow] [bold green]{pr5.factor_f:.4f}[/bold green]\n"
-            f"[bold green]ราคากลางรวมค่าก่อสร้าง (Grand Total Construction Cost):[/bold green] [bold green]{pr5.total_construction_cost:,.2f} THB[/bold green]\n"
-            f"[bold magenta]ปริมาณคาร์บอนแฝงรวม (Total Embodied Carbon):[/bold magenta] [bold cyan]{estimate.total_embodied_carbon:,.2f} kgCO2e[/bold cyan]\n"
-            f"[dim](รวมภาษีมูลค่าเพิ่ม VAT 7% และ Factor F ตามประกาศกรมบัญชีกลาง ว480)[/dim]"
-        )
-        if province_name:
-            summary_panel_text += f"\n[bold magenta]ดัชนีราคาจังหวัด ({province_name}):[/bold magenta] x{province_mult:.2f}"
+            # 2. Print Summary for แบบ ปร.4(พ)
+            if pr4_p.items:
+                pr4p_table = Table(
+                    title=f"แบบ ปร.4(พ) - สรุปตารางเหล็กเสริมและไม้แบบ ({pr4_p.project_name})",
+                    show_header=True,
+                    header_style="bold magenta",
+                )
+                pr4p_table.add_column("หมวดงาน", style="cyan")
+                pr4p_table.add_column("ประเภท / ขนาด", style="white")
+                pr4p_table.add_column("ปริมาณ", justify="right", style="yellow")
+                pr4p_table.add_column("หน่วย", justify="center")
+                pr4p_table.add_column("รวมเป็นเงิน (THB)", justify="right", style="bold green")
 
-        console.print(Panel(summary_panel_text, title="[bold green]แบบ ปร.5 - สรุปราคากลางค่าก่อสร้าง[/bold green]", style="green"))
+                for item in pr4_p.items:
+                    pr4p_table.add_row(
+                        item.category,
+                        item.bar_type_or_type,
+                        f"{item.quantity:,.2f}",
+                        item.unit,
+                        f"{item.total_amount:,.2f}",
+                    )
+                console.print(pr4p_table)
 
+            # 3. Print แบบ ปร.5 Summary Panel (Direct Cost + Factor F)
+            summary_panel_text = (
+                f"[bold cyan]โครงการ:[/bold cyan] {pr5.project_name}\n"
+                f"[bold cyan]ราคาทุนทางตรง (Direct Cost):[/bold cyan] {pr5.direct_cost:,.2f} THB\n"
+                f"[bold yellow]ตัวคูณ Factor F (กรมบัญชีกลาง ว480):[/bold yellow] [bold green]{pr5.factor_f:.4f}[/bold green]\n"
+                f"[bold green]ราคากลางรวมค่าก่อสร้าง (Grand Total Construction Cost):[/bold green] [bold green]{pr5.total_construction_cost:,.2f} THB[/bold green]\n"
+                f"[bold magenta]ปริมาณคาร์บอนแฝงรวม (Total Embodied Carbon):[/bold magenta] [bold cyan]{estimate.total_embodied_carbon:,.2f} kgCO2e[/bold cyan]\n"
+                f"[dim](รวมภาษีมูลค่าเพิ่ม VAT 7% และ Factor F ตามประกาศกรมบัญชีกลาง ว480)[/dim]"
+            )
+            if province_name:
+                summary_panel_text += f"\n[bold magenta]ดัชนีราคาจังหวัด ({province_name}):[/bold magenta] x{province_mult:.2f}"
+
+            console.print(Panel(summary_panel_text, title="[bold green]แบบ ปร.5 - สรุปราคากลางค่าก่อสร้าง[/bold green]", style="green"))
+
+        exported_path = None
         # 4. Handle --export-excel
         if args.export_excel:
             out_excel = Path(args.export_excel)
@@ -1214,23 +1474,90 @@ def cmd_boq(args):
                 ws_pr4p.append(["รวม", "รวมตารางเหล็กเสริมและไม้แบบ", "", "", "", "", "", pr4_p.total_amount])
 
                 wb.save(out_excel)
-                console.print(f"[bold green]Exported BOQ Excel spreadsheet to:[/bold green] [cyan]{out_excel}[/cyan]")
+                exported_path = str(out_excel)
+                if fmt != "json":
+                    console.print(f"[bold green]Exported BOQ Excel spreadsheet to:[/bold green] [cyan]{out_excel}[/cyan]")
 
             except ImportError:
                 # Fallback to CSV export if openpyxl is not installed
                 csv_out = out_excel.with_suffix(".csv")
                 estimate.export_csv(csv_out)
-                console.print(
-                    f"[bold yellow]openpyxl not installed. Exported BOQ breakdown to CSV:[/bold yellow] [cyan]{csv_out}[/cyan]"
-                )
+                exported_path = str(csv_out)
+                if fmt != "json":
+                    console.print(
+                        f"[bold yellow]openpyxl not installed. Exported BOQ breakdown to CSV:[/bold yellow] [cyan]{csv_out}[/cyan]"
+                    )
+
+        if fmt == "json":
+            payload = {
+                "status": "ok",
+                "manifest": str(manifest),
+                "project_name": pr5.project_name,
+                "rules": rules_mode,
+                "jurisdiction": jurisdiction,
+                "province": province_name or "Bangkok Standard",
+                "province_multiplier": province_mult,
+                "output_path": exported_path,
+                "counts": {
+                    "pr4_items": len(pr4.items),
+                    "pr4_p_items": len(pr4_p.items),
+                },
+                "quantities": {
+                    "concrete_volume_m3": round(project_qto.total_concrete_volume, 4),
+                    "formwork_area_m2": round(project_qto.total_formwork_area, 4),
+                    "rebar_weight_kg": round(project_qto.total_rebar_weight, 4),
+                },
+                "summary": {
+                    "direct_cost": round(pr5.direct_cost, 2),
+                    "factor_f": round(pr5.factor_f, 4),
+                    "total_construction_cost": round(pr5.total_construction_cost, 2),
+                    "total_embodied_carbon_kgco2e": round(estimate.total_embodied_carbon, 2),
+                    "currency": "THB",
+                },
+                "pr4_items": [
+                    {
+                        "item_no": item.item_no,
+                        "description": item.description,
+                        "unit": item.unit,
+                        "quantity": round(item.quantity, 4),
+                        "material_total_cost": round(item.material_total_cost, 2),
+                        "labor_total_cost": round(item.labor_total_cost, 2),
+                        "total_amount": round(item.total_amount, 2),
+                    }
+                    for item in pr4.items
+                ],
+                "pr4_p_items": [
+                    {
+                        "item_no": item.item_no,
+                        "category": item.category,
+                        "type": item.bar_type_or_type,
+                        "unit": item.unit,
+                        "quantity": round(item.quantity, 4),
+                        "total_amount": round(item.total_amount, 2),
+                    }
+                    for item in pr4_p.items
+                ],
+                "warnings": [],
+                "errors": [],
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+            return
 
     except Exception as e:
-        console.print(f"[bold red]BOQ Generation Error:[/bold red]\n{e}")
+        if fmt == "json":
+            sys.stdout.write(json.dumps({
+                "status": "error",
+                "manifest": str(manifest),
+                "errors": [{"type": type(e).__name__, "message": str(e)}],
+                "warnings": [],
+            }, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]BOQ Generation Error:[/bold red]\n{e}")
         sys.exit(1)
 
 
 def cmd_cost_template(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     output = Path(args.output) if args.output else None
 
     if not manifest.exists():
@@ -1269,18 +1596,48 @@ def cmd_cost_template(args):
 
 
 def cmd_compile(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    import json
+
+    manifest = _resolve_manifest(args)
     output = Path(args.output)
+    fmt = (getattr(args, "format", "text") or "text").lower()
+
     if not manifest.exists():
-        console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
+        if fmt == "json":
+            sys.stdout.write(json.dumps({
+                "status": "error",
+                "manifest": str(manifest),
+                "output_path": str(output),
+                "errors": [{"type": "FILE_NOT_FOUND", "message": f"Manifest '{manifest}' not found."}],
+                "warnings": [],
+            }, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
         sys.exit(1)
 
-    console.print(
-        f"[bold green]Compiling[/bold green] {manifest} -> [cyan]{output}[/cyan]"
-    )
+    if fmt != "json":
+        console.print(
+            f"[bold green]Compiling[/bold green] {manifest} -> [cyan]{output}[/cyan]"
+        )
     try:
+        manifest_obj = load_manifest(manifest)
         out_path = compile_to_ifc(manifest, output)
         file_size = out_path.stat().st_size
+        if fmt == "json":
+            payload = {
+                "status": "ok",
+                "manifest": str(manifest),
+                "output_path": str(out_path),
+                "file_size": file_size,
+                "counts": {
+                    "elements": len(manifest_obj.elements),
+                    "storeys": len(manifest_obj.spatial_structure.storeys),
+                },
+                "warnings": [],
+                "errors": [],
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+            return
         console.print(
             Panel(
                 f"[bold green]IFC4 Compilation Successful![/bold green]\n"
@@ -1290,12 +1647,21 @@ def cmd_compile(args):
             )
         )
     except Exception as e:
-        console.print(f"[bold red]Compilation Error:[/bold red]\n{e}")
+        if fmt == "json":
+            sys.stdout.write(json.dumps({
+                "status": "error",
+                "manifest": str(manifest),
+                "output_path": str(output),
+                "errors": [{"type": type(e).__name__, "message": str(e)}],
+                "warnings": [],
+            }, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Compilation Error:[/bold red]\n{e}")
         sys.exit(1)
 
 
 def cmd_view(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     export_path = Path(args.export) if args.export else None
     screenshot_path = Path(args.screenshot) if getattr(args, "screenshot", None) else None
 
@@ -2156,7 +2522,7 @@ def cmd_draw_batch_pdf(args):
 
 
 def cmd_draw_view(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     output = Path(args.output)
     sheets = Path(args.sheets) if args.sheets else None
 
@@ -2193,7 +2559,7 @@ def cmd_draw_view(args):
 
 
 def cmd_draw_export_dxf(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     output = Path(args.output)
 
     if not manifest.exists():
@@ -2236,7 +2602,7 @@ def cmd_draw_export_dxf(args):
 
 
 def cmd_export(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     fmt = (args.format or "dxf").lower()
     out_path = Path(args.output) if args.output else Path(f"dist/drawing.{fmt}")
 
@@ -2288,7 +2654,8 @@ def cmd_export(args):
 
 
 def cmd_draw_generate_vqa(args):
-    manifest = Path(args.manifest) if args.manifest else None
+    manifest_target = getattr(args, "manifest", None) or getattr(args, "positional_manifest", None)
+    manifest = Path(manifest_target) if manifest_target else None
     output = Path(args.output)
     image_dir = Path(args.image_dir)
 
@@ -2367,7 +2734,7 @@ def cmd_draw_benchmark_vqa(args):
 
 
 def cmd_spec_build(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     specs = Path(args.specs) if args.specs else None
     output = Path(args.output)
 
@@ -2462,7 +2829,7 @@ def cmd_spec_to_word(args):
 
 
 def cmd_spec_audit(args):
-    manifest = resolve_default_manifest_path(args.manifest)
+    manifest = _resolve_manifest(args)
     specs = Path(args.specs) if args.specs else None
 
     if not manifest.exists():
@@ -2793,7 +3160,8 @@ def cmd_feedback(args):
 def cmd_docs_ai(args):
     from debim.docs.ai_cheatsheet import render_ai_cheatsheet
 
-    text = render_ai_cheatsheet()
+    domain = getattr(args, "domain", "all") or "all"
+    text = render_ai_cheatsheet(domain=domain)
     output = getattr(args, "output", None)
     if output:
         out_path = Path(output)
@@ -3264,25 +3632,24 @@ def build_parser() -> argparse.ArgumentParser:
 
     # validate
     p_validate = subparsers.add_parser("validate", help="Validate project.yaml schema, topology, and bSDD Psets")
-    p_validate.add_argument("positional_manifest", nargs="?", help="Positional path to project manifest")
-    p_validate.add_argument("-m", "--manifest", help="Path to project manifest")
+    _add_manifest_args(p_validate)
     bsdd_group = p_validate.add_mutually_exclusive_group()
     bsdd_group.add_argument("--bsdd", dest="bsdd", action="store_true", default=True, help="Perform buildingSMART bSDD Property Set validation")
     bsdd_group.add_argument("--no-bsdd", dest="bsdd", action="store_false", help="Disable bSDD validation")
     p_validate.add_argument("--strict-psets", action="store_true", default=False, help="Fail validation if non-compliant Pset types or values are found")
+    p_validate.add_argument("--strict", action="store_true", default=False, help="Treat diagnostic warnings as errors (exit code 1)")
+    p_validate.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format (text or json)")
     p_validate.set_defaults(func=cmd_validate)
 
     # derive
     p_derive = subparsers.add_parser("derive", help="Derive complete BIM model from relative touching spaces")
-    p_derive.add_argument("positional_manifest", nargs="?", help="Positional path to floorplan manifest")
-    p_derive.add_argument("-m", "--manifest", help="Path to floorplan manifest")
+    _add_manifest_args(p_derive, "Path to floorplan manifest")
     p_derive.add_argument("-o", "--output", help="Output path for emitted project manifest")
     p_derive.set_defaults(func=cmd_derive)
 
     # audit
     p_audit = subparsers.add_parser("audit", help="Run 5-Layer Architectural & Engineering Audit Matrix")
-    p_audit.add_argument("positional_manifest", nargs="?", help="Positional path to project manifest")
-    p_audit.add_argument("-m", "--manifest", help="Path to project manifest")
+    _add_manifest_args(p_audit)
     p_audit.add_argument("-j", "--jurisdiction", default="th", help="Building control regulations jurisdiction (default: 'th', e.g. 'sg', 'us', 'uk')")
     p_audit.add_argument("--fix", action="store_true", help="Apply auto-fix structured remediations")
     p_audit.add_argument("--log-dir", help="Directory path to export telemetry audit_log.json and audit_report.md")
@@ -3290,8 +3657,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # fit
     p_fit = subparsers.add_parser("fit", help="Run 2D geometric furniture fit solver and clearance check")
-    p_fit.add_argument("positional_manifest", nargs="?", help="Positional path to project manifest")
-    p_fit.add_argument("-m", "--manifest", help="Path to project manifest")
+    _add_manifest_args(p_fit)
     p_fit.add_argument("--space", help="Filter fit solver check to specific space tag")
     p_fit.set_defaults(func=cmd_fit)
 
@@ -3301,11 +3667,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_schema.add_argument("--indent", type=int, default=2, help="JSON indentation level")
     p_schema.add_argument("--vscode", action="store_true", help="Configure .vscode/settings.json with schema mapping")
     p_schema.add_argument("--compact", action="store_true", help="Output compact single-page AI cheat sheet instead of full JSON Schema")
+    p_schema.add_argument(
+        "--domain",
+        choices=["all", "arch", "struct", "mep", "infra"],
+        default="all",
+        help="Filter compact AI cheat sheet by domain (default: all)",
+    )
     p_schema.set_defaults(func=cmd_schema)
 
     # split
     p_split = subparsers.add_parser("split", help="Split monolithic project.yaml into modular files")
-    p_split.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_split)
     p_split.add_argument("-o", "--output-dir", help="Target output directory")
     p_split.add_argument("-b", "--by", default="system", help="Decomposition strategy: 'system' or 'storey'")
     backup_group = p_split.add_mutually_exclusive_group()
@@ -3316,7 +3688,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # bundle
     p_bundle = subparsers.add_parser("bundle", help="Bundle modular project manifest into single file")
-    p_bundle.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_bundle)
     p_bundle.add_argument("-o", "--output", help="Output path for bundled single-file manifest")
     p_bundle.set_defaults(func=cmd_bundle)
 
@@ -3328,29 +3700,32 @@ def build_parser() -> argparse.ArgumentParser:
 
     # summary / info
     p_summary = subparsers.add_parser("summary", help="Print high-level project summary table")
-    p_summary.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_summary)
     p_summary.add_argument("-p", "--prices", default="prices.json", help="Path to price catalog")
+    p_summary.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format (text or json)")
     p_summary.set_defaults(func=cmd_summary)
 
     p_info = subparsers.add_parser("info", help=argparse.SUPPRESS)
-    p_info.add_argument("-m", "--manifest", default="project.yaml")
+    _add_manifest_args(p_info)
     p_info.add_argument("-p", "--prices", default="prices.json")
+    p_info.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format (text or json)")
     p_info.set_defaults(func=cmd_summary)
 
     # qto
     p_qto = subparsers.add_parser("qto", help="Calculate Quantitative Take-Off (QTO)")
-    p_qto.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_qto)
+    p_qto.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format (text or json)")
     p_qto.set_defaults(func=cmd_qto)
 
     # cost
     p_cost = subparsers.add_parser("cost", help="Calculate cost estimate or generate price catalog template")
-    p_cost.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    p_cost.add_argument("-m", "--manifest", default=None, help="Path to project manifest (auto-detected if omitted)")
     p_cost.add_argument("-p", "--prices", default="prices.json", help="Path or '-' to read price catalog")
     p_cost.add_argument("-o", "--output", help="Path to export BOQ CSV")
 
     cost_subparsers = p_cost.add_subparsers(dest="cost_subcommand")
     p_cost_template = cost_subparsers.add_parser("template", help="Generate price catalog template")
-    p_cost_template.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_cost_template)
     p_cost_template.add_argument("-o", "--output", help="Path for generated template file")
     p_cost_template.add_argument("--format", default="yaml", help="Output format (yaml or json)")
     mod_group = p_cost_template.add_mutually_exclusive_group()
@@ -3361,14 +3736,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     # boq
     p_boq = subparsers.add_parser("boq", help="Generate Bill of Quantities (BOQ) with Thai Public Works pricing rules")
-    p_boq.add_argument("positional_manifest", nargs="?", help="Positional path to project manifest")
-    p_boq.add_argument("-m", "--manifest", help="Path to project manifest")
+    _add_manifest_args(p_boq)
     p_boq.add_argument("-j", "--jurisdiction", default="th", help="Pricing catalog jurisdiction (default: 'th', e.g. 'sg', 'us', 'uk')")
     p_boq.add_argument("--rules", default="cg-v480", help="Pricing rules standard (e.g. 'cg-v480' for Thai CGD v480)")
     p_boq.add_argument("-p", "--prices", help="Path to price catalog file")
     p_boq.add_argument("--standards", action="store_true", help="Populate unit pricing and embodied carbon from debim-standards CGD v480 catalog")
     p_boq.add_argument("--province", help="Select provincial price index multiplier")
     p_boq.add_argument("--export-excel", help="Target Excel (.xlsx) file path to export BOQ sheets")
+    p_boq.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format (text or json)")
     p_boq.set_defaults(func=cmd_boq)
 
     # standards
@@ -3384,7 +3759,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # export
     p_export = subparsers.add_parser("export", help="Export 2D multi-discipline CAD drawings (DXF/SVG/PNG)")
-    p_export.add_argument("-m", "--manifest", help="Path to project manifest file")
+    _add_manifest_args(p_export)
     p_export.add_argument("-f", "--format", choices=["dxf", "svg", "png"], default="dxf", help="Export format (dxf, svg, or png)")
     p_export.add_argument("-o", "--output", help="Output file path")
     p_export.add_argument("-s", "--storey", help="Target storey ID")
@@ -3396,13 +3771,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     # compile
     p_compile = subparsers.add_parser("compile", help="Compile project.yaml to IFC4 format")
-    p_compile.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_compile)
     p_compile.add_argument("-o", "--output", default="dist/model.ifc", help="Output IFC file path")
+    p_compile.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format (text or json)")
     p_compile.set_defaults(func=cmd_compile)
 
     # view
     p_view = subparsers.add_parser("view", help="Launch local 3D preview server or export HTML")
-    p_view.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_view)
     p_view.add_argument("-p", "--port", type=int, default=8000, help="Port to serve 3D viewer")
     p_view.add_argument("--no-browser", action="store_true", help="Do not open web browser automatically")
     watch_group = p_view.add_mutually_exclusive_group()
@@ -3505,8 +3881,7 @@ def build_parser() -> argparse.ArgumentParser:
     draw_subparsers = p_draw.add_subparsers(dest="draw_subcommand")
 
     p_draw_batch = draw_subparsers.add_parser("batch-pdf", help="Batch plot consolidated multi-sheet vector PDF blueprints")
-    p_draw_batch.add_argument("positional_manifest", nargs="?", help="Positional path to project manifest")
-    p_draw_batch.add_argument("-m", "--manifest", help="Path to project manifest")
+    _add_manifest_args(p_draw_batch)
     p_draw_batch.add_argument("--layout", default="A3", help="Paper space size layout ('A3', 'A2', 'A1', 'A0', 'A4')")
     p_draw_batch.add_argument("--scale", default="1:100", help="Standard drawing scale ratio e.g. '1:100' or '1:50'")
     p_draw_batch.add_argument("-o", "--output", dest="batch_pdf", default="dist/blueprints.pdf", help="Output PDF file path")
@@ -3515,14 +3890,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_draw_batch.set_defaults(func=cmd_draw_batch_pdf)
 
     p_draw_view = draw_subparsers.add_parser("view", help="Generate standalone interactive 2D HTML blueprint viewer")
-    p_draw_view.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_draw_view)
     p_draw_view.add_argument("--sheets", help="Directory containing sheet configs or single sheet file")
     p_draw_view.add_argument("--scale", help="Standard drawing scale ratio e.g. '1:100', '1:200' or '200'")
     p_draw_view.add_argument("-o", "--output", default="dist/viewer_2d.html", help="Output 2D HTML viewer file path")
     p_draw_view.set_defaults(func=cmd_draw_view)
 
     p_draw_dxf = draw_subparsers.add_parser("export-dxf", help="Export 2D floor plan to AutoCAD DXF")
-    p_draw_dxf.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_draw_dxf)
     p_draw_dxf.add_argument("-o", "--output", default="dist/plan.dxf", help="Output DXF file path")
     p_draw_dxf.add_argument("-s", "--storey", help="Target storey ID to slice")
     p_draw_dxf.add_argument("-u", "--units", default="mm", help="Output DXF length units ('mm' or 'm')")
@@ -3531,19 +3906,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     def _cmd_draw_styled_dxf(args):
         from debim.document import readfile
-        doc = readfile(args.manifest)
+        doc = readfile(_resolve_manifest(args))
         out = doc.export_dxf(args.output, style=args.style, storey=args.storey)
         console.print(f"[bold green]✓ Styled 2D DXF exported to {out}[/bold green]")
 
     p_draw_styled_dxf = draw_subparsers.add_parser("dxf", help="Direct .debim -> styled 2D DXF using dxf_style.yaml")
-    p_draw_styled_dxf.add_argument("-m", "--manifest", default="project.debim", help="Path to .debim manifest")
+    _add_manifest_args(p_draw_styled_dxf, "Path to .debim manifest")
     p_draw_styled_dxf.add_argument("--style", help="Path to dxf_style.yaml")
     p_draw_styled_dxf.add_argument("-s", "--storey", help="Target storey ID")
     p_draw_styled_dxf.add_argument("-o", "--output", default="dist/plan_styled.dxf", help="Output DXF file path")
     p_draw_styled_dxf.set_defaults(func=_cmd_draw_styled_dxf)
 
     p_draw_vqa = draw_subparsers.add_parser("generate-vqa", help="Generate 2D Construction Blueprint VQA MCQ Dataset")
-    p_draw_vqa.add_argument("-m", "--manifest", help="Path to project manifest")
+    _add_manifest_args(p_draw_vqa)
     p_draw_vqa.add_argument("-o", "--output", default="dist/vqa_dataset.json", help="Output VQA dataset JSON path")
     p_draw_vqa.add_argument("--image-dir", default="dist/vqa_images", help="Directory to export rendered 2D SVG images")
     p_draw_vqa.add_argument("--seed", type=int, default=42, help="Random seed")
@@ -3566,7 +3941,7 @@ def build_parser() -> argparse.ArgumentParser:
     spec_subparsers = p_spec.add_subparsers(dest="spec_subcommand")
 
     p_spec_build = spec_subparsers.add_parser("build", help="Compile a Specification Book")
-    p_spec_build.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_spec_build)
     p_spec_build.add_argument("-s", "--specs", help="Path to material specifications manifest or directory")
     p_spec_build.add_argument("-o", "--output", default="dist/specifications.md", help="Output file path")
     p_spec_build.add_argument("-f", "--format", help="Output format override")
@@ -3588,7 +3963,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_spec_docx.set_defaults(func=cmd_spec_to_word)
 
     p_spec_audit = spec_subparsers.add_parser("audit", help="Cross-reference project manifest elements with specs")
-    p_spec_audit.add_argument("-m", "--manifest", default="project.yaml", help="Path to project manifest")
+    _add_manifest_args(p_spec_audit)
     p_spec_audit.add_argument("-s", "--specs", help="Path to material specifications manifest or directory")
     strict_group = p_spec_audit.add_mutually_exclusive_group()
     strict_group.add_argument("--strict", dest="strict", action="store_true", help="Exit code 1 if discrepancies exist")
@@ -3680,6 +4055,12 @@ def build_parser() -> argparse.ArgumentParser:
     # docs
     p_docs = subparsers.add_parser("docs", help="Interactive Class Directory documentation engine")
     p_docs.add_argument("--ai", action="store_true", help="Print compact single-page AI cheat sheet for authoring .debim manifests")
+    p_docs.add_argument(
+        "--domain",
+        choices=["all", "arch", "struct", "mep", "infra"],
+        default="all",
+        help="Filter compact AI cheat sheet by domain (when used with --ai)",
+    )
     p_docs.add_argument("-o", "--output", help="Optional output file path (when used with --ai)")
     p_docs.set_defaults(func=lambda a: cmd_docs_ai(a) if getattr(a, "ai", False) else p_docs.print_help())
     docs_subparsers = p_docs.add_subparsers(dest="docs_subcommand")
