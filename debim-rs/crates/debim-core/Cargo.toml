@@ -18,6 +18,7 @@ default = [
     "parallel",
     "ifc-import",
     "step-writer",
+    "dxf-writer",
     "qto",
     "compliance",
     "diff",
@@ -28,6 +29,7 @@ native = ["dep:walkdir"]
 parallel = ["dep:rayon"]
 ifc-import = []
 step-writer = []
+dxf-writer = []
 qto = []
 compliance = []
 diff = ["qto"]

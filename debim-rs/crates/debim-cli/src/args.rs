@@ -139,6 +139,49 @@ pub enum Commands {
         strict: bool,
     },
 
+    /// Exports 2D architectural floor plans to DXF R2010 UTF-8 (1 storey = 1 .dxf file, Native Rust)
+    Dxf {
+        /// Path to the project manifest (e.g. project.yaml or house.debim)
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output directory (1 storey = 1 .dxf) or single .dxf file path (when --storey is set)
+        #[arg(short = 'o', long = "output", default_value = "dxf_out")]
+        output: PathBuf,
+
+        /// Export only a specific storey ID (omit to export all storeys as separate .dxf files)
+        #[arg(short = 's', long = "storey")]
+        storey: Option<String>,
+
+        /// Drawing units: mm (default) or m
+        #[arg(long = "units", default_value = "mm")]
+        units: String,
+
+        /// TrueType font file (.ttf) for Thai/Unicode text styles (CADCraft compatible)
+        #[arg(long = "font", default_value = "THSarabunNew.ttf")]
+        font: String,
+
+        /// Optional font family name for ACAD XDATA (auto-inferred from --font if omitted)
+        #[arg(long = "font-family")]
+        font_family: Option<String>,
+
+        /// Architectural drawing scale denominator (default 100 for 1:100)
+        #[arg(long = "scale", default_value_t = 100.0)]
+        scale: f64,
+
+        /// Omit solid hatches on walls and columns
+        #[arg(long = "no-hatch", default_value_t = false)]
+        no_hatch: bool,
+
+        /// Omit linear grid dimensions
+        #[arg(long = "no-dims", default_value_t = false)]
+        no_dims: bool,
+
+        /// Strict mode: abort export if any validation warnings are present
+        #[arg(long = "strict", default_value_t = false)]
+        strict: bool,
+    },
+
     /// Compares two .debim manifests and reports added/removed/modified elements, QTO & BOQ deltas
     Diff {
         /// Base manifest file (v1)

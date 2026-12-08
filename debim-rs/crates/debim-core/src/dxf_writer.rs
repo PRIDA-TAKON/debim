@@ -1,0 +1,1785 @@
+//! Pure-Rust Native DXF R2010 (`AC1024`) UTF-8 Floor-Plan Writer for `debim-core`.
+//!
+//! Emits clean, CAD-native, editable 2D architectural floor plans (1 storey = 1 `.dxf` file)
+//! with TrueType (`.ttf`) Thai/Unicode font support tailored for CADCraft and standard CAD editors.
+
+use crate::ast::RadialGrid;
+use crate::spatial::ResolvedManifest;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fmt::Write;
+
+/// Output unit system for DXF coordinates and `$INSUNITS`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DxfUnits {
+    /// Millimeters (`$INSUNITS = 4`, scale = 1000.0 from meters).
+    Mm,
+    /// Meters (`$INSUNITS = 6`, scale = 1.0).
+    M,
+}
+
+impl DxfUnits {
+    pub fn scale_from_meters(self) -> f64 {
+        match self {
+            DxfUnits::Mm => 1000.0,
+            DxfUnits::M => 1.0,
+        }
+    }
+
+    pub fn insunits_code(self) -> i32 {
+        match self {
+            DxfUnits::Mm => 4,
+            DxfUnits::M => 6,
+        }
+    }
+
+    pub fn dim_decimals(self) -> i32 {
+        match self {
+            DxfUnits::Mm => 0,
+            DxfUnits::M => 2,
+        }
+    }
+
+    pub fn from_str_loose(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "mm" | "millimeter" | "millimeters" => Ok(DxfUnits::Mm),
+            "m" | "meter" | "meters" | "metre" | "metres" => Ok(DxfUnits::M),
+            other => Err(format!("Unsupported DXF units '{}'. Use 'mm' or 'm'.", other)),
+        }
+    }
+}
+
+/// Configuration options for native DXF R2010 generation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DxfOptions {
+    /// Output drawing units (`Mm` default for architectural CAD).
+    pub units: DxfUnits,
+    /// TrueType font file name written to the `STYLE` table (e.g. `THSarabunNew.ttf`).
+    pub font_file: String,
+    /// Font family name stored in `ACAD` XDATA for TrueType resolution (e.g. `TH Sarabun New`).
+    pub font_family: String,
+    /// Text style name referenced by `TEXT`, `MTEXT`, and `DIMSTYLE`.
+    pub text_style_name: String,
+    /// Architectural drawing scale denominator (default `100` for 1:100).
+    pub scale: f64,
+    /// Include solid/pattern hatches for columns and walls.
+    pub include_hatches: bool,
+    /// Include linear grid dimensions (`DIMENSION` entities with pre-rendered blocks).
+    pub include_dimensions: bool,
+}
+
+impl Default for DxfOptions {
+    fn default() -> Self {
+        Self {
+            units: DxfUnits::Mm,
+            font_file: "THSarabunNew.ttf".to_string(),
+            font_family: "TH Sarabun New".to_string(),
+            text_style_name: "THAI_STD".to_string(),
+            scale: 100.0,
+            include_hatches: true,
+            include_dimensions: true,
+        }
+    }
+}
+
+/// Layer definition for DXF `LAYER` table.
+#[derive(Debug, Clone)]
+struct LayerDef {
+    name: &'static str,
+    color: i32,
+    linetype: &'static str,
+    /// Lineweight in 1/100 mm (e.g. 50 = 0.50mm, 25 = 0.25mm, 18 = 0.18mm).
+    lineweight: i32,
+}
+
+const STANDARD_LAYERS: &[LayerDef] = &[
+    LayerDef { name: "0", color: 7, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "A-GRID", color: 8, linetype: "CENTER", lineweight: 18 },
+    LayerDef { name: "A-WALL", color: 7, linetype: "CONTINUOUS", lineweight: 35 },
+    LayerDef { name: "A-CURTAIN", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "S-COLS", color: 1, linetype: "CONTINUOUS", lineweight: 50 },
+    LayerDef { name: "S-BEAM", color: 3, linetype: "DASHED", lineweight: 25 },
+    LayerDef { name: "S-SLAB", color: 9, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "S-FOOTING", color: 5, linetype: "DASHED", lineweight: 25 },
+    LayerDef { name: "A-ROOF", color: 6, linetype: "DASHED", lineweight: 18 },
+    LayerDef { name: "A-STAIR", color: 7, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "A-DOOR-WIND", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "A-FURN", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
+    LayerDef { name: "A-HATCH", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
+    LayerDef { name: "A-ANNO-TEXT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "A-ANNO-DIMS", color: 6, linetype: "CONTINUOUS", lineweight: 18 },
+];
+
+/// Summary statistics for a single exported storey DXF file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DxfStoreyStats {
+    pub storey_id: String,
+    pub storey_name: String,
+    pub elevation: f64,
+    pub columns: usize,
+    pub walls: usize,
+    pub curtain_walls: usize,
+    pub beams: usize,
+    pub slabs: usize,
+    pub openings: usize,
+    pub spaces: usize,
+    pub stairs: usize,
+    pub furniture: usize,
+    pub footings: usize,
+    pub roofs: usize,
+    pub dimensions: usize,
+}
+
+/// Output payload for a single storey's DXF file.
+#[derive(Debug, Clone)]
+pub struct DxfStoreyOutput {
+    pub storey_id: String,
+    pub storey_name: String,
+    pub dxf_content: String,
+    pub stats: DxfStoreyStats,
+}
+
+/// Helper to emit DXF group code + value pairs cleanly.
+fn pair(out: &mut String, code: i32, val: &str) {
+    let _ = writeln!(out, "{:>3}\n{}", code, val);
+}
+
+fn pair_i(out: &mut String, code: i32, val: i32) {
+    let _ = writeln!(out, "{:>3}\n{}", code, val);
+}
+
+fn pair_f(out: &mut String, code: i32, val: f64) {
+    // Normalize -0.0 to 0.0 for deterministic clean output
+    let clean = if val.abs() < 1e-12 { 0.0 } else { val };
+    let _ = writeln!(out, "{:>3}\n{:.6}", code, clean);
+}
+
+/// Deterministic hexadecimal handle allocator.
+struct HandleGen {
+    next: u64,
+}
+
+impl HandleGen {
+    fn new(start: u64) -> Self {
+        Self { next: start }
+    }
+
+    fn alloc(&mut self) -> String {
+        let h = format!("{:X}", self.next);
+        self.next += 1;
+        h
+    }
+
+    fn seed(&self) -> String {
+        format!("{:X}", self.next + 16)
+    }
+}
+
+/// Tracks 2D bounding box in output drawing units.
+struct BBox2D {
+    min_x: f64,
+    min_y: f64,
+    max_x: f64,
+    max_y: f64,
+    initialized: bool,
+}
+
+impl BBox2D {
+    fn new() -> Self {
+        Self {
+            min_x: 0.0,
+            min_y: 0.0,
+            max_x: 0.0,
+            max_y: 0.0,
+            initialized: false,
+        }
+    }
+
+    fn include(&mut self, x: f64, y: f64) {
+        if !self.initialized {
+            self.min_x = x;
+            self.max_x = x;
+            self.min_y = y;
+            self.max_y = y;
+            self.initialized = true;
+        } else {
+            if x < self.min_x { self.min_x = x; }
+            if x > self.max_x { self.max_x = x; }
+            if y < self.min_y { self.min_y = y; }
+            if y > self.max_y { self.max_y = y; }
+        }
+    }
+}
+
+/// Anonymous dimension block definition stored before emitting the BLOCKS section.
+struct DimBlockDef {
+    name: String,
+    block_record_handle: String,
+    body: String,
+}
+
+/// Compiles every storey in `resolved` into its own standalone DXF R2010 file (1 storey = 1 DXF).
+pub fn compile_all_storeys_to_dxf(
+    resolved: &ResolvedManifest,
+    opts: &DxfOptions,
+) -> Vec<DxfStoreyOutput> {
+    if resolved.storeys.is_empty() {
+        // Fallback: single default storey "L1"
+        return vec![compile_storey_to_dxf(resolved, "L1", opts)];
+    }
+
+    resolved
+        .storeys
+        .iter()
+        .map(|st| compile_storey_to_dxf(resolved, &st.id, opts))
+        .collect()
+}
+
+/// Compiles a single storey from `resolved` into a standalone DXF R2010 (`AC1024`) UTF-8 string.
+pub fn compile_storey_to_dxf(
+    resolved: &ResolvedManifest,
+    storey_id: &str,
+    opts: &DxfOptions,
+) -> DxfStoreyOutput {
+    let u = opts.units.scale_from_meters();
+    // Text/symbol scale factor relative to 1:100 in mm (1.0 when units=mm, scale=100)
+    let anno_scale = (opts.scale / 100.0) * (u / 1000.0);
+
+    let storey_info = resolved.storeys.iter().find(|s| s.id == storey_id);
+    let storey_name = storey_info
+        .map(|s| if s.name.is_empty() { s.id.clone() } else { s.name.clone() })
+        .unwrap_or_else(|| storey_id.to_string());
+    let storey_elev = storey_info.map(|s| s.elevation).unwrap_or(0.0);
+
+    // Pre-allocate well-known structural handles
+    let mut hgen = HandleGen::new(0x100);
+    let root_dict_h = "C".to_string();
+    let group_dict_h = "D".to_string();
+    let plotstyle_dict_h = "E".to_string();
+    let plotstyle_placeholder_h = "F".to_string();
+
+    let vport_table_h = "8".to_string();
+    let ltype_table_h = "5".to_string();
+    let layer_table_h = "2".to_string();
+    let style_table_h = "3".to_string();
+    let view_table_h = "6".to_string();
+    let ucs_table_h = "7".to_string();
+    let appid_table_h = "9".to_string();
+    let dimstyle_table_h = "A".to_string();
+    let block_record_table_h = "1".to_string();
+
+    let model_space_br_h = "1F".to_string();
+    let paper_space_br_h = "1B".to_string();
+    let thai_style_h = hgen.alloc();
+    let std_style_h = hgen.alloc();
+    let door_block_br_h = hgen.alloc();
+    let window_block_br_h = hgen.alloc();
+
+    let mut bbox = BBox2D::new();
+    let mut entities = String::with_capacity(65536);
+    let mut dim_blocks: Vec<DimBlockDef> = Vec::new();
+    let mut dim_counter: usize = 0;
+
+    let mut stats = DxfStoreyStats {
+        storey_id: storey_id.to_string(),
+        storey_name: storey_name.clone(),
+        elevation: storey_elev,
+        columns: 0,
+        walls: 0,
+        curtain_walls: 0,
+        beams: 0,
+        slabs: 0,
+        openings: 0,
+        spaces: 0,
+        stairs: 0,
+        furniture: 0,
+        footings: 0,
+        roofs: 0,
+        dimensions: 0,
+    };
+
+    // -----------------------------------------------------------------------
+    // 1. GRIDS (Cartesian + sub_grids + Radial) & GRID DIMENSIONS
+    // -----------------------------------------------------------------------
+    let axes_x = resolved.grids.merged_axes_x();
+    let axes_y = resolved.grids.merged_axes_y();
+
+    let bubble_r = 350.0 * anno_scale;
+    let bubble_text_h = 250.0 * anno_scale;
+    let grid_ext = 1500.0 * anno_scale;
+
+    if !axes_x.is_empty() && !axes_y.is_empty() {
+        let mut xs: Vec<(String, f64)> = axes_x.iter().map(|(k, &v)| (k.clone(), v * u)).collect();
+        let mut ys: Vec<(String, f64)> = axes_y.iter().map(|(k, &v)| (k.clone(), v * u)).collect();
+        xs.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        ys.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+
+        let min_x = xs.first().unwrap().1;
+        let max_x = xs.last().unwrap().1;
+        let min_y = ys.first().unwrap().1;
+        let max_y = ys.last().unwrap().1;
+
+        for (label, x) in &xs {
+            let y1 = min_y - grid_ext;
+            let y2 = max_y + grid_ext;
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", *x, y1, *x, y2);
+            let cy = y2 + bubble_r;
+            write_circle(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", *x, cy, bubble_r);
+            write_text_centered(
+                &mut entities,
+                &mut hgen,
+                &model_space_br_h,
+                "A-GRID",
+                &opts.text_style_name,
+                *x,
+                cy,
+                bubble_text_h,
+                label,
+            );
+            bbox.include(*x - bubble_r, y1);
+            bbox.include(*x + bubble_r, cy + bubble_r);
+        }
+
+        for (label, y) in &ys {
+            let x1 = min_x - grid_ext;
+            let x2 = max_x + grid_ext;
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", x1, *y, x2, *y);
+            let cx = x1 - bubble_r;
+            write_circle(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", cx, *y, bubble_r);
+            write_text_centered(
+                &mut entities,
+                &mut hgen,
+                &model_space_br_h,
+                "A-GRID",
+                &opts.text_style_name,
+                cx,
+                *y,
+                bubble_text_h,
+                label,
+            );
+            bbox.include(cx - bubble_r, *y - bubble_r);
+            bbox.include(x2, *y + bubble_r);
+        }
+
+        // Linear grid dimensions (sub-spans + overall)
+        if opts.include_dimensions {
+            let dim_offset_1 = min_y - grid_ext * 0.75;
+            let dim_offset_2 = min_y - grid_ext * 1.45;
+            if xs.len() >= 2 {
+                // Individual bay dimensions along X (bottom)
+                for w in xs.windows(2) {
+                    if (w[1].1 - w[0].1).abs() > 1e-3 {
+                        dim_counter += 1;
+                        emit_linear_dimension(
+                            &mut entities,
+                            &mut dim_blocks,
+                            &mut hgen,
+                            &model_space_br_h,
+                            "A-ANNO-DIMS",
+                            &opts.text_style_name,
+                            dim_counter,
+                            (w[0].1, min_y),
+                            (w[1].1, min_y),
+                            (w[0].1, dim_offset_1),
+                            false,
+                            anno_scale,
+                            opts.units,
+                        );
+                        stats.dimensions += 1;
+                    }
+                }
+                // Overall X dimension (if >2 axes)
+                if xs.len() > 2 && (max_x - min_x).abs() > 1e-3 {
+                    dim_counter += 1;
+                    emit_linear_dimension(
+                        &mut entities,
+                        &mut dim_blocks,
+                        &mut hgen,
+                        &model_space_br_h,
+                        "A-ANNO-DIMS",
+                        &opts.text_style_name,
+                        dim_counter,
+                        (min_x, min_y),
+                        (max_x, min_y),
+                        (min_x, dim_offset_2),
+                        false,
+                        anno_scale,
+                        opts.units,
+                    );
+                    stats.dimensions += 1;
+                    bbox.include(min_x, dim_offset_2 - 300.0 * anno_scale);
+                }
+            }
+
+            let dim_x_1 = max_x + grid_ext * 0.75;
+            let dim_x_2 = max_x + grid_ext * 1.45;
+            if ys.len() >= 2 {
+                // Individual bay dimensions along Y (right)
+                for w in ys.windows(2) {
+                    if (w[1].1 - w[0].1).abs() > 1e-3 {
+                        dim_counter += 1;
+                        emit_linear_dimension(
+                            &mut entities,
+                            &mut dim_blocks,
+                            &mut hgen,
+                            &model_space_br_h,
+                            "A-ANNO-DIMS",
+                            &opts.text_style_name,
+                            dim_counter,
+                            (max_x, w[0].1),
+                            (max_x, w[1].1),
+                            (dim_x_1, w[0].1),
+                            true,
+                            anno_scale,
+                            opts.units,
+                        );
+                        stats.dimensions += 1;
+                    }
+                }
+                // Overall Y dimension
+                if ys.len() > 2 && (max_y - min_y).abs() > 1e-3 {
+                    dim_counter += 1;
+                    emit_linear_dimension(
+                        &mut entities,
+                        &mut dim_blocks,
+                        &mut hgen,
+                        &model_space_br_h,
+                        "A-ANNO-DIMS",
+                        &opts.text_style_name,
+                        dim_counter,
+                        (max_x, min_y),
+                        (max_x, max_y),
+                        (dim_x_2, min_y),
+                        true,
+                        anno_scale,
+                        opts.units,
+                    );
+                    stats.dimensions += 1;
+                    bbox.include(dim_x_2 + 300.0 * anno_scale, max_y);
+                }
+            }
+        }
+    }
+
+    // Radial grids
+    if let Some(ref rg) = resolved.grids.radial {
+        emit_radial_grid(&mut entities, &mut hgen, &model_space_br_h, rg, u, grid_ext, &mut bbox);
+    }
+    for rg in resolved.grids.radial_grids.values() {
+        emit_radial_grid(&mut entities, &mut hgen, &model_space_br_h, rg, u, grid_ext, &mut bbox);
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. SLABS (S-SLAB)
+    // -----------------------------------------------------------------------
+    for slab in &resolved.slabs {
+        if slab.storey != storey_id || slab.boundary.len() < 3 {
+            continue;
+        }
+        let pts: Vec<(f64, f64)> = slab.boundary.iter().map(|p| (p[0] * u, p[1] * u)).collect();
+        for &(x, y) in &pts {
+            bbox.include(x, y);
+        }
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "S-SLAB", &pts, true);
+        stats.slabs += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. FOOTINGS (S-FOOTING)
+    // -----------------------------------------------------------------------
+    for ft in &resolved.footings {
+        if ft.storey != storey_id {
+            continue;
+        }
+        let pts: Vec<(f64, f64)> = if ft.boundary.len() >= 3 {
+            ft.boundary.iter().map(|p| (p[0] * u, p[1] * u)).collect()
+        } else {
+            rect_corners(ft.position[0] * u, ft.position[1] * u, ft.width * u, ft.depth * u, 0.0)
+        };
+        for &(x, y) in &pts {
+            bbox.include(x, y);
+        }
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "S-FOOTING", &pts, true);
+        stats.footings += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. ROOFS (A-ROOF)
+    // -----------------------------------------------------------------------
+    for roof in &resolved.roofs {
+        if roof.storey != storey_id || roof.boundary.len() < 3 {
+            continue;
+        }
+        let pts: Vec<(f64, f64)> = roof.boundary.iter().map(|p| (p[0] * u, p[1] * u)).collect();
+        for &(x, y) in &pts {
+            bbox.include(x, y);
+        }
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", &pts, true);
+        stats.roofs += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. BEAMS OVERHEAD (S-BEAM)
+    // -----------------------------------------------------------------------
+    for beam in &resolved.beams {
+        if beam.storey != storey_id {
+            continue;
+        }
+        let x1 = beam.start[0] * u;
+        let y1 = beam.start[1] * u;
+        let x2 = beam.end[0] * u;
+        let y2 = beam.end[1] * u;
+        bbox.include(x1, y1);
+        bbox.include(x2, y2);
+        write_line(&mut entities, &mut hgen, &model_space_br_h, "S-BEAM", x1, y1, x2, y2);
+        stats.beams += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. WALLS (A-WALL) & WALL HATCHES (A-HATCH)
+    // -----------------------------------------------------------------------
+    let mut wall_lookup: HashMap<&str, &crate::spatial::ResolvedWall> = HashMap::new();
+    for wall in &resolved.walls {
+        if wall.storey != storey_id {
+            continue;
+        }
+        wall_lookup.insert(wall.tag.as_str(), wall);
+        let x1 = wall.start[0] * u;
+        let y1 = wall.start[1] * u;
+        let x2 = wall.end[0] * u;
+        let y2 = wall.end[1] * u;
+        let t = wall.thickness.max(0.05) * u;
+
+        if let Some(pts) = segment_rect(x1, y1, x2, y2, t) {
+            for &(px, py) in &pts {
+                bbox.include(px, py);
+            }
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-WALL", &pts, true);
+            if opts.include_hatches {
+                write_solid_hatch(&mut entities, &mut hgen, &model_space_br_h, "A-HATCH", &pts);
+            }
+            stats.walls += 1;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. CURTAIN WALLS (A-CURTAIN)
+    // -----------------------------------------------------------------------
+    for cw in &resolved.curtain_walls {
+        if cw.storey != storey_id {
+            continue;
+        }
+        let x1 = cw.start[0] * u;
+        let y1 = cw.start[1] * u;
+        let x2 = cw.end[0] * u;
+        let y2 = cw.end[1] * u;
+        let t = cw.thickness.max(0.05) * u;
+        if let Some(pts) = segment_rect(x1, y1, x2, y2, t) {
+            for &(px, py) in &pts {
+                bbox.include(px, py);
+            }
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-CURTAIN", &pts, true);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-CURTAIN", x1, y1, x2, y2);
+            stats.curtain_walls += 1;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. COLUMNS (S-COLS) & SOLID HATCH (A-HATCH)
+    // -----------------------------------------------------------------------
+    for col in &resolved.columns {
+        if col.storey != storey_id {
+            continue;
+        }
+        let cx = col.x * u;
+        let cy = col.y * u;
+        let w = col.width.max(0.1) * u;
+        let d = col.depth.max(0.1) * u;
+        let pts = rect_corners(cx, cy, w, d, col.rotation_deg);
+        for &(px, py) in &pts {
+            bbox.include(px, py);
+        }
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "S-COLS", &pts, true);
+        if opts.include_hatches {
+            write_solid_hatch(&mut entities, &mut hgen, &model_space_br_h, "A-HATCH", &pts);
+        }
+        stats.columns += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. OPENINGS: DOORS & WINDOWS (A-DOOR-WIND via BLOCK INSERT)
+    // -----------------------------------------------------------------------
+    let tag_text_h = 150.0 * anno_scale;
+    for op in &resolved.openings {
+        if op.storey != storey_id {
+            continue;
+        }
+        let ow = op.width.max(0.3) * u;
+        let mut ox = op.position[0] * u;
+        let mut oy = op.position[1] * u;
+        let mut rot = op.rotation_deg;
+        let mut thick = if op.thickness > 0.01 { op.thickness * u } else { 0.15 * u };
+
+        // If position is [0,0,0] and host_wall exists, place at host wall midpoint
+        if ox.abs() < 1e-6 && oy.abs() < 1e-6 {
+            if let Some(hw_tag) = op.host_wall.as_deref() {
+                if let Some(w) = wall_lookup.get(hw_tag) {
+                    ox = 0.5 * (w.start[0] + w.end[0]) * u;
+                    oy = 0.5 * (w.start[1] + w.end[1]) * u;
+                    rot = (w.end[1] - w.start[1]).atan2(w.end[0] - w.start[0]).to_degrees();
+                    thick = w.thickness.max(0.1) * u;
+                }
+            }
+        }
+
+        bbox.include(ox, oy);
+        let rad = rot.to_radians();
+
+        if op.class == "IfcDoor" {
+            // Shift origin from center to hinge end along wall axis
+            let hx = ox - 0.5 * ow * rad.cos();
+            let hy = oy - 0.5 * ow * rad.sin();
+            write_insert(
+                &mut entities,
+                &mut hgen,
+                &model_space_br_h,
+                "A-DOOR-WIND",
+                "DEBIM_DOOR_1M",
+                hx,
+                hy,
+                ow,
+                ow,
+                rot,
+            );
+        } else {
+            // Window block is centered at (0,0) with width=1.0, thickness=1.0
+            write_insert(
+                &mut entities,
+                &mut hgen,
+                &model_space_br_h,
+                "A-DOOR-WIND",
+                "DEBIM_WINDOW_1M",
+                ox,
+                oy,
+                ow,
+                thick,
+                rot,
+            );
+        }
+
+        if !op.tag.is_empty() {
+            write_text_centered(
+                &mut entities,
+                &mut hgen,
+                &model_space_br_h,
+                "A-ANNO-TEXT",
+                &opts.text_style_name,
+                ox,
+                oy,
+                tag_text_h,
+                &op.tag,
+            );
+        }
+        stats.openings += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. STAIRS (A-STAIR)
+    // -----------------------------------------------------------------------
+    for st in &resolved.stairs {
+        if st.storey != storey_id {
+            continue;
+        }
+        let w = st.width.max(0.9) * u;
+        let risers = st.total_risers.max(2);
+        let tread_depth = 0.28 * u;
+        let run_len = (risers as f64) * tread_depth;
+        let sx = st.position[0] * u;
+        let sy = st.position[1] * u;
+
+        let pts = vec![
+            (sx, sy),
+            (sx + run_len, sy),
+            (sx + run_len, sy + w),
+            (sx, sy + w),
+        ];
+        for &(px, py) in &pts {
+            bbox.include(px, py);
+        }
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", &pts, true);
+        for i in 1..risers {
+            let tx = sx + (i as f64) * tread_depth;
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", tx, sy, tx, sy + w);
+        }
+        // Center direction line
+        write_line(
+            &mut entities,
+            &mut hgen,
+            &model_space_br_h,
+            "A-STAIR",
+            sx + tread_depth * 0.5,
+            sy + w * 0.5,
+            sx + run_len - tread_depth * 0.5,
+            sy + w * 0.5,
+        );
+        stats.stairs += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 11. FURNITURE (A-FURN)
+    // -----------------------------------------------------------------------
+    for furn in &resolved.furniture {
+        if furn.storey != storey_id {
+            continue;
+        }
+        let cx = furn.position[0] * u;
+        let cy = furn.position[1] * u;
+        let w = furn.width.max(0.2) * u;
+        let d = furn.depth.max(0.2) * u;
+        let pts = rect_corners(cx, cy, w, d, furn.rotation_deg);
+        for &(px, py) in &pts {
+            bbox.include(px, py);
+        }
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-FURN", &pts, true);
+        stats.furniture += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 12. SPACES / ROOM LABELS (A-ANNO-TEXT via UTF-8 MTEXT)
+    // -----------------------------------------------------------------------
+    let room_text_h = 220.0 * anno_scale;
+    for sp in &resolved.spaces {
+        if sp.storey != storey_id || sp.boundary.is_empty() {
+            continue;
+        }
+        let n = sp.boundary.len() as f64;
+        let cx = (sp.boundary.iter().map(|p| p[0]).sum::<f64>() / n) * u;
+        let cy = (sp.boundary.iter().map(|p| p[1]).sum::<f64>() / n) * u;
+        bbox.include(cx, cy);
+
+        let label_name = if sp.name.is_empty() { &sp.tag } else { &sp.name };
+        let mtext_str = format!("{}\\P{:.1} m²", label_name, sp.area);
+        write_mtext(
+            &mut entities,
+            &mut hgen,
+            &model_space_br_h,
+            "A-ANNO-TEXT",
+            &opts.text_style_name,
+            cx,
+            cy,
+            room_text_h,
+            &mtext_str,
+        );
+        stats.spaces += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // ASSEMBLE COMPLETE DXF R2010 (AC1024) DOCUMENT
+    // -----------------------------------------------------------------------
+    let mut out = String::with_capacity(entities.len() + 16384);
+
+    // Pre-allocate remaining handles for HEADER/TABLES/BLOCKS/OBJECTS before computing HANDSEED
+    let mut tables = String::with_capacity(8192);
+    write_tables_section(
+        &mut tables,
+        &mut hgen,
+        opts,
+        &bbox,
+        &vport_table_h,
+        &ltype_table_h,
+        &layer_table_h,
+        &style_table_h,
+        &view_table_h,
+        &ucs_table_h,
+        &appid_table_h,
+        &dimstyle_table_h,
+        &block_record_table_h,
+        &model_space_br_h,
+        &paper_space_br_h,
+        &door_block_br_h,
+        &window_block_br_h,
+        &std_style_h,
+        &thai_style_h,
+        &plotstyle_placeholder_h,
+        &dim_blocks,
+        anno_scale,
+    );
+
+    let mut blocks = String::with_capacity(4096);
+    write_blocks_section(
+        &mut blocks,
+        &mut hgen,
+        &model_space_br_h,
+        &paper_space_br_h,
+        &door_block_br_h,
+        &window_block_br_h,
+        &dim_blocks,
+    );
+
+    let mut objects = String::with_capacity(1024);
+    write_objects_section(
+        &mut objects,
+        &root_dict_h,
+        &group_dict_h,
+        &plotstyle_dict_h,
+        &plotstyle_placeholder_h,
+    );
+
+    // Now write HEADER with exact $HANDSEED
+    write_header_section(&mut out, opts, &bbox, &hgen.seed());
+    out.push_str(&tables);
+    out.push_str(&blocks);
+
+    // ENTITIES section
+    pair(&mut out, 0, "SECTION");
+    pair(&mut out, 2, "ENTITIES");
+    out.push_str(&entities);
+    pair(&mut out, 0, "ENDSEC");
+
+    // OBJECTS section
+    out.push_str(&objects);
+
+    // EOF
+    pair(&mut out, 0, "EOF");
+
+    DxfStoreyOutput {
+        storey_id: storey_id.to_string(),
+        storey_name,
+        dxf_content: out,
+        stats,
+    }
+}
+
+// ===========================================================================
+// SECTION WRITERS
+// ===========================================================================
+
+fn write_header_section(out: &mut String, opts: &DxfOptions, bbox: &BBox2D, handseed: &str) {
+    pair(out, 0, "SECTION");
+    pair(out, 2, "HEADER");
+
+    pair(out, 9, "$ACADVER");
+    pair(out, 1, "AC1024");
+
+    pair(out, 9, "$DWGCODEPAGE");
+    pair(out, 3, "ANSI_1252");
+
+    pair(out, 9, "$INSUNITS");
+    pair_i(out, 70, opts.units.insunits_code());
+
+    pair(out, 9, "$MEASUREMENT");
+    pair_i(out, 70, 1);
+
+    pair(out, 9, "$LTSCALE");
+    pair_f(out, 40, opts.units.scale_from_meters() * 0.5);
+
+    pair(out, 9, "$TEXTSTYLE");
+    pair(out, 7, &opts.text_style_name);
+
+    pair(out, 9, "$DIMSTYLE");
+    pair(out, 2, "DEBIM_DIM");
+
+    pair(out, 9, "$HANDSEED");
+    pair(out, 5, handseed);
+
+    let (min_x, min_y, max_x, max_y) = if bbox.initialized {
+        (bbox.min_x, bbox.min_y, bbox.max_x, bbox.max_y)
+    } else {
+        (0.0, 0.0, 10000.0, 10000.0)
+    };
+
+    pair(out, 9, "$EXTMIN");
+    pair_f(out, 10, min_x);
+    pair_f(out, 20, min_y);
+    pair_f(out, 30, 0.0);
+
+    pair(out, 9, "$EXTMAX");
+    pair_f(out, 10, max_x);
+    pair_f(out, 20, max_y);
+    pair_f(out, 30, 0.0);
+
+    pair(out, 0, "ENDSEC");
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_tables_section(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    opts: &DxfOptions,
+    bbox: &BBox2D,
+    vport_table_h: &str,
+    ltype_table_h: &str,
+    layer_table_h: &str,
+    style_table_h: &str,
+    view_table_h: &str,
+    ucs_table_h: &str,
+    appid_table_h: &str,
+    dimstyle_table_h: &str,
+    block_record_table_h: &str,
+    model_space_br_h: &str,
+    paper_space_br_h: &str,
+    door_block_br_h: &str,
+    window_block_br_h: &str,
+    std_style_h: &str,
+    thai_style_h: &str,
+    plotstyle_placeholder_h: &str,
+    dim_blocks: &[DimBlockDef],
+    anno_scale: f64,
+) {
+    pair(out, 0, "SECTION");
+    pair(out, 2, "TABLES");
+
+    // 1. VPORT (*Active centered on storey)
+    let cx = if bbox.initialized { 0.5 * (bbox.min_x + bbox.max_x) } else { 5000.0 };
+    let cy = if bbox.initialized { 0.5 * (bbox.min_y + bbox.max_y) } else { 5000.0 };
+    let vh = if bbox.initialized {
+        ((bbox.max_y - bbox.min_y).max(bbox.max_x - bbox.min_x) * 1.15).max(1000.0 * anno_scale)
+    } else {
+        12000.0
+    };
+    pair(out, 0, "TABLE");
+    pair(out, 2, "VPORT");
+    pair(out, 5, vport_table_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbSymbolTable");
+    pair_i(out, 70, 1);
+    {
+        let h = hgen.alloc();
+        pair(out, 0, "VPORT");
+        pair(out, 5, &h);
+        pair(out, 330, vport_table_h);
+        pair(out, 100, "AcDbSymbolTableRecord");
+        pair(out, 100, "AcDbViewportTableRecord");
+        pair(out, 2, "*Active");
+        pair_i(out, 70, 0);
+        pair_f(out, 10, 0.0);
+        pair_f(out, 20, 0.0);
+        pair_f(out, 11, 1.0);
+        pair_f(out, 21, 1.0);
+        pair_f(out, 12, cx);
+        pair_f(out, 22, cy);
+        pair_f(out, 40, vh);
+        pair_f(out, 41, 1.5);
+    }
+    pair(out, 0, "ENDTAB");
+
+    // 2. LTYPE
+    pair(out, 0, "TABLE");
+    pair(out, 2, "LTYPE");
+    pair(out, 5, ltype_table_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbSymbolTable");
+    pair_i(out, 70, 5);
+    write_ltype(out, hgen, ltype_table_h, "ByBlock", "", &[]);
+    write_ltype(out, hgen, ltype_table_h, "ByLayer", "", &[]);
+    write_ltype(out, hgen, ltype_table_h, "CONTINUOUS", "Solid line", &[]);
+    write_ltype(out, hgen, ltype_table_h, "DASHED", "Dashed __ __ __", &[0.5, -0.25]);
+    write_ltype(out, hgen, ltype_table_h, "CENTER", "Center ____ _ ____", &[1.25, -0.25, 0.25, -0.25]);
+    pair(out, 0, "ENDTAB");
+
+    // 3. LAYER
+    pair(out, 0, "TABLE");
+    pair(out, 2, "LAYER");
+    pair(out, 5, layer_table_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbSymbolTable");
+    pair_i(out, 70, STANDARD_LAYERS.len() as i32);
+    for lyr in STANDARD_LAYERS {
+        let h = hgen.alloc();
+        pair(out, 0, "LAYER");
+        pair(out, 5, &h);
+        pair(out, 330, layer_table_h);
+        pair(out, 100, "AcDbSymbolTableRecord");
+        pair(out, 100, "AcDbLayerTableRecord");
+        pair(out, 2, lyr.name);
+        pair_i(out, 70, 0);
+        pair_i(out, 62, lyr.color);
+        pair(out, 6, lyr.linetype);
+        pair_i(out, 370, lyr.lineweight);
+        pair(out, 390, plotstyle_placeholder_h);
+    }
+    pair(out, 0, "ENDTAB");
+
+    // 4. STYLE (Standard + Thai/Unicode TrueType .ttf style)
+    pair(out, 0, "TABLE");
+    pair(out, 2, "STYLE");
+    pair(out, 5, style_table_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbSymbolTable");
+    pair_i(out, 70, 2);
+    write_text_style(out, std_style_h, style_table_h, "Standard", "txt", None);
+    write_text_style(
+        out,
+        thai_style_h,
+        style_table_h,
+        &opts.text_style_name,
+        &opts.font_file,
+        Some(&opts.font_family),
+    );
+    pair(out, 0, "ENDTAB");
+
+    // 5. VIEW (empty)
+    pair(out, 0, "TABLE");
+    pair(out, 2, "VIEW");
+    pair(out, 5, view_table_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbSymbolTable");
+    pair_i(out, 70, 0);
+    pair(out, 0, "ENDTAB");
+
+    // 6. UCS (empty)
+    pair(out, 0, "TABLE");
+    pair(out, 2, "UCS");
+    pair(out, 5, ucs_table_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbSymbolTable");
+    pair_i(out, 70, 0);
+    pair(out, 0, "ENDTAB");
+
+    // 7. APPID (ACAD)
+    pair(out, 0, "TABLE");
+    pair(out, 2, "APPID");
+    pair(out, 5, appid_table_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbSymbolTable");
+    pair_i(out, 70, 1);
+    {
+        let h = hgen.alloc();
+        pair(out, 0, "APPID");
+        pair(out, 5, &h);
+        pair(out, 330, appid_table_h);
+        pair(out, 100, "AcDbSymbolTableRecord");
+        pair(out, 100, "AcDbRegAppTableRecord");
+        pair(out, 2, "ACAD");
+        pair_i(out, 70, 0);
+    }
+    pair(out, 0, "ENDTAB");
+
+    // 8. DIMSTYLE
+    pair(out, 0, "TABLE");
+    pair(out, 2, "DIMSTYLE");
+    pair(out, 5, dimstyle_table_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbSymbolTable");
+    pair_i(out, 70, 2);
+    pair(out, 100, "AcDbDimStyleTable");
+    write_dimstyle(out, hgen, dimstyle_table_h, "Standard", std_style_h, anno_scale, opts.units);
+    write_dimstyle(out, hgen, dimstyle_table_h, "DEBIM_DIM", thai_style_h, anno_scale, opts.units);
+    pair(out, 0, "ENDTAB");
+
+    // 9. BLOCK_RECORD
+    let total_br = 4 + dim_blocks.len();
+    pair(out, 0, "TABLE");
+    pair(out, 2, "BLOCK_RECORD");
+    pair(out, 5, block_record_table_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbSymbolTable");
+    pair_i(out, 70, total_br as i32);
+    write_block_record(out, model_space_br_h, block_record_table_h, "*Model_Space");
+    write_block_record(out, paper_space_br_h, block_record_table_h, "*Paper_Space");
+    write_block_record(out, door_block_br_h, block_record_table_h, "DEBIM_DOOR_1M");
+    write_block_record(out, window_block_br_h, block_record_table_h, "DEBIM_WINDOW_1M");
+    for db in dim_blocks {
+        write_block_record(out, &db.block_record_handle, block_record_table_h, &db.name);
+    }
+    pair(out, 0, "ENDTAB");
+
+    pair(out, 0, "ENDSEC");
+}
+
+fn write_ltype(out: &mut String, hgen: &mut HandleGen, owner: &str, name: &str, desc: &str, pattern: &[f64]) {
+    let h = hgen.alloc();
+    pair(out, 0, "LTYPE");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbSymbolTableRecord");
+    pair(out, 100, "AcDbLinetypeTableRecord");
+    pair(out, 2, name);
+    pair_i(out, 70, 0);
+    pair(out, 3, desc);
+    pair_i(out, 72, 65);
+    pair_i(out, 73, pattern.len() as i32);
+    let total_len: f64 = pattern.iter().map(|v| v.abs()).sum();
+    pair_f(out, 40, total_len);
+    for &seg in pattern {
+        pair_f(out, 49, seg);
+        pair_i(out, 74, 0);
+    }
+}
+
+fn write_text_style(
+    out: &mut String,
+    handle: &str,
+    owner: &str,
+    name: &str,
+    font_file: &str,
+    ttf_family: Option<&str>,
+) {
+    pair(out, 0, "STYLE");
+    pair(out, 5, handle);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbSymbolTableRecord");
+    pair(out, 100, "AcDbTextStyleTableRecord");
+    pair(out, 2, name);
+    pair_i(out, 70, 0);
+    pair_f(out, 40, 0.0);
+    pair_f(out, 41, 1.0);
+    pair_f(out, 50, 0.0);
+    pair_i(out, 71, 0);
+    pair_f(out, 42, 2.5);
+    pair(out, 3, font_file);
+    pair(out, 4, "");
+    if let Some(family) = ttf_family {
+        // Extended TrueType font metadata recognized by AutoCAD & CADCraft
+        pair(out, 1001, "ACAD");
+        pair(out, 1000, family);
+        pair_i(out, 1071, 34);
+    }
+}
+
+fn write_dimstyle(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    name: &str,
+    text_style_h: &str,
+    anno_scale: f64,
+    units: DxfUnits,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "DIMSTYLE");
+    pair(out, 105, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbSymbolTableRecord");
+    pair(out, 100, "AcDbDimStyleTableRecord");
+    pair(out, 2, name);
+    pair_i(out, 70, 0);
+    pair_f(out, 40, 1.0); // DIMSCALE
+    pair_f(out, 41, 120.0 * anno_scale); // DIMASZ
+    pair_f(out, 42, 100.0 * anno_scale); // DIMEXO
+    pair_f(out, 44, 120.0 * anno_scale); // DIMEXE
+    pair_f(out, 140, 180.0 * anno_scale); // DIMTXT
+    pair_f(out, 147, 80.0 * anno_scale); // DIMGAP
+    pair_i(out, 77, 1); // DIMTAD = above
+    pair_i(out, 271, units.dim_decimals()); // DIMDEC
+    pair(out, 340, text_style_h); // DIMTXSTY
+}
+
+fn write_block_record(out: &mut String, handle: &str, owner: &str, name: &str) {
+    pair(out, 0, "BLOCK_RECORD");
+    pair(out, 5, handle);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbSymbolTableRecord");
+    pair(out, 100, "AcDbBlockTableRecord");
+    pair(out, 2, name);
+}
+
+fn write_blocks_section(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    model_space_br_h: &str,
+    paper_space_br_h: &str,
+    door_block_br_h: &str,
+    window_block_br_h: &str,
+    dim_blocks: &[DimBlockDef],
+) {
+    pair(out, 0, "SECTION");
+    pair(out, 2, "BLOCKS");
+
+    // *Model_Space
+    write_empty_block(out, hgen, model_space_br_h, "*Model_Space");
+    // *Paper_Space
+    write_empty_block(out, hgen, paper_space_br_h, "*Paper_Space");
+
+    // DEBIM_DOOR_1M: unit 1.0 door leaf + 90 deg swing arc (origin at hinge)
+    write_block_begin(out, hgen, door_block_br_h, "DEBIM_DOOR_1M");
+    let leaf_pts = vec![(0.0, 0.0), (0.04, 0.0), (0.04, 1.0), (0.0, 1.0)];
+    write_lwpolyline(out, hgen, door_block_br_h, "0", &leaf_pts, true);
+    write_arc(out, hgen, door_block_br_h, "0", 0.0, 0.0, 1.0, 0.0, 90.0);
+    write_block_end(out, hgen, door_block_br_h);
+
+    // DEBIM_WINDOW_1M: unit 1.0 x 1.0 window centered at (0,0)
+    write_block_begin(out, hgen, window_block_br_h, "DEBIM_WINDOW_1M");
+    let frame_pts = vec![(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
+    write_lwpolyline(out, hgen, window_block_br_h, "0", &frame_pts, true);
+    write_line(out, hgen, window_block_br_h, "0", -0.5, -0.15, 0.5, -0.15);
+    write_line(out, hgen, window_block_br_h, "0", -0.5, 0.15, 0.5, 0.15);
+    write_block_end(out, hgen, window_block_br_h);
+
+    // Anonymous dimension geometry blocks (*D1, *D2, ...)
+    for db in dim_blocks {
+        write_block_begin(out, hgen, &db.block_record_handle, &db.name);
+        out.push_str(&db.body);
+        write_block_end(out, hgen, &db.block_record_handle);
+    }
+
+    pair(out, 0, "ENDSEC");
+}
+
+fn write_empty_block(out: &mut String, hgen: &mut HandleGen, owner_br: &str, name: &str) {
+    write_block_begin(out, hgen, owner_br, name);
+    write_block_end(out, hgen, owner_br);
+}
+
+fn write_block_begin(out: &mut String, hgen: &mut HandleGen, owner_br: &str, name: &str) {
+    let h = hgen.alloc();
+    pair(out, 0, "BLOCK");
+    pair(out, 5, &h);
+    pair(out, 330, owner_br);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, "0");
+    pair(out, 100, "AcDbBlockBegin");
+    pair(out, 2, name);
+    pair_i(out, 70, if name.starts_with("*D") { 1 } else { 0 });
+    pair_f(out, 10, 0.0);
+    pair_f(out, 20, 0.0);
+    pair_f(out, 30, 0.0);
+    pair(out, 3, name);
+    pair(out, 1, "");
+}
+
+fn write_block_end(out: &mut String, hgen: &mut HandleGen, owner_br: &str) {
+    let h = hgen.alloc();
+    pair(out, 0, "ENDBLK");
+    pair(out, 5, &h);
+    pair(out, 330, owner_br);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, "0");
+    pair(out, 100, "AcDbBlockEnd");
+}
+
+fn write_objects_section(
+    out: &mut String,
+    root_dict_h: &str,
+    group_dict_h: &str,
+    plotstyle_dict_h: &str,
+    plotstyle_placeholder_h: &str,
+) {
+    pair(out, 0, "SECTION");
+    pair(out, 2, "OBJECTS");
+
+    // Root DICTIONARY
+    pair(out, 0, "DICTIONARY");
+    pair(out, 5, root_dict_h);
+    pair(out, 330, "0");
+    pair(out, 100, "AcDbDictionary");
+    pair_i(out, 281, 1);
+    pair(out, 3, "ACAD_GROUP");
+    pair(out, 350, group_dict_h);
+    pair(out, 3, "ACAD_PLOTSTYLENAME");
+    pair(out, 350, plotstyle_dict_h);
+
+    // ACAD_GROUP dictionary
+    pair(out, 0, "DICTIONARY");
+    pair(out, 5, group_dict_h);
+    pair(out, 330, root_dict_h);
+    pair(out, 100, "AcDbDictionary");
+    pair_i(out, 281, 1);
+
+    // ACAD_PLOTSTYLENAME dictionary with default Normal placeholder
+    pair(out, 0, "ACDBDICTIONARYWDFLT");
+    pair(out, 5, plotstyle_dict_h);
+    pair(out, 330, root_dict_h);
+    pair(out, 100, "AcDbDictionary");
+    pair_i(out, 281, 1);
+    pair(out, 3, "Normal");
+    pair(out, 350, plotstyle_placeholder_h);
+    pair(out, 100, "AcDbDictionaryWithDefault");
+    pair(out, 340, plotstyle_placeholder_h);
+
+    pair(out, 0, "ACDBPLACEHOLDER");
+    pair(out, 5, plotstyle_placeholder_h);
+    pair(out, 330, plotstyle_dict_h);
+
+    pair(out, 0, "ENDSEC");
+}
+
+// ===========================================================================
+// ENTITY WRITERS
+// ===========================================================================
+
+fn write_line(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "LINE");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbLine");
+    pair_f(out, 10, x1);
+    pair_f(out, 20, y1);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 11, x2);
+    pair_f(out, 21, y2);
+    pair_f(out, 31, 0.0);
+}
+
+fn write_circle(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "CIRCLE");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbCircle");
+    pair_f(out, 10, cx);
+    pair_f(out, 20, cy);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 40, radius);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_arc(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    start_deg: f64,
+    end_deg: f64,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "ARC");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbCircle");
+    pair_f(out, 10, cx);
+    pair_f(out, 20, cy);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 40, radius);
+    pair(out, 100, "AcDbArc");
+    pair_f(out, 50, start_deg);
+    pair_f(out, 51, end_deg);
+}
+
+fn write_lwpolyline(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    pts: &[(f64, f64)],
+    closed: bool,
+) {
+    if pts.len() < 2 {
+        return;
+    }
+    let h = hgen.alloc();
+    pair(out, 0, "LWPOLYLINE");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbPolyline");
+    pair_i(out, 90, pts.len() as i32);
+    pair_i(out, 70, if closed { 1 } else { 0 });
+    for &(x, y) in pts {
+        pair_f(out, 10, x);
+        pair_f(out, 20, y);
+    }
+}
+
+fn write_solid_hatch(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    pts: &[(f64, f64)],
+) {
+    if pts.len() < 3 {
+        return;
+    }
+    let h = hgen.alloc();
+    pair(out, 0, "HATCH");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbHatch");
+    pair_f(out, 10, 0.0);
+    pair_f(out, 20, 0.0);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 210, 0.0);
+    pair_f(out, 220, 0.0);
+    pair_f(out, 230, 1.0);
+    pair(out, 2, "SOLID");
+    pair_i(out, 70, 1); // solid fill flag
+    pair_i(out, 71, 0); // non-associative
+    pair_i(out, 91, 1); // 1 boundary path
+    // Polyline boundary path (bit 2 = polyline)
+    pair_i(out, 92, 2);
+    pair_i(out, 72, 0); // no bulge
+    pair_i(out, 73, 1); // closed
+    pair_i(out, 93, pts.len() as i32);
+    for &(x, y) in pts {
+        pair_f(out, 10, x);
+        pair_f(out, 20, y);
+    }
+    pair_i(out, 97, 0); // 0 source boundary objects
+    pair_i(out, 75, 0); // normal hatch style
+    pair_i(out, 76, 1); // predefined pattern
+    pair_i(out, 98, 0); // 0 seed points
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_insert(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    block_name: &str,
+    x: f64,
+    y: f64,
+    scale_x: f64,
+    scale_y: f64,
+    rotation_deg: f64,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "INSERT");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbBlockReference");
+    pair(out, 2, block_name);
+    pair_f(out, 10, x);
+    pair_f(out, 20, y);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 41, scale_x);
+    pair_f(out, 42, scale_y);
+    pair_f(out, 43, 1.0);
+    pair_f(out, 50, rotation_deg);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_text_centered(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    style: &str,
+    x: f64,
+    y: f64,
+    height: f64,
+    text: &str,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "TEXT");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbText");
+    pair_f(out, 10, x);
+    pair_f(out, 20, y);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 40, height);
+    pair(out, 1, text);
+    pair(out, 7, style);
+    pair_i(out, 72, 1); // Horizontal center
+    pair_f(out, 11, x);
+    pair_f(out, 21, y);
+    pair_f(out, 31, 0.0);
+    pair(out, 100, "AcDbText");
+    pair_i(out, 73, 2); // Vertical middle
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_mtext(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    style: &str,
+    x: f64,
+    y: f64,
+    height: f64,
+    text: &str,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "MTEXT");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbMText");
+    pair_f(out, 10, x);
+    pair_f(out, 20, y);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 40, height);
+    pair_f(out, 41, 0.0); // no fixed wrap box
+    pair_i(out, 71, 5); // Middle Center attachment
+    pair_i(out, 72, 1); // Left-to-right
+    pair(out, 1, text);
+    pair(out, 7, style);
+}
+
+/// Emits a native rotated linear `DIMENSION` entity AND its pre-rendered anonymous `*D<n>` block
+/// so both AutoCAD and CADCraft display it accurately on open while keeping it natively editable.
+#[allow(clippy::too_many_arguments)]
+fn emit_linear_dimension(
+    entities: &mut String,
+    dim_blocks: &mut Vec<DimBlockDef>,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    style: &str,
+    dim_idx: usize,
+    p1: (f64, f64),
+    p2: (f64, f64),
+    dim_line_pt: (f64, f64),
+    vertical: bool,
+    anno_scale: f64,
+    units: DxfUnits,
+) {
+    let block_name = format!("*D{}", dim_idx);
+    let block_br_h = hgen.alloc();
+
+    let (d1, d2, mid, value, rot_deg) = if vertical {
+        let x = dim_line_pt.0;
+        let d1 = (x, p1.1);
+        let d2 = (x, p2.1);
+        let mid = (x - 140.0 * anno_scale, 0.5 * (p1.1 + p2.1));
+        let val = (p2.1 - p1.1).abs();
+        (d1, d2, mid, val, 90.0)
+    } else {
+        let y = dim_line_pt.1;
+        let d1 = (p1.0, y);
+        let d2 = (p2.0, y);
+        let mid = (0.5 * (p1.0 + p2.0), y + 140.0 * anno_scale);
+        let val = (p2.0 - p1.0).abs();
+        (d1, d2, mid, val, 0.0)
+    };
+
+    let label = match units {
+        DxfUnits::Mm => format!("{:.0}", value.round()),
+        DxfUnits::M => format!("{:.2}", value),
+    };
+
+    // Build pre-rendered geometry inside *D<n> block
+    let mut blk_body = String::with_capacity(512);
+    let tick = 80.0 * anno_scale;
+    // Extension lines
+    write_line(&mut blk_body, hgen, &block_br_h, "0", p1.0, p1.1, d1.0, d1.1);
+    write_line(&mut blk_body, hgen, &block_br_h, "0", p2.0, p2.1, d2.0, d2.1);
+    // Dimension line
+    write_line(&mut blk_body, hgen, &block_br_h, "0", d1.0, d1.1, d2.0, d2.1);
+    // Architectural 45-degree ticks at endpoints
+    write_line(&mut blk_body, hgen, &block_br_h, "0", d1.0 - tick, d1.1 - tick, d1.0 + tick, d1.1 + tick);
+    write_line(&mut blk_body, hgen, &block_br_h, "0", d2.0 - tick, d2.1 - tick, d2.0 + tick, d2.1 + tick);
+    // Dimension text
+    write_mtext(
+        &mut blk_body,
+        hgen,
+        &block_br_h,
+        "0",
+        style,
+        mid.0,
+        mid.1,
+        180.0 * anno_scale,
+        &label,
+    );
+
+    dim_blocks.push(DimBlockDef {
+        name: block_name.clone(),
+        block_record_handle: block_br_h,
+        body: blk_body,
+    });
+
+    // Emit DIMENSION entity in model space
+    let h = hgen.alloc();
+    pair(entities, 0, "DIMENSION");
+    pair(entities, 5, &h);
+    pair(entities, 330, owner);
+    pair(entities, 100, "AcDbEntity");
+    pair(entities, 8, layer);
+    pair(entities, 100, "AcDbDimension");
+    pair(entities, 2, &block_name);
+    pair_f(entities, 10, d2.0);
+    pair_f(entities, 20, d2.1);
+    pair_f(entities, 30, 0.0);
+    pair_f(entities, 11, mid.0);
+    pair_f(entities, 21, mid.1);
+    pair_f(entities, 31, 0.0);
+    pair_i(entities, 70, 32); // Rotated/linear dimension + unique block flag
+    pair_i(entities, 71, 5); // Middle center attachment
+    pair(entities, 3, "DEBIM_DIM");
+    pair(entities, 100, "AcDbAlignedDimension");
+    pair_f(entities, 13, p1.0);
+    pair_f(entities, 23, p1.1);
+    pair_f(entities, 33, 0.0);
+    pair_f(entities, 14, p2.0);
+    pair_f(entities, 24, p2.1);
+    pair_f(entities, 34, 0.0);
+    pair_f(entities, 50, rot_deg);
+    pair(entities, 100, "AcDbRotatedDimension");
+}
+
+// ===========================================================================
+// GEOMETRY HELPERS
+// ===========================================================================
+
+fn emit_radial_grid(
+    entities: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    rg: &RadialGrid,
+    u: f64,
+    ext: f64,
+    bbox: &mut BBox2D,
+) {
+    let ox = rg.origin[0] * u;
+    let oy = rg.origin[1] * u;
+    let max_r = rg.axes_r.values().copied().fold(0.0_f64, f64::max) * u;
+
+    for &r in rg.axes_r.values() {
+        let ru = r * u;
+        if ru > 1e-6 {
+            write_circle(entities, hgen, owner, "A-GRID", ox, oy, ru);
+            bbox.include(ox - ru, oy - ru);
+            bbox.include(ox + ru, oy + ru);
+        }
+    }
+    for &theta_deg in rg.axes_theta.values() {
+        let rad = theta_deg.to_radians();
+        let ex = ox + (max_r + ext) * rad.cos();
+        let ey = oy + (max_r + ext) * rad.sin();
+        write_line(entities, hgen, owner, "A-GRID", ox, oy, ex, ey);
+        bbox.include(ex, ey);
+    }
+}
+
+/// Computes the 4 corners of a thick wall/curtain-wall segment centered on `(x1,y1)->(x2,y2)`.
+fn segment_rect(x1: f64, y1: f64, x2: f64, y2: f64, thickness: f64) -> Option<Vec<(f64, f64)>> {
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1e-6 {
+        return None;
+    }
+    let nx = -dy / len * (thickness * 0.5);
+    let ny = dx / len * (thickness * 0.5);
+    Some(vec![
+        (x1 + nx, y1 + ny),
+        (x2 + nx, y2 + ny),
+        (x2 - nx, y2 - ny),
+        (x1 - nx, y1 - ny),
+    ])
+}
+
+/// Computes the 4 corners of a rectangle centered at `(cx, cy)` rotated by `rotation_deg`.
+fn rect_corners(cx: f64, cy: f64, w: f64, d: f64, rotation_deg: f64) -> Vec<(f64, f64)> {
+    let hw = w * 0.5;
+    let hd = d * 0.5;
+    let rad = rotation_deg.to_radians();
+    let cos = rad.cos();
+    let sin = rad.sin();
+    let local = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)];
+    local
+        .iter()
+        .map(|&(lx, ly)| (cx + lx * cos - ly * sin, cy + lx * sin + ly * cos))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse_manifest_str;
+    use crate::spatial::resolve_manifest;
+
+    const SAMPLE_THAI_YAML: &str = r#"
+project:
+  id: TH-HOUSE-01
+  name: บ้านพักอาศัย 2 ชั้น
+spatial_structure:
+  storeys:
+    - id: L1
+      name: ชั้น 1
+      elevation: 0.0
+      height: 3.2
+    - id: L2
+      name: ชั้น 2
+      elevation: 3.2
+      height: 3.0
+grids:
+  axes_x: { A: 0.0, B: 4.0, C: 8.0 }
+  axes_y: { "1": 0.0, "2": 5.0 }
+elements:
+  - class: IfcColumn
+    tag: C1
+    profile: { shape: BOX, width: 0.25, depth: 0.25 }
+    placement: { grid: ["A", "1"], base_storey: L1 }
+  - class: IfcWall
+    tag: W1
+    thickness: 0.15
+    placement: { from_grid: ["A", "1"], to_grid: ["C", "1"], storey: L1 }
+  - class: IfcDoor
+    tag: D1
+    host_wall: W1
+    overall_width: 0.90
+    overall_height: 2.05
+    placement: { storey: L1 }
+  - class: IfcSpace
+    tag: RM1
+    name: ห้องน้ำ
+    placement:
+      storey: L1
+      boundary: [["A", "1"], ["B", "1"], ["B", "2"], ["A", "2"]]
+  - class: IfcColumn
+    tag: C2
+    profile: { shape: BOX, width: 0.25, depth: 0.25 }
+    placement: { grid: ["B", "2"], base_storey: L2 }
+"#;
+
+    #[test]
+    fn test_compile_all_storeys_produces_one_dxf_per_storey() {
+        let manifest = parse_manifest_str(SAMPLE_THAI_YAML).expect("parse yaml");
+        let resolved = resolve_manifest(&manifest);
+        let outputs = compile_all_storeys_to_dxf(&resolved, &DxfOptions::default());
+
+        assert_eq!(outputs.len(), 2);
+        assert_eq!(outputs[0].storey_id, "L1");
+        assert_eq!(outputs[1].storey_id, "L2");
+
+        let l1 = &outputs[0].dxf_content;
+        assert!(l1.contains("AC1024"));
+        assert!(l1.contains("THSarabunNew.ttf"));
+        assert!(l1.contains("TH Sarabun New"));
+        assert!(l1.contains("ห้องน้ำ\\P20.0 m²"));
+        assert!(l1.contains("DEBIM_DOOR_1M"));
+        assert!(l1.contains("DIMENSION"));
+        assert!(l1.contains("HATCH"));
+        assert!(l1.ends_with("EOF\n"));
+        assert_eq!(outputs[0].stats.columns, 1);
+        assert_eq!(outputs[0].stats.walls, 1);
+        assert_eq!(outputs[0].stats.openings, 1);
+        assert_eq!(outputs[0].stats.spaces, 1);
+
+        // L2 should only have C2, not L1's wall or room
+        let l2 = &outputs[1].dxf_content;
+        assert_eq!(outputs[1].stats.columns, 1);
+        assert_eq!(outputs[1].stats.walls, 0);
+        assert!(!l2.contains("ห้องน้ำ"));
+    }
+}

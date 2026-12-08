@@ -28,6 +28,29 @@ fn main() {
         Commands::Compile { manifest, output, backend, strict } => {
             commands::execute_compile(&manifest, &output, &backend, strict)
         }
+        Commands::Dxf {
+            manifest,
+            output,
+            storey,
+            units,
+            font,
+            font_family,
+            scale,
+            no_hatch,
+            no_dims,
+            strict,
+        } => commands::execute_dxf(
+            &manifest,
+            &output,
+            storey.as_deref(),
+            &units,
+            &font,
+            font_family.as_deref(),
+            scale,
+            no_hatch,
+            no_dims,
+            strict,
+        ),
         Commands::Diff { base, target, prices, format } => {
             commands::execute_diff(&base, &target, prices.as_deref(), &format)
         }

@@ -51,6 +51,8 @@ pub mod ir;
 pub mod compliance;
 #[cfg(feature = "step-writer")]
 pub mod step_writer;
+#[cfg(feature = "dxf-writer")]
+pub mod dxf_writer;
 #[cfg(feature = "diff")]
 pub mod diff;
 #[cfg(feature = "calc")]
@@ -75,6 +77,8 @@ pub use ir::*;
 pub use compliance::*;
 #[cfg(feature = "step-writer")]
 pub use step_writer::*;
+#[cfg(feature = "dxf-writer")]
+pub use dxf_writer::*;
 #[cfg(feature = "diff")]
 pub use diff::*;
 #[cfg(feature = "calc")]
