@@ -7,6 +7,7 @@ const KNOWN_ELEMENT_CLASSES: &[&str] = &[
     "IfcColumn",
     "IfcBeam",
     "IfcWall",
+    "IfcCurtainWall",
     "IfcSlab",
     "IfcSpace",
     "IfcRoof",
@@ -18,6 +19,56 @@ const KNOWN_ELEMENT_CLASSES: &[&str] = &[
     "IfcFurniture",
     "IfcFurnishingElement",
     "IfcBuildingElementProxy",
+    "IfcGeographicElement",
+    "IfcMember",
+    "IfcStairFlight",
+    "IfcRamp",
+    "IfcRailing",
+    "IfcPlate",
+    "IfcChimney",
+    "IfcPipeSegment",
+    "IfcCableCarrierSegment",
+    "IfcDuctSegment",
+    "IfcSanitaryTerminal",
+    "IfcWasteTerminal",
+    "IfcDistributionBoard",
+    "IfcElectricDistributionBoard",
+    "IfcLightFixture",
+    "IfcSwitchingDevice",
+    "IfcOutlet",
+    "IfcAirTerminal",
+    "IfcDamper",
+    "IfcFlowController",
+    "IfcUnitaryEquipment",
+    "IfcDistributionFlowElement",
+    "IfcDistributionChamberElement",
+    "IfcEnergyConversionDevice",
+    "IfcFlowMovingDevice",
+    "IfcEarthworksElement",
+    "IfcEarthworksCut",
+    "IfcEarthworksFill",
+    "IfcGeotechnicalStratum",
+    "IfcSoil",
+    "IfcRetainingWall",
+    "IfcAlignment",
+    "IfcRoad",
+    "IfcPavement",
+    "IfcKerb",
+    "IfcImpactProtectionDevice",
+    "IfcBridge",
+    "IfcRailway",
+    "IfcRailwayPart",
+    "IfcTrackElement",
+    "IfcBridgePart",
+    "IfcBearing",
+    "IfcDiscreteAccessory",
+    "IfcMarineFacility",
+    "IfcMarinePart",
+    "IfcMooringDevice",
+    "IfcNavigationElement",
+    "IfcFacilityPart",
+    "IfcRoadPart",
+    "IfcCustomElement",
     "ComponentInstance",
     "Component",
     "IfcElementAssembly",
@@ -606,10 +657,10 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
             let sug = suggest_closest(&elem.class, KNOWN_ELEMENT_CLASSES.iter().copied());
             let hint = match &sug {
                 Some(s) => format!(
-                    "Did you mean '{}'? Supported classes include IfcColumn, IfcBeam, IfcWall, IfcSlab, IfcSpace, IfcRoof, IfcStair, IfcDoor, IfcWindow.",
+                    "Did you mean '{}'? Supported classes include IfcColumn, IfcBeam, IfcWall, IfcCurtainWall, IfcSlab, IfcSpace, IfcRoof, IfcStair, IfcDoor, IfcWindow.",
                     s
                 ),
-                None => "Use a valid IFC4 class (IfcColumn, IfcBeam, IfcWall, IfcSlab, IfcSpace, IfcRoof, IfcStair, IfcDoor, IfcWindow).".to_string(),
+                None => "Use a valid IFC4 class (IfcColumn, IfcBeam, IfcWall, IfcCurtainWall, IfcSlab, IfcSpace, IfcRoof, IfcStair, IfcDoor, IfcWindow).".to_string(),
             };
             diags.push(
                 Diagnostic::new(
@@ -762,7 +813,7 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
         let Some(placement) = &elem.placement else {
             if matches!(
                 elem.class.as_str(),
-                "IfcColumn" | "IfcBeam" | "IfcWall" | "IfcSlab" | "IfcSpace" | "IfcRoof"
+                "IfcColumn" | "IfcBeam" | "IfcWall" | "IfcCurtainWall" | "IfcSlab" | "IfcSpace" | "IfcRoof"
             ) {
                 diags.push(Diagnostic::new(
                     "E106_MISSING_PLACEMENT",
@@ -838,7 +889,7 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
                     ));
                 }
             }
-            "IfcBeam" | "IfcWall" => {
+            "IfcBeam" | "IfcWall" | "IfcCurtainWall" => {
                 let p1_opt: Option<[f64; 2]> = if let Some(fp) = &placement.from_pos {
                     if fp.len() >= 2 {
                         Some([fp[0], fp[1]])

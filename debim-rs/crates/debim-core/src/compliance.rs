@@ -290,12 +290,48 @@ pub fn check_clashes_with_threshold(
         });
     }
 
+    let mut beam_dirs: HashMap<String, [f64; 2]> = HashMap::new();
+    for b in beams {
+        let dx = b.end[0] - b.start[0];
+        let dy = b.end[1] - b.start[1];
+        let len = (dx * dx + dy * dy).sqrt().max(1e-6);
+        beam_dirs.insert(b.tag.clone(), [dx / len, dy / len]);
+    }
+    let mut wall_dirs: HashMap<String, [f64; 2]> = HashMap::new();
+    for w in walls {
+        let dx = w.end[0] - w.start[0];
+        let dy = w.end[1] - w.start[1];
+        let len = (dx * dx + dy * dy).sqrt().max(1e-6);
+        wall_dirs.insert(w.tag.clone(), [dx / len, dy / len]);
+    }
+
+    let is_intentional_junction = |a: &BoundingBox3D, b: &BoundingBox3D| -> bool {
+        if a.class != b.class {
+            return false;
+        }
+        let dir_map = match a.class.as_str() {
+            "IfcBeam" => &beam_dirs,
+            "IfcWall" => &wall_dirs,
+            _ => return false,
+        };
+        if let (Some(d1), Some(d2)) = (dir_map.get(&a.tag), dir_map.get(&b.tag)) {
+            let dot = (d1[0] * d2[0] + d1[1] * d2[1]).abs();
+            // Non-collinear beams (cross/tee) or walls (L-corner/T-junction)
+            dot < 0.7
+        } else {
+            false
+        }
+    };
+
     let mut issues = Vec::new();
     let n = bboxes.len();
     for i in 0..n {
         for j in (i + 1)..n {
             // Check clash only between same classes (e.g. duplicate elements) or unexpected intersections
             if bboxes[i].intersects(&bboxes[j]) {
+                if is_intentional_junction(&bboxes[i], &bboxes[j]) {
+                    continue;
+                }
                 // If two identical classes intersect heavily, it's likely a duplicate placement
                 let overlap_x = (bboxes[i].max[0].min(bboxes[j].max[0]) - bboxes[i].min[0].max(bboxes[j].min[0])).max(0.0);
                 let overlap_y = (bboxes[i].max[1].min(bboxes[j].max[1]) - bboxes[i].min[1].max(bboxes[j].min[1])).max(0.0);

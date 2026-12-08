@@ -90,6 +90,10 @@ pub struct QtoItem {
     pub concrete_m3: f64,
     pub formwork_m2: f64,
     pub rebar_kg: f64,
+    #[serde(default)]
+    pub steel_kg: f64,
+    #[serde(default)]
+    pub glazing_area_m2: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -115,6 +119,10 @@ pub struct QtoSummary {
     pub total_plaster_m2: f64,
     #[serde(default)]
     pub total_paint_liters: f64,
+    #[serde(default)]
+    pub total_steel_kg: f64,
+    #[serde(default)]
+    pub total_glazing_area_m2: f64,
     pub items: Vec<QtoItem>,
 }
 
@@ -136,6 +144,51 @@ pub fn calculate_qto(resolved: &ResolvedManifest) -> QtoSummary {
     calculate_qto_with_formulas(resolved, &QtoFormulas::default())
 }
 
+fn classify_material(material_id: &str, categories: &HashMap<String, String>) -> &'static str {
+    if let Some(cat) = categories.get(material_id) {
+        let c = cat.trim().to_lowercase();
+        if !c.is_empty() {
+            if c.contains("steel") {
+                return "steel";
+            }
+            if c.contains("alum") || c.contains("metal") {
+                return "metal";
+            }
+            if c.contains("glass") || c.contains("glaz") {
+                return "glass";
+            }
+            if c.contains("water") || c.contains("liquid") {
+                return "water";
+            }
+            if c.contains("timber") || c.contains("wood") {
+                return "timber";
+            }
+            if c.contains("masonry") || c.contains("brick") {
+                return "masonry";
+            }
+            if c.contains("concrete") || c.contains("conc") {
+                return "concrete";
+            }
+        }
+    }
+    let up = material_id.to_uppercase();
+    if up.contains("STEEL") {
+        "steel"
+    } else if up.contains("ALUM") || up.contains("METAL") {
+        "metal"
+    } else if up.contains("GLASS") || up.contains("GLAZ") {
+        "glass"
+    } else if up.contains("WATER") || up.contains("POND") {
+        "water"
+    } else if up.contains("TIMBER") || up.contains("WOOD") {
+        "timber"
+    } else if up.contains("BRICK") || up.contains("MASONRY") {
+        "masonry"
+    } else {
+        "concrete"
+    }
+}
+
 pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFormulas) -> QtoSummary {
     let mut summary = QtoSummary {
         schema_version: crate::default_json_schema_version(),
@@ -155,15 +208,25 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
 
     // 1. Columns
     for col in &resolved.columns {
+        let mat_kind = classify_material(&col.material, &resolved.material_categories);
         let raw_vol = col.width * col.depth * col.height;
         let raw_form = 2.0 * (col.width + col.depth) * col.height;
-        let vol = raw_vol * conc_mult;
-        let form = raw_form * form_mult;
-        let rebar = raw_vol * rebar_ratio("IfcColumn", 160.0) * rebar_mult;
+        let (vol, form, rebar, steel_kg) = match mat_kind {
+            "steel" => (0.0, 0.0, 0.0, raw_vol * 7850.0),
+            "metal" => (0.0, 0.0, 0.0, raw_vol * 2700.0),
+            "glass" | "water" | "timber" => (0.0, 0.0, 0.0, 0.0),
+            _ => (
+                raw_vol * conc_mult,
+                raw_form * form_mult,
+                raw_vol * rebar_ratio("IfcColumn", 160.0) * rebar_mult,
+                0.0,
+            ),
+        };
 
         summary.total_concrete_m3 += vol;
         summary.total_formwork_m2 += form;
         summary.total_rebar_kg += rebar;
+        summary.total_steel_kg += steel_kg;
 
         summary.items.push(QtoItem {
             tag: col.tag.clone(),
@@ -176,20 +239,32 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             concrete_m3: vol,
             formwork_m2: form,
             rebar_kg: rebar,
+            steel_kg,
+            glazing_area_m2: 0.0,
         });
     }
 
     // 2. Beams
     for beam in &resolved.beams {
+        let mat_kind = classify_material(&beam.material, &resolved.material_categories);
         let raw_vol = beam.width * beam.depth * beam.length;
         let raw_form = (2.0 * beam.depth + beam.width) * beam.length;
-        let vol = raw_vol * conc_mult;
-        let form = raw_form * form_mult;
-        let rebar = raw_vol * rebar_ratio("IfcBeam", 180.0) * rebar_mult;
+        let (vol, form, rebar, steel_kg) = match mat_kind {
+            "steel" => (0.0, 0.0, 0.0, raw_vol * 7850.0),
+            "metal" => (0.0, 0.0, 0.0, raw_vol * 2700.0),
+            "glass" | "water" | "timber" => (0.0, 0.0, 0.0, 0.0),
+            _ => (
+                raw_vol * conc_mult,
+                raw_form * form_mult,
+                raw_vol * rebar_ratio("IfcBeam", 180.0) * rebar_mult,
+                0.0,
+            ),
+        };
 
         summary.total_concrete_m3 += vol;
         summary.total_formwork_m2 += form;
         summary.total_rebar_kg += rebar;
+        summary.total_steel_kg += steel_kg;
 
         summary.items.push(QtoItem {
             tag: beam.tag.clone(),
@@ -202,11 +277,14 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             concrete_m3: vol,
             formwork_m2: form,
             rebar_kg: rebar,
+            steel_kg,
+            glazing_area_m2: 0.0,
         });
     }
 
     // 3. Walls (with opening deduction + masonry/plaster/paint derived quantities)
     for wall in &resolved.walls {
+        let mat_kind = classify_material(&wall.material, &resolved.material_categories);
         let opening_area: f64 = resolved
             .openings
             .iter()
@@ -217,22 +295,38 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
         let net_area = (wall.height * wall.length - opening_area).max(0.0);
         let raw_vol = wall.thickness * net_area;
         let raw_form = 2.0 * net_area;
-        let vol = raw_vol * conc_mult;
-        let form = raw_form * form_mult;
-        let rebar = raw_vol * rebar_ratio("IfcWall", 80.0) * rebar_mult;
+
+        let (vol, form, rebar, steel_kg, glazing_area) = match mat_kind {
+            "glass" => (0.0, 0.0, 0.0, 0.0, net_area),
+            "steel" => (0.0, 0.0, 0.0, raw_vol * 7850.0, 0.0),
+            "metal" => (0.0, 0.0, 0.0, raw_vol * 2700.0, 0.0),
+            "water" | "timber" => (0.0, 0.0, 0.0, 0.0, 0.0),
+            "masonry" => (0.0, 0.0, 0.0, 0.0, 0.0),
+            _ => (
+                raw_vol * conc_mult,
+                raw_form * form_mult,
+                raw_vol * rebar_ratio("IfcWall", 80.0) * rebar_mult,
+                0.0,
+                0.0,
+            ),
+        };
 
         summary.total_concrete_m3 += vol;
         summary.total_formwork_m2 += form;
         summary.total_rebar_kg += rebar;
-        summary.total_wall_net_area_m2 += net_area;
+        summary.total_steel_kg += steel_kg;
+        summary.total_glazing_area_m2 += glazing_area;
 
-        let plaster_area = net_area * formulas.wall_masonry.plaster_sides;
-        summary.total_bricks_pcs += net_area * formulas.wall_masonry.bricks_per_sqm;
-        summary.total_mortar_m3 += net_area * formulas.wall_masonry.mortar_m3_per_sqm;
-        summary.total_plaster_m2 += plaster_area;
-        if formulas.wall_masonry.paint_m2_per_liter > 0.0 {
-            summary.total_paint_liters +=
-                (plaster_area * formulas.wall_masonry.paint_coats) / formulas.wall_masonry.paint_m2_per_liter;
+        if mat_kind == "concrete" || mat_kind == "masonry" {
+            summary.total_wall_net_area_m2 += net_area;
+            let plaster_area = net_area * formulas.wall_masonry.plaster_sides;
+            summary.total_bricks_pcs += net_area * formulas.wall_masonry.bricks_per_sqm;
+            summary.total_mortar_m3 += net_area * formulas.wall_masonry.mortar_m3_per_sqm;
+            summary.total_plaster_m2 += plaster_area;
+            if formulas.wall_masonry.paint_m2_per_liter > 0.0 {
+                summary.total_paint_liters +=
+                    (plaster_area * formulas.wall_masonry.paint_coats) / formulas.wall_masonry.paint_m2_per_liter;
+            }
         }
 
         summary.items.push(QtoItem {
@@ -246,21 +340,55 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             concrete_m3: vol,
             formwork_m2: form,
             rebar_kg: rebar,
+            steel_kg,
+            glazing_area_m2: glazing_area,
+        });
+    }
+
+    // 3b. Curtain Walls (always glazing / metal, never concrete or masonry)
+    for cw in &resolved.curtain_walls {
+        let area = cw.length * cw.height;
+        summary.total_glazing_area_m2 += area;
+        summary.items.push(QtoItem {
+            tag: cw.tag.clone(),
+            class: "IfcCurtainWall".to_string(),
+            storey: cw.storey.clone(),
+            material: cw.material.clone(),
+            length_m: cw.length,
+            area_m2: area,
+            perimeter_m: 2.0 * (cw.length + cw.height),
+            concrete_m3: 0.0,
+            formwork_m2: 0.0,
+            rebar_kg: 0.0,
+            steel_kg: 0.0,
+            glazing_area_m2: area,
         });
     }
 
     // 4. Slabs
     for slab in &resolved.slabs {
+        let mat_kind = classify_material(&slab.material, &resolved.material_categories);
         let raw_vol = slab.area * slab.thickness;
         let raw_form = slab.area;
-        let vol = raw_vol * conc_mult;
-        let form = raw_form * form_mult;
-        let rebar = raw_vol * rebar_ratio("IfcSlab", 100.0) * rebar_mult;
+        let (vol, form, rebar, steel_kg) = match mat_kind {
+            "water" | "glass" | "timber" => (0.0, 0.0, 0.0, 0.0),
+            "steel" => (0.0, 0.0, 0.0, raw_vol * 7850.0),
+            "metal" => (0.0, 0.0, 0.0, raw_vol * 2700.0),
+            _ => (
+                raw_vol * conc_mult,
+                raw_form * form_mult,
+                raw_vol * rebar_ratio("IfcSlab", 100.0) * rebar_mult,
+                0.0,
+            ),
+        };
 
         summary.total_concrete_m3 += vol;
         summary.total_formwork_m2 += form;
         summary.total_rebar_kg += rebar;
-        summary.total_slab_area_m2 += slab.area;
+        summary.total_steel_kg += steel_kg;
+        if mat_kind != "water" {
+            summary.total_slab_area_m2 += slab.area;
+        }
 
         summary.items.push(QtoItem {
             tag: slab.tag.clone(),
@@ -273,20 +401,32 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             concrete_m3: vol,
             formwork_m2: form,
             rebar_kg: rebar,
+            steel_kg,
+            glazing_area_m2: 0.0,
         });
     }
 
     // 5. Stairs
     for stair in &resolved.stairs {
+        let mat_kind = classify_material(&stair.material, &resolved.material_categories);
         let raw_vol = stair.concrete_volume;
         let raw_form = raw_vol * formulas.stair_formwork_m2_per_m3;
-        let vol = raw_vol * conc_mult;
-        let form = raw_form * form_mult;
-        let rebar = raw_vol * rebar_ratio("IfcStair", 120.0) * rebar_mult;
+        let (vol, form, rebar, steel_kg) = match mat_kind {
+            "steel" => (0.0, 0.0, 0.0, raw_vol * 7850.0),
+            "metal" => (0.0, 0.0, 0.0, raw_vol * 2700.0),
+            "timber" | "glass" | "water" => (0.0, 0.0, 0.0, 0.0),
+            _ => (
+                raw_vol * conc_mult,
+                raw_form * form_mult,
+                raw_vol * rebar_ratio("IfcStair", 120.0) * rebar_mult,
+                0.0,
+            ),
+        };
 
         summary.total_concrete_m3 += vol;
         summary.total_formwork_m2 += form;
         summary.total_rebar_kg += rebar;
+        summary.total_steel_kg += steel_kg;
 
         summary.items.push(QtoItem {
             tag: stair.tag.clone(),
@@ -299,6 +439,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             concrete_m3: vol,
             formwork_m2: form,
             rebar_kg: rebar,
+            steel_kg,
+            glazing_area_m2: 0.0,
         });
     }
 
@@ -319,12 +461,159 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             concrete_m3: 0.0,
             formwork_m2: roof.actual_area,
             rebar_kg: steel_weight,
+            steel_kg: 0.0,
+            glazing_area_m2: 0.0,
         });
     }
 
     // 7. Spaces (gross floor area)
     for sp in &resolved.spaces {
         summary.total_space_area_m2 += sp.area;
+        summary.items.push(QtoItem {
+            tag: sp.tag.clone(),
+            class: "IfcSpace".to_string(),
+            storey: sp.storey.clone(),
+            material: String::new(),
+            length_m: 0.0,
+            area_m2: sp.area,
+            perimeter_m: polygon_perimeter(&sp.boundary),
+            concrete_m3: 0.0,
+            formwork_m2: 0.0,
+            rebar_kg: 0.0,
+            steel_kg: 0.0,
+            glazing_area_m2: 0.0,
+        });
+    }
+
+    // 8. Footings
+    for ft in &resolved.footings {
+        let mat_kind = classify_material(&ft.material, &resolved.material_categories);
+        let raw_vol = ft.area * ft.thickness;
+        let raw_form = if ft.boundary.len() >= 3 {
+            polygon_perimeter(&ft.boundary) * ft.thickness
+        } else {
+            2.0 * (ft.width + ft.depth) * ft.thickness
+        };
+        let (vol, form, rebar, steel_kg) = match mat_kind {
+            "steel" => (0.0, 0.0, 0.0, raw_vol * 7850.0),
+            "metal" => (0.0, 0.0, 0.0, raw_vol * 2700.0),
+            "glass" | "water" | "timber" => (0.0, 0.0, 0.0, 0.0),
+            _ => (
+                raw_vol * conc_mult,
+                raw_form * form_mult,
+                raw_vol * rebar_ratio("IfcFooting", 100.0) * rebar_mult,
+                0.0,
+            ),
+        };
+        summary.total_concrete_m3 += vol;
+        summary.total_formwork_m2 += form;
+        summary.total_rebar_kg += rebar;
+        summary.total_steel_kg += steel_kg;
+
+        summary.items.push(QtoItem {
+            tag: ft.tag.clone(),
+            class: "IfcFooting".to_string(),
+            storey: ft.storey.clone(),
+            material: ft.material.clone(),
+            length_m: ft.width,
+            area_m2: ft.area,
+            perimeter_m: if ft.boundary.len() >= 3 {
+                polygon_perimeter(&ft.boundary)
+            } else {
+                2.0 * (ft.width + ft.depth)
+            },
+            concrete_m3: vol,
+            formwork_m2: form,
+            rebar_kg: rebar,
+            steel_kg,
+            glazing_area_m2: 0.0,
+        });
+    }
+
+    // 9. Coverings
+    for cov in &resolved.coverings {
+        summary.items.push(QtoItem {
+            tag: cov.tag.clone(),
+            class: "IfcCovering".to_string(),
+            storey: cov.storey.clone(),
+            material: cov.material.clone(),
+            length_m: cov.width,
+            area_m2: cov.area,
+            perimeter_m: if cov.boundary.len() >= 3 {
+                polygon_perimeter(&cov.boundary)
+            } else {
+                2.0 * (cov.width + cov.depth)
+            },
+            concrete_m3: 0.0,
+            formwork_m2: 0.0,
+            rebar_kg: 0.0,
+            steel_kg: 0.0,
+            glazing_area_m2: 0.0,
+        });
+    }
+
+    // 10. Doors & Windows
+    for op in &resolved.openings {
+        summary.items.push(QtoItem {
+            tag: op.tag.clone(),
+            class: op.class.clone(),
+            storey: op.storey.clone(),
+            material: String::new(),
+            length_m: op.width,
+            area_m2: op.area,
+            perimeter_m: 2.0 * (op.width + op.height),
+            concrete_m3: 0.0,
+            formwork_m2: 0.0,
+            rebar_kg: 0.0,
+            steel_kg: 0.0,
+            glazing_area_m2: if op.class == "IfcWindow" { op.area } else { 0.0 },
+        });
+    }
+
+    // 11. Furniture / FurnishingElement
+    for furn in &resolved.furniture {
+        summary.items.push(QtoItem {
+            tag: furn.tag.clone(),
+            class: furn.class.clone(),
+            storey: furn.storey.clone(),
+            material: furn.material.clone(),
+            length_m: furn.width,
+            area_m2: furn.width * furn.depth,
+            perimeter_m: 2.0 * (furn.width + furn.depth),
+            concrete_m3: 0.0,
+            formwork_m2: 0.0,
+            rebar_kg: 0.0,
+            steel_kg: 0.0,
+            glazing_area_m2: 0.0,
+        });
+    }
+
+    // 12. Geographic / BuildingElementProxy / Generic Elements
+    for px in &resolved.proxies {
+        let area = if px.boundary.len() >= 3 {
+            crate::spatial::calc_shoelace_area(&px.boundary)
+        } else {
+            px.width * px.depth
+        };
+        let perim = if px.boundary.len() >= 3 {
+            polygon_perimeter(&px.boundary)
+        } else {
+            2.0 * (px.width + px.depth)
+        };
+        summary.items.push(QtoItem {
+            tag: px.tag.clone(),
+            class: px.class.clone(),
+            storey: px.storey.clone(),
+            material: px.material.clone(),
+            length_m: px.width,
+            area_m2: area,
+            perimeter_m: perim,
+            concrete_m3: 0.0,
+            formwork_m2: 0.0,
+            rebar_kg: 0.0,
+            steel_kg: 0.0,
+            glazing_area_m2: 0.0,
+        });
     }
 
     summary.element_count = summary.items.len();
@@ -419,5 +708,119 @@ wall_masonry:
         assert!(csv.contains("Class,Tag,Storey,Material"));
         assert!(csv.contains("\"IfcColumn\",\"C1\""));
         assert!(csv.contains("\"IfcWall\",\"W1\""));
+    }
+
+    #[test]
+    fn test_github_issues_590_591_592_593() {
+        let yaml = r#"
+project:
+  id: P-590-593
+  name: "Church on the Water Repro"
+spatial_structure:
+  storeys:
+    - { id: L0, name: Ground, elevation: 0.0, height: 5.6 }
+grids:
+  axes_x: { A: 0.0, B: 10.0 }
+  axes_y: { "1": 0.0, "2": 10.0 }
+materials:
+  - { id: CONC, name: "Concrete", category: concrete }
+  - { id: STEEL, name: "Structural Steel", category: steel }
+  - { id: ALUM, name: "Aluminum", category: metal }
+  - { id: GLASS, name: "Clear Glass", category: glass }
+  - { id: WATER, name: "Pond Water", category: water }
+elements:
+  - class: IfcCurtainWall
+    tag: CW1
+    material: GLASS
+    frame_material: ALUM
+    predefined_type: POST_AND_BEAM
+    height: 5.6
+    placement: { from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L0 }
+  - class: IfcStair
+    tag: ST1
+    material: CONC
+    stair_type: SPIRAL
+    width: 1.2
+    flight_steps: [12]
+    placement: { grid: ["A", "1"], storey: L0 }
+  - class: IfcFurniture
+    tag: BENCH1
+    name: "Pew Bench"
+    width: 2.0
+    depth: 0.5
+    height: 0.45
+    placement: { position: [5.0, 5.0], storey: L0 }
+  - class: IfcColumn
+    tag: STEEL_CROSS_VERT
+    material: STEEL
+    profile: { width: 0.2, depth: 0.2 }
+    placement: { grid: ["A", "2"], storey: L0 }
+  - class: IfcBeam
+    tag: CROSS_CENTER_V
+    material: STEEL
+    profile: { width: 0.2, depth: 0.2 }
+    placement: { from_pos: [5.0, 0.0], to_pos: [5.0, 10.0], storey: L0 }
+  - class: IfcBeam
+    tag: CROSS_CENTER_H
+    material: STEEL
+    profile: { width: 0.2, depth: 0.2 }
+    placement: { from_pos: [0.0, 5.0], to_pos: [10.0, 5.0], storey: L0 }
+  - class: IfcWall
+    tag: CW_CUBE_1
+    material: GLASS
+    thickness: 0.05
+    height: 4.0
+    placement: { from_grid: ["A", "1"], to_grid: ["A", "2"], storey: L0 }
+  - class: IfcSlab
+    tag: POND_WATER_1
+    material: WATER
+    thickness: 0.2
+    placement:
+      boundary: [[1.0, 1.0], [9.0, 1.0], [9.0, 9.0], [1.0, 9.0]]
+      storey: L0
+      offset_z: -0.2
+  - class: IfcGeographicElement
+    tag: POND_SITE
+    material: WATER
+    thickness: 0.2
+    placement:
+      boundary: [[1.0, 1.0], [9.0, 1.0], [9.0, 9.0], [1.0, 9.0]]
+      storey: L0
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).unwrap();
+
+        // #590: IfcCurtainWall & #593: numeric slab boundary + IfcGeographicElement pass validation
+        let diag = crate::diagnostics::validate_manifest_with_options(&manifest, true);
+        assert!(diag.valid, "Expected valid manifest, got: {:?}", diag.diagnostics);
+
+        let resolved = resolve_manifest(&manifest);
+        assert_eq!(resolved.curtain_walls.len(), 1);
+        assert_eq!(resolved.stairs.len(), 1);
+        assert_eq!(resolved.furniture.len(), 1);
+        assert_eq!(resolved.proxies.len(), 1);
+
+        // #590 & #591 & #593: IFC4 STEP output contains IFCCURTAINWALL, IFCSTAIR, IFCFURNITURE, IFCGEOGRAPHICELEMENT
+        let ifc = crate::step_writer::compile_to_native_ifc4(&resolved);
+        assert!(ifc.contains("IFCCURTAINWALL("), "Missing IFCCURTAINWALL");
+        assert!(ifc.contains("IFCSTAIR("), "Missing IFCSTAIR");
+        assert!(ifc.contains("IFCFURNITURE("), "Missing IFCFURNITURE");
+        assert!(ifc.contains("IFCGEOGRAPHICELEMENT("), "Missing IFCGEOGRAPHICELEMENT");
+
+        // #592: STEEL, GLASS, WATER must not inflate Concrete / Rebar / Bricks / Slab Area
+        let qto = calculate_qto(&resolved);
+        assert_eq!(qto.total_bricks_pcs, 0.0);
+        assert_eq!(qto.total_slab_area_m2, 0.0);
+        assert!(qto.total_steel_kg > 0.0);
+        assert!(qto.total_glazing_area_m2 > 0.0);
+        // Only the concrete stair contributes to total_concrete_m3
+        assert!((qto.total_concrete_m3 - resolved.stairs[0].concrete_volume).abs() < 1e-6);
+
+        // #593: Perpendicular crossing beams should not trigger GEOMETRY_AABB_CLASH
+        let audit = crate::compliance::run_full_audit(&resolved);
+        assert!(
+            !audit.issues.iter().any(|i| i.rule_id == "GEOMETRY_AABB_CLASH"),
+            "Unexpected clash warning: {:?}",
+            audit.issues
+        );
     }
 }

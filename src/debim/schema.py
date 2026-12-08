@@ -1140,6 +1140,7 @@ class IfcWall(BaseModel):
     placement: WallPlacement
     children: List[WallChild] = Field(default_factory=list)
     finishes: Optional[WallFinishesConfig] = None
+    surface_detail: Optional[Dict[str, Any]] = None
     layer: Optional[str] = None
     layers: Optional[List[WallLayer]] = None
 
@@ -1186,7 +1187,7 @@ class SlabOpening(BaseModel):
 
 # Slab placement & element
 class SlabPlacement(BaseModel):
-    boundary: List[Tuple[str, str]]  # List of grid intersections forming polygon, e.g. [["1", "A"], ["2", "A"], ["2", "B"], ["1", "B"]]
+    boundary: List[Tuple[Union[str, float], Union[str, float]]]  # List of grid intersections or [x, y] coordinates forming polygon
     storey: str
     offset_z: float = 0.00
     elevation_offset: Optional[float] = 0.0
@@ -1198,7 +1199,15 @@ class SlabPlacement(BaseModel):
     @classmethod
     def convert_boundary_to_str(cls, v):
         if isinstance(v, list):
-            return [tuple(str(x) for x in pt) if isinstance(pt, (list, tuple)) else pt for pt in v]
+            return [
+                tuple(
+                    x if (isinstance(x, (int, float)) and not isinstance(x, bool)) else str(x)
+                    for x in pt
+                )
+                if isinstance(pt, (list, tuple))
+                else pt
+                for pt in v
+            ]
         return v
 
     @field_validator("voids", mode="before")

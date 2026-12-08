@@ -172,9 +172,8 @@ END-ISO-10303-21;
         assert_eq!(wall.tag.as_deref(), Some("W-01"));
         assert!((wall.height.unwrap() - 3.0).abs() < 1e-3);
         assert!((wall.thickness.unwrap() - 0.2).abs() < 1e-3);
-        let children = wall.extra.get("children").and_then(|v| v.as_array()).unwrap();
-        assert_eq!(children.len(), 1);
-        assert_eq!(children[0]["tag"], "D-01");
+        assert_eq!(wall.children.len(), 1);
+        assert_eq!(wall.children[0].tag.as_deref(), Some("D-01"));
 
         // P4 Rule: CurtainWall-hosted door D-CW-01 MUST NOT be swallowed; must appear as top-level IfcCustomElement
         let cw_door = manifest
@@ -225,19 +224,19 @@ END-ISO-10303-21;
             .iter()
             .find(|e| e.tag.as_deref() == Some("MeshBox"))
             .unwrap();
-        let dims = mesh_box.extra.get("dimensions").unwrap();
-        assert!((dims["width"].as_f64().unwrap() - 2.0).abs() < 1e-3);
-        assert!((dims["depth"].as_f64().unwrap() - 3.0).abs() < 1e-3);
-        assert!((dims["height"].as_f64().unwrap() - 4.0).abs() < 1e-3);
+        let dims = mesh_box.dimensions.as_ref().unwrap();
+        assert!((dims.width.unwrap() - 2.0).abs() < 1e-3);
+        assert!((dims.depth.unwrap() - 3.0).abs() < 1e-3);
+        assert!((dims.height.unwrap() - 4.0).abs() < 1e-3);
 
         let pipe = manifest
             .elements
             .iter()
             .find(|e| e.tag.as_deref() == Some("Pipe-01"))
             .unwrap();
-        let pdims = pipe.extra.get("dimensions").unwrap();
-        assert!((pdims["width"].as_f64().unwrap() - 0.2).abs() < 1e-3);
-        assert!((pdims["height"].as_f64().unwrap() - 5.2).abs() < 1e-3);
+        let pdims = pipe.dimensions.as_ref().unwrap();
+        assert!((pdims.width.unwrap() - 0.2).abs() < 1e-3);
+        assert!((pdims.height.unwrap() - 5.2).abs() < 1e-3);
     }
 
     #[test]

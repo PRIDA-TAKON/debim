@@ -2366,10 +2366,30 @@ class SpatialResolver:
 
         raise ValueError(f"Grid {axis_label} axis '{s}' not found in manifest grids.")
 
-    def get_grid_xy(self, grid_ref: Tuple[str, str]) -> Tuple[float, float]:
+    def get_grid_xy(self, grid_ref: Tuple[Union[str, float], Union[str, float]]) -> Tuple[float, float]:
         gx_expr, gy_expr = grid_ref
-        x = self.parse_coordinate_expression(gx_expr, is_x=True)
-        y = self.parse_coordinate_expression(gy_expr, is_x=False)
+        if (
+            isinstance(gx_expr, (int, float))
+            and not isinstance(gx_expr, bool)
+            and isinstance(gy_expr, (int, float))
+            and not isinstance(gy_expr, bool)
+            and (
+                isinstance(gx_expr, float)
+                or isinstance(gy_expr, float)
+                or (str(gx_expr) not in self.axes_x and str(gy_expr) not in self.axes_y)
+            )
+        ):
+            return (float(gx_expr), float(gy_expr))
+        x = (
+            float(gx_expr)
+            if isinstance(gx_expr, (int, float)) and not isinstance(gx_expr, bool) and str(gx_expr) not in self.axes_x
+            else self.parse_coordinate_expression(str(gx_expr), is_x=True)
+        )
+        y = (
+            float(gy_expr)
+            if isinstance(gy_expr, (int, float)) and not isinstance(gy_expr, bool) and str(gy_expr) not in self.axes_y
+            else self.parse_coordinate_expression(str(gy_expr), is_x=False)
+        )
         return (x, y)
 
     def get_storey(self, storey_id: str) -> Storey:

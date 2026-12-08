@@ -90,6 +90,22 @@ pub struct Profile {
     pub depth: Option<f64>,
     #[serde(default)]
     pub diameter: Option<f64>,
+    #[serde(default)]
+    pub thickness: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Dimensions {
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub depth: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
+    #[serde(default)]
+    pub length: Option<f64>,
+    #[serde(default)]
+    pub thickness: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -106,6 +122,8 @@ pub struct Placement {
     pub storey: Option<String>,
     pub base_storey: Option<String>,
     pub top_storey: Option<String>,
+    pub from_storey: Option<String>,
+    pub to_storey: Option<String>,
     #[serde(default)]
     pub offset_x: f64,
     #[serde(default)]
@@ -182,6 +200,22 @@ pub struct Element {
     pub overall_width: Option<f64>,
     #[serde(default)]
     pub overall_height: Option<f64>,
+    #[serde(default)]
+    pub frame_material: Option<String>,
+    #[serde(default)]
+    pub predefined_type: Option<String>,
+    #[serde(default)]
+    pub mullion_spacing_h: Option<f64>,
+    #[serde(default)]
+    pub mullion_spacing_v: Option<f64>,
+    #[serde(default)]
+    pub surface_detail: Option<serde_json::Value>,
+    #[serde(default)]
+    pub dimensions: Option<Dimensions>,
+    #[serde(default)]
+    pub offset_distance: Option<f64>,
+    #[serde(default)]
+    pub children: Vec<Element>,
     #[serde(default)]
     pub component: Option<String>,
     #[serde(default)]

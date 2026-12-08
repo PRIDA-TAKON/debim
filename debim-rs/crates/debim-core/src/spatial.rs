@@ -42,6 +42,20 @@ pub struct ResolvedWall {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedCurtainWall {
+    pub tag: String,
+    pub storey: String,
+    pub start: [f64; 3],
+    pub end: [f64; 3],
+    pub thickness: f64,
+    pub height: f64,
+    pub length: f64,
+    pub material: String,
+    pub frame_material: Option<String>,
+    pub predefined_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedSlab {
     pub tag: String,
     pub storey: String,
@@ -86,6 +100,70 @@ pub struct ResolvedStair {
     pub waist_thickness: f64,
     pub concrete_volume: f64,
     pub material: String,
+    #[serde(default)]
+    pub position: [f64; 3],
+    #[serde(default)]
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedFurniture {
+    pub tag: String,
+    #[serde(default = "default_furniture_class")]
+    pub class: String,
+    pub name: String,
+    pub storey: String,
+    pub position: [f64; 3],
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+    pub rotation_deg: f64,
+    pub material: String,
+}
+
+fn default_furniture_class() -> String { "IfcFurniture".to_string() }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedFooting {
+    pub tag: String,
+    pub storey: String,
+    pub boundary: Vec<[f64; 2]>,
+    pub position: [f64; 3],
+    pub width: f64,
+    pub depth: f64,
+    pub thickness: f64,
+    pub area: f64,
+    pub material: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedCovering {
+    pub tag: String,
+    pub storey: String,
+    pub boundary: Vec<[f64; 2]>,
+    pub position: [f64; 3],
+    pub width: f64,
+    pub depth: f64,
+    pub elevation: f64,
+    pub thickness: f64,
+    pub area: f64,
+    pub material: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedProxy {
+    pub tag: String,
+    pub name: String,
+    pub class: String,
+    pub storey: String,
+    pub boundary: Vec<[f64; 2]>,
+    pub position: [f64; 3],
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+    pub elevation: f64,
+    pub thickness: f64,
+    pub material: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,6 +176,12 @@ pub struct ResolvedOpening {
     pub height: f64,
     pub sill_height: f64,
     pub area: f64,
+    #[serde(default)]
+    pub position: [f64; 3],
+    #[serde(default)]
+    pub thickness: f64,
+    #[serde(default)]
+    pub rotation_deg: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -106,13 +190,25 @@ pub struct ResolvedManifest {
     pub storeys: Vec<Storey>,
     #[serde(default)]
     pub grids: Grids,
+    #[serde(default)]
+    pub material_categories: HashMap<String, String>,
     pub columns: Vec<ResolvedColumn>,
     pub beams: Vec<ResolvedBeam>,
     pub walls: Vec<ResolvedWall>,
+    #[serde(default)]
+    pub curtain_walls: Vec<ResolvedCurtainWall>,
     pub slabs: Vec<ResolvedSlab>,
     pub spaces: Vec<ResolvedSpace>,
     pub roofs: Vec<ResolvedRoof>,
     pub stairs: Vec<ResolvedStair>,
+    #[serde(default)]
+    pub furniture: Vec<ResolvedFurniture>,
+    #[serde(default)]
+    pub footings: Vec<ResolvedFooting>,
+    #[serde(default)]
+    pub coverings: Vec<ResolvedCovering>,
+    #[serde(default)]
+    pub proxies: Vec<ResolvedProxy>,
     pub openings: Vec<ResolvedOpening>,
 }
 
@@ -480,10 +576,17 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
         manifest
     };
 
+    let material_categories: HashMap<String, String> = manifest
+        .materials
+        .iter()
+        .map(|m| (m.id.clone(), m.category.clone().unwrap_or_default().to_lowercase()))
+        .collect();
+
     let mut resolved = ResolvedManifest {
         project_name: manifest.project.name.clone(),
         storeys: manifest.spatial_structure.storeys.clone(),
         grids: manifest.grids.clone(),
+        material_categories,
         ..Default::default()
     };
 
@@ -600,6 +703,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     let thickness = elem.thickness.unwrap_or(0.15);
                     let height = elem.height.unwrap_or(storey_h);
 
+                    let wall_tag = tag.clone();
                     resolved.walls.push(ResolvedWall {
                         tag,
                         storey: storey_id.to_string(),
@@ -609,6 +713,79 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         height,
                         length,
                         material,
+                    });
+
+                    let dir_x = if length > 1e-6 { dx / length } else { 1.0 };
+                    let dir_y = if length > 1e-6 { dy / length } else { 0.0 };
+                    let wall_rot_deg = dy.atan2(dx).to_degrees();
+                    for (cidx, child) in elem.children.iter().enumerate() {
+                        if matches!(child.class.as_str(), "IfcDoor" | "IfcWindow") {
+                            let ctag = child.tag.clone().unwrap_or_else(|| format!("{}-{}", child.class, cidx + 1));
+                            let w = child.overall_width
+                                .or(child.width)
+                                .or_else(|| child.dimensions.as_ref().and_then(|d| d.width))
+                                .unwrap_or(0.9);
+                            let h = child.overall_height
+                                .or(child.height)
+                                .or_else(|| child.dimensions.as_ref().and_then(|d| d.height))
+                                .unwrap_or(if child.class == "IfcWindow" { 1.2 } else { 2.1 });
+                            let sill = child.sill_height.unwrap_or(if child.class == "IfcWindow" { 0.9 } else { 0.0 });
+                            let off = child.offset_distance.unwrap_or(length * 0.5);
+                            let ox = p1[0] + dir_x * off;
+                            let oy = p1[1] + dir_y * off;
+                            let oz = storey_elev + z1_pos + sill;
+                            resolved.openings.push(ResolvedOpening {
+                                tag: ctag,
+                                class: child.class.clone(),
+                                storey: storey_id.to_string(),
+                                host_wall: Some(wall_tag.clone()),
+                                width: w,
+                                height: h,
+                                sill_height: sill,
+                                area: w * h,
+                                position: [ox, oy, oz],
+                                thickness,
+                                rotation_deg: wall_rot_deg,
+                            });
+                        }
+                    }
+                }
+            }
+            "IfcCurtainWall" => {
+                if let Some(placement) = &elem.placement {
+                    let p1 = if let Some(fp) = &placement.from_pos {
+                        [fp.first().copied().unwrap_or(0.0), fp.get(1).copied().unwrap_or(0.0)]
+                    } else {
+                        placement.from_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0])
+                    };
+                    let p2 = if let Some(tp) = &placement.to_pos {
+                        [tp.first().copied().unwrap_or(0.0), tp.get(1).copied().unwrap_or(0.0)]
+                    } else {
+                        placement.to_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0])
+                    };
+                    let z1_pos = placement.from_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(0.0);
+                    let z2_pos = placement.to_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(z1_pos);
+                    let storey_id = placement.storey.as_deref().unwrap_or("L1");
+                    let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                    let storey_h = storey_map.get(storey_id).map(|s| s.height).unwrap_or(3.0);
+
+                    let dx = p2[0] - p1[0];
+                    let dy = p2[1] - p1[1];
+                    let length = (dx * dx + dy * dy).sqrt();
+                    let thickness = elem.thickness.unwrap_or(0.10);
+                    let height = elem.height.unwrap_or(storey_h);
+
+                    resolved.curtain_walls.push(ResolvedCurtainWall {
+                        tag,
+                        storey: storey_id.to_string(),
+                        start: [p1[0], p1[1], storey_elev + z1_pos],
+                        end: [p2[0], p2[1], storey_elev + z2_pos],
+                        thickness,
+                        height,
+                        length,
+                        material,
+                        frame_material: elem.frame_material.clone(),
+                        predefined_type: elem.predefined_type.clone().unwrap_or_else(|| "NOTDEFINED".to_string()),
                     });
                 }
             }
@@ -702,18 +879,38 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 }
             }
             "IfcStair" => {
-                let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
+                let storey_id = elem
+                    .placement
+                    .as_ref()
+                    .and_then(|p| p.storey.as_deref().or(p.from_storey.as_deref()))
+                    .unwrap_or("L1");
+                let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                let storey_h = storey_map.get(storey_id).map(|s| s.height).unwrap_or(3.5);
                 let width = elem.width.unwrap_or(1.10);
                 let waist = elem.waist_thickness.unwrap_or(0.15);
                 let steps = elem.flight_steps.clone().unwrap_or_else(|| vec![18]);
                 let total_risers: usize = steps.iter().sum();
 
+                let mut pos_xy = [0.0, 0.0];
+                let mut offset_z = 0.0;
+                if let Some(p) = &elem.placement {
+                    offset_z = p.offset_z;
+                    if let Some(pos) = &p.position {
+                        pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
+                    } else if let Some(g) = p.grid.as_ref().or(p.grid_anchor.as_ref()) {
+                        pos_xy = resolve_point2d(g, &manifest.grids);
+                    } else if let Some(fg) = &p.from_grid {
+                        pos_xy = resolve_point2d(fg, &manifest.grids);
+                    }
+                    pos_xy[0] += p.offset_x;
+                    pos_xy[1] += p.offset_y;
+                }
+
                 // Approximate stair concrete volume: waist slab + step triangles
-                let storey_h = storey_map.get(storey_id).map(|s| s.height).unwrap_or(3.5);
                 let run_length = (total_risers as f64) * 0.25;
                 let slope_length = (run_length * run_length + storey_h * storey_h).sqrt();
                 let waist_vol = slope_length * width * waist;
-                let steps_vol = (total_risers as f64) * (0.25 * (storey_h / total_risers as f64) / 2.0) * width;
+                let steps_vol = (total_risers as f64) * (0.25 * (storey_h / total_risers.max(1) as f64) / 2.0) * width;
                 let concrete_vol = waist_vol + steps_vol;
 
                 resolved.stairs.push(ResolvedStair {
@@ -725,13 +922,173 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     waist_thickness: waist,
                     concrete_volume: concrete_vol,
                     material,
+                    position: [pos_xy[0], pos_xy[1], storey_elev + offset_z],
+                    height: elem.height.unwrap_or(storey_h),
+                });
+            }
+            "IfcFurniture" | "IfcFurnishingElement" => {
+                let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
+                let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                let mut pos_xy = [0.0, 0.0];
+                let mut offset_z = 0.0;
+                let mut rotation_deg = 0.0;
+                if let Some(p) = &elem.placement {
+                    offset_z = p.offset_z;
+                    rotation_deg = p.rotation_deg;
+                    if let Some(pos) = &p.position {
+                        pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
+                        if let Some(pz) = pos.get(2) {
+                            offset_z += *pz;
+                        }
+                    } else if let Some(g) = &p.grid {
+                        pos_xy = resolve_point2d(g, &manifest.grids);
+                    }
+                    pos_xy[0] += p.offset_x;
+                    pos_xy[1] += p.offset_y;
+                }
+                let width = elem.width
+                    .or_else(|| elem.dimensions.as_ref().and_then(|d| d.width))
+                    .or_else(|| elem.profile.as_ref().and_then(|pr| pr.width))
+                    .unwrap_or(0.8);
+                let depth = elem.depth
+                    .or_else(|| elem.dimensions.as_ref().and_then(|d| d.depth))
+                    .or_else(|| elem.profile.as_ref().and_then(|pr| pr.depth))
+                    .unwrap_or(0.8);
+                let height = elem.height
+                    .or_else(|| elem.dimensions.as_ref().and_then(|d| d.height))
+                    .unwrap_or(0.8);
+                resolved.furniture.push(ResolvedFurniture {
+                    tag: tag.clone(),
+                    class: elem.class.clone(),
+                    name: elem.name.clone().unwrap_or(tag),
+                    storey: storey_id.to_string(),
+                    position: [pos_xy[0], pos_xy[1], storey_elev + offset_z],
+                    width,
+                    depth,
+                    height,
+                    rotation_deg,
+                    material,
+                });
+            }
+            "IfcFooting" => {
+                let storey_id = elem
+                    .placement
+                    .as_ref()
+                    .and_then(|p| p.storey.as_deref().or(p.base_storey.as_deref()))
+                    .unwrap_or("L1");
+                let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                let mut pos_xy = [0.0, 0.0];
+                let mut offset_z = 0.0;
+                let mut boundary = Vec::new();
+                if let Some(p) = &elem.placement {
+                    offset_z = p.offset_z;
+                    if let Some(pts) = &p.boundary_points {
+                        boundary = pts.clone();
+                    } else if let Some(b) = &p.boundary {
+                        boundary = b.iter().map(|pt| resolve_point2d(pt, &manifest.grids)).collect();
+                    } else if let Some(pos) = &p.position {
+                        pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
+                        if let Some(pz) = pos.get(2) {
+                            offset_z += *pz;
+                        }
+                    } else if let Some(g) = &p.grid {
+                        pos_xy = resolve_point2d(g, &manifest.grids);
+                    }
+                    pos_xy[0] += p.offset_x;
+                    pos_xy[1] += p.offset_y;
+                }
+                let width = elem.width
+                    .or_else(|| elem.profile.as_ref().and_then(|pr| pr.width))
+                    .unwrap_or(1.2);
+                let depth = elem.depth
+                    .or_else(|| elem.profile.as_ref().and_then(|pr| pr.depth))
+                    .unwrap_or(1.2);
+                let thickness = elem.thickness
+                    .or(elem.height)
+                    .or_else(|| elem.profile.as_ref().and_then(|pr| pr.thickness))
+                    .unwrap_or(0.40);
+                let area = if boundary.len() >= 3 {
+                    calc_shoelace_area(&boundary)
+                } else {
+                    width * depth
+                };
+                resolved.footings.push(ResolvedFooting {
+                    tag,
+                    storey: storey_id.to_string(),
+                    boundary,
+                    position: [pos_xy[0], pos_xy[1], storey_elev + offset_z - thickness],
+                    width,
+                    depth,
+                    thickness,
+                    area,
+                    material,
+                });
+            }
+            "IfcCovering" => {
+                let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
+                let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                let mut pos_xy = [0.0, 0.0];
+                let mut offset_z = 0.0;
+                let mut boundary = Vec::new();
+                if let Some(p) = &elem.placement {
+                    offset_z = p.offset_z;
+                    if let Some(pts) = &p.boundary_points {
+                        boundary = pts.clone();
+                    } else if let Some(b) = &p.boundary {
+                        boundary = b.iter().map(|pt| resolve_point2d(pt, &manifest.grids)).collect();
+                    } else if let Some(pos) = &p.position {
+                        pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
+                    } else if let Some(g) = &p.grid {
+                        pos_xy = resolve_point2d(g, &manifest.grids);
+                    }
+                    pos_xy[0] += p.offset_x;
+                    pos_xy[1] += p.offset_y;
+                }
+                let thickness = elem.thickness.unwrap_or(0.02);
+                let width = elem.width.unwrap_or(1.0);
+                let depth = elem.depth.unwrap_or(1.0);
+                let area = if boundary.len() >= 3 {
+                    calc_shoelace_area(&boundary)
+                } else {
+                    width * depth
+                };
+                resolved.coverings.push(ResolvedCovering {
+                    tag,
+                    storey: storey_id.to_string(),
+                    boundary,
+                    position: [pos_xy[0], pos_xy[1], storey_elev + offset_z],
+                    width,
+                    depth,
+                    elevation: storey_elev + offset_z,
+                    thickness,
+                    area,
+                    material,
                 });
             }
             "IfcDoor" | "IfcWindow" => {
                 let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
-                let w = elem.overall_width.or(elem.width).unwrap_or(0.9);
-                let h = elem.overall_height.or(elem.height).unwrap_or(2.0);
+                let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                let w = elem.overall_width
+                    .or(elem.width)
+                    .or_else(|| elem.dimensions.as_ref().and_then(|d| d.width))
+                    .unwrap_or(0.9);
+                let h = elem.overall_height
+                    .or(elem.height)
+                    .or_else(|| elem.dimensions.as_ref().and_then(|d| d.height))
+                    .unwrap_or(if elem.class == "IfcWindow" { 1.2 } else { 2.0 });
                 let sill = elem.sill_height.unwrap_or(0.0);
+                let mut pos_xy = [0.0, 0.0];
+                let mut offset_z = 0.0;
+                if let Some(p) = &elem.placement {
+                    offset_z = p.offset_z;
+                    if let Some(pos) = &p.position {
+                        pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
+                    } else if let Some(g) = &p.grid {
+                        pos_xy = resolve_point2d(g, &manifest.grids);
+                    }
+                    pos_xy[0] += p.offset_x;
+                    pos_xy[1] += p.offset_y;
+                }
 
                 resolved.openings.push(ResolvedOpening {
                     tag,
@@ -742,9 +1099,79 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     height: h,
                     sill_height: sill,
                     area: w * h,
+                    position: [pos_xy[0], pos_xy[1], storey_elev + offset_z + sill],
+                    thickness: elem.thickness.unwrap_or(0.15),
+                    rotation_deg: elem.placement.as_ref().map(|p| p.rotation_deg).unwrap_or(0.0),
                 });
             }
-            _ => {}
+            _ => {
+                // Generic fallback for IfcGeographicElement, IfcBuildingElementProxy,
+                // MEP, Civil/Infrastructure, Structural Member/Plate/Ramp/Railing, Custom, etc.
+                let storey_id = elem
+                    .placement
+                    .as_ref()
+                    .and_then(|p| p.storey.as_deref().or(p.base_storey.as_deref()))
+                    .unwrap_or("L1");
+                let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                let mut pos_xy = [0.0, 0.0];
+                let mut offset_z = 0.0;
+                let mut boundary = Vec::new();
+                let mut span_len: Option<f64> = None;
+                if let Some(p) = &elem.placement {
+                    offset_z = p.offset_z;
+                    if let Some(pts) = &p.boundary_points {
+                        boundary = pts.clone();
+                    } else if let Some(b) = &p.boundary {
+                        boundary = b.iter().map(|pt| resolve_point2d(pt, &manifest.grids)).collect();
+                    } else if let (Some(fg), Some(tg)) = (&p.from_grid, &p.to_grid) {
+                        let p1 = resolve_point2d(fg, &manifest.grids);
+                        let p2 = resolve_point2d(tg, &manifest.grids);
+                        pos_xy = [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5];
+                        span_len = Some(((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2)).sqrt());
+                    } else if let (Some(fp), Some(tp)) = (&p.from_pos, &p.to_pos) {
+                        let p1 = [fp.first().copied().unwrap_or(0.0), fp.get(1).copied().unwrap_or(0.0)];
+                        let p2 = [tp.first().copied().unwrap_or(0.0), tp.get(1).copied().unwrap_or(0.0)];
+                        pos_xy = [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5];
+                        span_len = Some(((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2)).sqrt());
+                    } else if let Some(pos) = &p.position {
+                        pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
+                        if let Some(pz) = pos.get(2) {
+                            offset_z += *pz;
+                        }
+                    } else if let Some(g) = &p.grid {
+                        pos_xy = resolve_point2d(g, &manifest.grids);
+                    }
+                    pos_xy[0] += p.offset_x;
+                    pos_xy[1] += p.offset_y;
+                }
+                let thickness = elem.thickness.unwrap_or(0.20);
+                let width = span_len
+                    .or(elem.width)
+                    .or_else(|| elem.dimensions.as_ref().and_then(|d| d.width))
+                    .or_else(|| elem.profile.as_ref().and_then(|pr| pr.width))
+                    .unwrap_or(1.0);
+                let depth = elem.depth
+                    .or_else(|| elem.dimensions.as_ref().and_then(|d| d.depth))
+                    .or_else(|| elem.profile.as_ref().and_then(|pr| pr.depth))
+                    .unwrap_or(1.0);
+                let height = elem.height
+                    .or_else(|| elem.dimensions.as_ref().and_then(|d| d.height))
+                    .unwrap_or(thickness);
+                resolved.proxies.push(ResolvedProxy {
+                    tag: tag.clone(),
+                    name: elem.name.clone().unwrap_or(tag),
+                    class: elem.class.clone(),
+                    storey: storey_id.to_string(),
+                    boundary,
+                    position: [pos_xy[0], pos_xy[1], storey_elev + offset_z],
+                    width,
+                    depth,
+                    height,
+                    elevation: storey_elev + offset_z,
+                    thickness,
+                    material,
+                });
+            }
         }
     }
 

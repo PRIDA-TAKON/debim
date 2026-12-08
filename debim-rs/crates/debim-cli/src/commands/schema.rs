@@ -18,7 +18,8 @@ const COMPACT_AI_SCHEMA: &str = r#"# deBIM v2.0.0 — Compact AI Specification (
 1. `IfcColumn`: `profile: { width, depth }`, `placement: { grid: ["1","A"] | { r, theta }, storey }`
 2. `IfcBeam`:   `profile: { width, depth }`, `placement: { from_grid, to_grid, storey }`
 3. `IfcWall`:   `thickness`, `height?`, `placement: { from_grid, to_grid, storey }`
-4. `IfcSlab`:   `thickness`, `placement: { boundary: [pt1, pt2, pt3, ...], storey }`
+4. `IfcCurtainWall`: `height?`, `frame_material?`, `predefined_type?`, `placement: { from_grid, to_grid, storey }`
+5. `IfcSlab`:   `thickness`, `placement: { boundary: [pt1, pt2, pt3, ...], storey }`
 5. `IfcSpace`:  `name`, `height`, `placement: { boundary: [pt1, pt2, pt3, ...], storey }`
 6. `IfcRoof`:   `roof_type: GABLE|HIP|SHED`, `pitch_deg`, `placement: { boundary, storey }`
 7. `IfcStair`:  `width`, `flight_steps: [9, 9]`, `waist_thickness`, `placement: { storey }`
@@ -106,7 +107,7 @@ pub fn execute_schema(format: &str) -> Result<(), String> {
                         "properties": {
                             "class": {
                                 "type": "string",
-                                "enum": ["IfcColumn", "IfcBeam", "IfcWall", "IfcSlab", "IfcSpace", "IfcRoof", "IfcStair", "IfcDoor", "IfcWindow", "ComponentInstance"]
+                                "enum": ["IfcColumn", "IfcBeam", "IfcWall", "IfcCurtainWall", "IfcSlab", "IfcSpace", "IfcRoof", "IfcStair", "IfcDoor", "IfcWindow", "IfcFurniture", "IfcFurnishingElement", "IfcGeographicElement", "ComponentInstance"]
                             },
                             "tag": { "type": "string" },
                             "material": { "type": "string" },

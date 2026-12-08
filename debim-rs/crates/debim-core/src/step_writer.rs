@@ -359,10 +359,65 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         Some(wall_id)
     };
 
+    let mut wall_id_map: HashMap<String, usize> = HashMap::new();
     for wall in &resolved.walls {
         if let Some(wid) = write_wall(&mut out, &mut id, next_guid(), wall) {
+            wall_id_map.insert(wall.tag.clone(), wid);
             let sid = storey_id_map.get(&wall.storey).copied().unwrap_or(default_storey_id);
             storey_elements.entry(sid).or_default().push(wid);
+        }
+    }
+
+    // 3b. Curtain Walls
+    for cw in &resolved.curtain_walls {
+        let wall_equiv = ResolvedWall {
+            tag: cw.tag.clone(),
+            storey: cw.storey.clone(),
+            start: cw.start,
+            end: cw.end,
+            thickness: cw.thickness,
+            height: cw.height,
+            length: cw.length,
+            material: cw.material.clone(),
+        };
+        if wall_equiv.length >= 1e-4 {
+            let dx = wall_equiv.end[0] - wall_equiv.start[0];
+            let dy = wall_equiv.end[1] - wall_equiv.start[1];
+            let pt = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, wall_equiv.start[0], wall_equiv.start[1], wall_equiv.start[2]);
+            let dir = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},0.));", dir, dx / wall_equiv.length, dy / wall_equiv.length);
+            let pl_axis = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, dir);
+            let loc = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
+
+            let pt_prof = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},0.));", pt_prof, wall_equiv.length / 2.0);
+            let ax_prof = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
+            let prof = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'CurtainWallProfile',#{},{:.3},{:.3});", prof, ax_prof, wall_equiv.length, wall_equiv.thickness);
+            let solid = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, wall_equiv.height);
+            let shape_rep = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
+            let prod_shape = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
+
+            let cw_id = id; id += 1;
+            let tag = escape_step_str(&cw.tag);
+            let ptype = match cw.predefined_type.to_uppercase().as_str() {
+                "USERDEFINED" | "POST_AND_BEAM" | "UNITIZED" | "STICK" => ".USERDEFINED.",
+                _ => ".NOTDEFINED.",
+            };
+            let _ = writeln!(
+                out,
+                "#{}=IFCCURTAINWALL('{}',#{},'{}',$,$,#{},#{},'{}',{});",
+                cw_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag, ptype
+            );
+            let sid = storey_id_map.get(&cw.storey).copied().unwrap_or(default_storey_id);
+            storey_elements.entry(sid).or_default().push(cw_id);
         }
     }
 
@@ -395,6 +450,248 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
             );
             let sid = storey_id_map.get(&r.storey).copied().unwrap_or(default_storey_id);
             storey_elements.entry(sid).or_default().push(roof_id);
+        }
+    }
+
+    // 5b. Stairs
+    let write_box_product = |out: &mut String, id: &mut usize, pos: [f64; 3], w: f64, d: f64, h: f64, rot_deg: f64, prof_name: &str| -> (usize, usize) {
+        let pt = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, pos[0], pos[1], pos[2]);
+        let box_dir_x = if rot_deg.abs() > 1e-6 {
+            let rad = rot_deg.to_radians();
+            let d_id = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},0.));", d_id, rad.cos(), rad.sin());
+            d_id
+        } else {
+            dir_x
+        };
+        let pl_axis = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, box_dir_x);
+        let loc = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
+
+        let pt_prof = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.));", pt_prof);
+        let ax_prof = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
+        let prof = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'{}',#{},{:.3},{:.3});", prof, prof_name, ax_prof, w.max(0.05), d.max(0.05));
+        let solid = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, h.max(0.05));
+        let shape_rep = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
+        let prod_shape = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
+        (loc, prod_shape)
+    };
+
+    for stair in &resolved.stairs {
+        let run_len = (stair.total_risers.max(1) as f64) * 0.25;
+        let (loc, prod_shape) = write_box_product(
+            &mut out,
+            &mut id,
+            stair.position,
+            stair.width,
+            run_len,
+            stair.height.max(0.5),
+            0.0,
+            "StairProfile",
+        );
+        let stair_id = id; id += 1;
+        let tag = escape_step_str(&stair.tag);
+        let st_enum = match stair.stair_type.to_uppercase().as_str() {
+            "SPIRAL" | "SPIRAL_STAIR" => ".SPIRAL_STAIR.",
+            "STRAIGHT" | "STRAIGHT_RUN_STAIR" => ".STRAIGHT_RUN_STAIR.",
+            "DOG_LEG" | "TWO_STRAIGHT_RUN_STAIR" => ".TWO_STRAIGHT_RUN_STAIR.",
+            _ => ".NOTDEFINED.",
+        };
+        let _ = writeln!(
+            out,
+            "#{}=IFCSTAIR('{}',#{},'{}',$,$,#{},#{},'{}',{});",
+            stair_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag, st_enum
+        );
+        let sid = storey_id_map.get(&stair.storey).copied().unwrap_or(default_storey_id);
+        storey_elements.entry(sid).or_default().push(stair_id);
+    }
+
+    // 5c. Furniture
+    for furn in &resolved.furniture {
+        let (loc, prod_shape) = write_box_product(
+            &mut out,
+            &mut id,
+            furn.position,
+            furn.width,
+            furn.depth,
+            furn.height,
+            furn.rotation_deg,
+            "FurnitureProfile",
+        );
+        let furn_id = id; id += 1;
+        let tag = escape_step_str(&furn.tag);
+        let name = escape_step_str(&furn.name);
+        let _ = writeln!(
+            out,
+            "#{}=IFCFURNITURE('{}',#{},'{}',$,$,#{},#{},'{}',.NOTDEFINED.);",
+            furn_id, next_guid(), owner_hist_id, name, loc, prod_shape, tag
+        );
+        let sid = storey_id_map.get(&furn.storey).copied().unwrap_or(default_storey_id);
+        storey_elements.entry(sid).or_default().push(furn_id);
+    }
+
+    // 5c-bis. Doors & Windows (openings + void/fill relationships)
+    for op in &resolved.openings {
+        let (loc_op, shape_op) = write_box_product(
+            &mut out,
+            &mut id,
+            op.position,
+            op.width,
+            op.thickness.max(0.15) + 0.04,
+            op.height,
+            op.rotation_deg,
+            "OpeningProfile",
+        );
+        let op_elem_id = id; id += 1;
+        let op_tag = escape_step_str(&format!("OP_{}", op.tag));
+        let _ = writeln!(
+            out,
+            "#{}=IFCOPENINGELEMENT('{}',#{},'{}',$,$,#{},#{},'{}',.OPENING.);",
+            op_elem_id, next_guid(), owner_hist_id, op_tag, loc_op, shape_op, op_tag
+        );
+        if let Some(hw) = &op.host_wall {
+            if let Some(&wall_step_id) = wall_id_map.get(hw) {
+                let rel_void_id = id; id += 1;
+                let _ = writeln!(
+                    out,
+                    "#{}=IFCRELVOIDSELEMENT('{}',#{},$,$,#{},#{});",
+                    rel_void_id, next_guid(), owner_hist_id, wall_step_id, op_elem_id
+                );
+            }
+        }
+
+        let (loc_fill, shape_fill) = write_box_product(
+            &mut out,
+            &mut id,
+            op.position,
+            op.width,
+            op.thickness.max(0.08),
+            op.height,
+            op.rotation_deg,
+            if op.class == "IfcWindow" { "WindowProfile" } else { "DoorProfile" },
+        );
+        let fill_id = id; id += 1;
+        let tag = escape_step_str(&op.tag);
+        if op.class == "IfcWindow" {
+            let _ = writeln!(
+                out,
+                "#{}=IFCWINDOW('{}',#{},'{}',$,$,#{},#{},'{}',{:.3},{:.3},.WINDOW.,.NOTDEFINED.);",
+                fill_id, next_guid(), owner_hist_id, tag, loc_fill, shape_fill, tag, op.height, op.width
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "#{}=IFCDOOR('{}',#{},'{}',$,$,#{},#{},'{}',{:.3},{:.3},.DOOR.,.NOTDEFINED.);",
+                fill_id, next_guid(), owner_hist_id, tag, loc_fill, shape_fill, tag, op.height, op.width
+            );
+        }
+        let rel_fill_id = id; id += 1;
+        let _ = writeln!(
+            out,
+            "#{}=IFCRELFILLSELEMENT('{}',#{},$,$,#{},#{});",
+            rel_fill_id, next_guid(), owner_hist_id, op_elem_id, fill_id
+        );
+        let sid = storey_id_map.get(&op.storey).copied().unwrap_or(default_storey_id);
+        storey_elements.entry(sid).or_default().push(fill_id);
+    }
+
+    // 5c-ter. Footings
+    for ft in &resolved.footings {
+        let shape_opt = if ft.boundary.len() >= 3 {
+            write_polygon_extrusion(&mut out, &mut id, &ft.boundary, ft.position[2], ft.thickness)
+        } else {
+            Some(write_box_product(
+                &mut out,
+                &mut id,
+                ft.position,
+                ft.width,
+                ft.depth,
+                ft.thickness,
+                0.0,
+                "FootingProfile",
+            ))
+        };
+        if let Some((loc, prod_shape)) = shape_opt {
+            let ft_id = id; id += 1;
+            let tag = escape_step_str(&ft.tag);
+            let _ = writeln!(
+                out,
+                "#{}=IFCFOOTING('{}',#{},'{}',$,$,#{},#{},'{}',.PAD_FOOTING.);",
+                ft_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag
+            );
+            let sid = storey_id_map.get(&ft.storey).copied().unwrap_or(default_storey_id);
+            storey_elements.entry(sid).or_default().push(ft_id);
+        }
+    }
+
+    // 5c-quater. Coverings
+    for cov in &resolved.coverings {
+        let shape_opt = if cov.boundary.len() >= 3 {
+            write_polygon_extrusion(&mut out, &mut id, &cov.boundary, cov.elevation, cov.thickness)
+        } else {
+            Some(write_box_product(
+                &mut out,
+                &mut id,
+                cov.position,
+                cov.width,
+                cov.depth,
+                cov.thickness,
+                0.0,
+                "CoveringProfile",
+            ))
+        };
+        if let Some((loc, prod_shape)) = shape_opt {
+            let cov_id = id; id += 1;
+            let tag = escape_step_str(&cov.tag);
+            let _ = writeln!(
+                out,
+                "#{}=IFCCOVERING('{}',#{},'{}',$,$,#{},#{},'{}',.NOTDEFINED.);",
+                cov_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag
+            );
+            let sid = storey_id_map.get(&cov.storey).copied().unwrap_or(default_storey_id);
+            storey_elements.entry(sid).or_default().push(cov_id);
+        }
+    }
+
+    // 5d. Geographic / BuildingElementProxy / Generic IFC4 & IFC4.3 classes
+    for px in &resolved.proxies {
+        let shape_opt = if px.boundary.len() >= 3 {
+            write_polygon_extrusion(&mut out, &mut id, &px.boundary, px.elevation - px.thickness, px.thickness)
+        } else {
+            Some(write_box_product(
+                &mut out,
+                &mut id,
+                px.position,
+                px.width,
+                px.depth,
+                px.height,
+                0.0,
+                "ProxyProfile",
+            ))
+        };
+        if let Some((loc, prod_shape)) = shape_opt {
+            let px_id = id; id += 1;
+            let tag = escape_step_str(&px.tag);
+            let name = escape_step_str(&px.name);
+            let ifc_entity = match px.class.as_str() {
+                "IfcCustomElement" | "IfcBuildingElementProxy" => "IFCBUILDINGELEMENTPROXY".to_string(),
+                other => other.to_uppercase(),
+            };
+            let _ = writeln!(
+                out,
+                "#{}={}('{}',#{},'{}',$,$,#{},#{},'{}',.NOTDEFINED.);",
+                px_id, ifc_entity, next_guid(), owner_hist_id, name, loc, prod_shape, tag
+            );
+            let sid = storey_id_map.get(&px.storey).copied().unwrap_or(default_storey_id);
+            storey_elements.entry(sid).or_default().push(px_id);
         }
     }
 

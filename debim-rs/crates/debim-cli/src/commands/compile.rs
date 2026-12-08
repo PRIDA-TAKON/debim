@@ -66,8 +66,11 @@ pub fn execute_compile(
     println!("  • Total Columns  : {}", resolved.columns.len());
     println!("  • Total Beams    : {}", resolved.beams.len());
     println!("  • Total Walls    : {}", resolved.walls.len());
+    println!("  • Total CurtainW : {}", resolved.curtain_walls.len());
     println!("  • Total Slabs    : {}", resolved.slabs.len());
     println!("  • Total Roofs    : {}", resolved.roofs.len());
+    println!("  • Total Stairs   : {}", resolved.stairs.len());
+    println!("  • Total Furniture: {}", resolved.furniture.len());
     println!("  • Total Spaces   : {}", resolved.spaces.len());
     println!("  • Total Storeys  : {}", resolved.storeys.len());
     println!("{}", "-------------------------------------------------------------------------".dimmed());

@@ -59,7 +59,7 @@ def test_ezdxf_style_radial_pavilion_sdk_and_ifc4(tmp_path: Path):
     assert report["error_count"] == 0
 
     qto = doc.qto()
-    assert qto["element_count"] == 13
+    assert qto["element_count"] == 14
     assert qto["total_concrete_m3"] > 50.0
     assert qto["total_slab_area_m2"] > 290.0
 
