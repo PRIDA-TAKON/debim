@@ -65,6 +65,7 @@ pip install -U debim
 debim init my-house --template house        # Scaffolds project.debim + 7 customizable YAML templates
 debim schema                                # Prints compact zero-shot .debim spec for AI agents
 debim validate -m my-house/project.debim --strict --format json   # Strict diagnostics + "Did you mean?" hints
+debim physics  -m my-house/project.debim --format json            # 3D load-path & floating element check (E501/W501)
 debim compile  -m my-house/project.debim -o house.ifc             # Zero-defect IFC4 STEP in ~3.9 ms
 debim view     -m my-house/project.debim -o viewer.html           # Zero-Python Three.js InstancedMesh 3D viewer (~1.4 ms)
 debim qto      -m my-house/project.debim --formulas my-house/formulas.yaml -f csv

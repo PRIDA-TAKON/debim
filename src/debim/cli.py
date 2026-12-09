@@ -30,6 +30,7 @@ from debim.resolver import resolve_manifest
 from debim.schema import ProjectManifest, load_manifest, export_json_schema
 from debim.loader import resolve_default_manifest_path
 from debim.compliance import check_topological_continuity, detect_mep_structural_clashes
+from debim.physics import check_physics
 from debim.audit import run_5_layer_audit
 from debim.flight_recorder import record_audit_telemetry
 from debim.viewer import generate_viewer_html, serve_viewer
@@ -809,6 +810,24 @@ def cmd_audit(args):
         )
         console.print(Panel(summary_msg, title="[bold green]Audit Flight Recorder Snapshot[/bold green]"))
 
+        if getattr(args, "physics", False):
+            phys_report = check_physics(manifest_path)
+            if phys_report.valid:
+                console.print(
+                    f"[bold green]Physics Load-Path Check passed[/bold green] "
+                    f"({phys_report.supported_elements.__len__()}/{phys_report.total_elements} elements grounded)."
+                )
+            else:
+                console.print(
+                    f"\n[bold red]Physics Load-Path Violations ({phys_report.error_count} floating element(s)):[/bold red]"
+                )
+                for err in phys_report.floating_elements:
+                    console.print(
+                        f"  • [bold red]{err.code}[/bold red] {err.ifc_class} ({err.tag}): "
+                        f"z=({err.z_min:.3f}, {err.z_max:.3f}) | gap={err.vertical_gap_mm:.1f}mm | {err.hint}"
+                    )
+                sys.exit(1)
+
         if not report.passed and not apply_fixes:
             sys.exit(1)
 
@@ -816,6 +835,111 @@ def cmd_audit(args):
         raise
     except Exception as e:
         console.print(f"[bold red]Audit Matrix Execution Error:[/bold red]\n{e}")
+        sys.exit(1)
+
+
+def cmd_physics(args):
+    import json
+
+    manifest_target = getattr(args, "manifest", None) or getattr(args, "positional_manifest", None)
+    manifest = resolve_default_manifest_path(manifest_target)
+    fmt = (getattr(args, "format", "text") or "text").lower()
+    tol = float(getattr(args, "tol", 0.005))
+    ground_z = getattr(args, "ground_z", None)
+    raw_anchors = getattr(args, "anchors", None) or []
+    anchors: List[str] = []
+    for item in raw_anchors:
+        for part in str(item).split(","):
+            part = part.strip()
+            if part:
+                anchors.append(part)
+    allow_lateral = bool(getattr(args, "allow_lateral", True))
+
+    if not manifest.exists():
+        if fmt == "json":
+            payload = {
+                "status": "error",
+                "valid": False,
+                "manifest": str(manifest),
+                "error_count": 1,
+                "warning_count": 0,
+                "errors": [{"code": "FILE_NOT_FOUND", "message": f"Manifest '{manifest}' not found."}],
+                "warnings": [],
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Error:[/bold red] Manifest '{manifest}' not found.")
+        sys.exit(1)
+
+    try:
+        report = check_physics(
+            manifest,
+            tol=tol,
+            ground_z=ground_z,
+            anchors=anchors,
+            allow_lateral=allow_lateral,
+        )
+    except Exception as e:
+        if fmt == "json":
+            payload = {
+                "status": "error",
+                "valid": False,
+                "manifest": str(manifest),
+                "error_count": 1,
+                "warning_count": 0,
+                "errors": [{"code": "PHYSICS_EXECUTION_ERROR", "message": str(e)}],
+                "warnings": [],
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold red]Physics Check Error:[/bold red] {e}")
+        sys.exit(1)
+
+    if fmt == "json":
+        sys.stdout.write(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n")
+    else:
+        console.print(
+            f"[bold cyan]Physics Load-Path Check:[/bold cyan] {manifest} "
+            f"(ground_z={report.ground_z:.3f}m, tol={report.tol}m, lateral={report.allow_lateral})"
+        )
+        if report.valid:
+            console.print(
+                f"[bold green]PASSED:[/bold green] All {report.total_elements} element(s) "
+                f"have a valid load path ({len(report.anchored_elements)} anchor(s))."
+            )
+        else:
+            table = Table(
+                title=f"Floating / Unsupported Elements ({report.error_count})",
+                show_header=True,
+                header_style="bold red",
+            )
+            table.add_column("Code", style="bold red")
+            table.add_column("Tag", style="bold yellow")
+            table.add_column("Class", style="white")
+            table.add_column("Storey", style="cyan")
+            table.add_column("Z Range", style="dim")
+            table.add_column("Nearest", style="magenta")
+            table.add_column("Gap (mm)", justify="right", style="red")
+            table.add_column("Hint", style="green")
+            for err in report.floating_elements:
+                table.add_row(
+                    err.code,
+                    err.tag,
+                    err.ifc_class,
+                    err.storey or "-",
+                    f"({err.z_min:.3f}, {err.z_max:.3f})",
+                    err.nearest_element or "-",
+                    f"{err.vertical_gap_mm:.1f}",
+                    err.hint,
+                )
+            console.print(table)
+
+        if report.warnings:
+            console.print(f"\n[bold yellow]Physics Warnings ({report.warning_count}):[/bold yellow]")
+            for w in report.warnings:
+                console.print(f"  • [bold yellow]{w.code}[/bold yellow] {w.tag} ({w.ifc_class}): {w.message}")
+
+    if not report.valid:
         sys.exit(1)
 
 
@@ -3683,7 +3807,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("-r", "--rules", help="Path to custom audit rules YAML file")
     p_audit.add_argument("--fix", action="store_true", help="Apply auto-fix structured remediations")
     p_audit.add_argument("--log-dir", help="Directory path to export telemetry audit_log.json and audit_report.md")
+    p_audit.add_argument("--physics", action="store_true", default=False, help="Run 3D load-path physics check for floating elements")
     p_audit.set_defaults(func=cmd_audit)
+
+    # physics
+    p_physics = subparsers.add_parser("physics", help="Check 3D load path and detect floating / unsupported elements")
+    _add_manifest_args(p_physics)
+    p_physics.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format (text or json)")
+    p_physics.add_argument("--tol", type=float, default=0.005, help="Contact/overlap tolerance in meters (default: 0.005)")
+    p_physics.add_argument("--ground-z", type=float, default=None, help="Reference ground elevation in meters (default: auto)")
+    p_physics.add_argument(
+        "--anchors",
+        action="append",
+        default=[],
+        help="Anchor selector (e.g. storey:SUBGRADE, class:IfcFooting, layer:existing/*, tag:EXISTING-*)",
+    )
+    lateral_group = p_physics.add_mutually_exclusive_group()
+    lateral_group.add_argument("--allow-lateral", dest="allow_lateral", action="store_true", default=True, help="Allow lateral connections (default: enabled)")
+    lateral_group.add_argument("--no-allow-lateral", dest="allow_lateral", action="store_false", help="Require vertical bearing only")
+    p_physics.set_defaults(func=cmd_physics)
 
     # fit
     p_fit = subparsers.add_parser("fit", help="Run 2D geometric furniture fit solver and clearance check")

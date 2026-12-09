@@ -273,6 +273,7 @@ Run validation to check schema, structural continuity (floating columns/unsuppor
 ```bash
 # Standard CLI
 debim validate -m project.yaml
+debim physics -m project.yaml --format json --tol 0.005
 
 # Offline VM (Zero-Dependency)
 python scripts/debim_zero.py validate project.yaml

@@ -37,9 +37,10 @@ This skill empowers AI agents to generate professional, deterministic **Bills of
    ```
    - Every error/warning returns `{ code, level, element, field, message, hint, suggestion?, line?, column? }`.
    - Compiler guards against: YAML syntax (`E001`), unknown grid axes (`E101`), unknown storeys (`E102`), negative radii (`E103`), zero-length beams/walls (`E104`), invalid/degenerate boundaries (`E105`), missing placement (`E106`), unknown components (`E107`), invalid dimensions/pitch (`E108`), unknown `host_wall` (`E109`), opening exceeding host wall (`E110`), duplicate/invalid storeys (`E111`/`E112`), typo in `class` (`E113`), plus `--strict` warnings (`W201`–`W204`, including CW polygon winding `W203`).
-4. **Compile, Audit & Deliver:**
+4. **Physics Check, Compile, Audit & Deliver:**
    ```bash
-   debim audit -m project.debim --rules rules.yaml
+   debim physics -m project.debim --format json
+   debim audit -m project.debim --rules rules.yaml --physics
    debim qto -m project.debim --formulas formulas.yaml -f csv
    debim calc -m project.debim --config calc_structural.yaml
    debim spec compile -m project.debim --map spec_map.yaml -o spec_book.md

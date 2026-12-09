@@ -25,6 +25,7 @@ Instead, follow this deterministic Building-as-Code workflow:
 3. Run automated deterministic validation, take-off, and cost calculation:
    ```bash
    debim validate -m project.yaml
+   debim physics -m project.yaml --format json
    debim qto -m project.yaml
    debim boq --rules cg-v480 --province nakhon_ratchasima -m project.yaml -o boq.csv
    debim urban ingest --bbox "13.734,100.558,13.742,100.566" -o urban.debim
@@ -89,6 +90,7 @@ When tasked with architectural design, floor planning, or building creation, AI 
 | Command | Action | AI Agent Use Case |
 |---|---|---|
 | `debim validate -m <file.debim>` | Validates schema, structural continuity, and clash detection | Verify generated model integrity before presenting |
+| `debim physics -m <file.debim> --format json` | Checks 3D load-path continuity & detects floating elements (`E501`, `W501`, `W502`) | Prevent floating beams/slabs/columns and apply `hint` + `vertical_gap_mm` fixes |
 | `debim qto -m <file.debim>` | Computes exact concrete ($m^3$), formwork ($m^2$), rebar ($kg$) | Extract bill of quantities deterministically |
 | `debim boq --rules cg-v480 --province <name> -m <file.debim> -o boq.csv` | Applies Thai CGD ว480 pricing, steel density, Factor F, and exports BOQ | Generate official Thai government BOQ (ปร.4, ปร.5) |
 | `debim cost -m <file.debim> -p <prices.yaml> -o boq.csv` | Multiplies QTO by custom unit price catalog | Custom commercial pricing & cost breakdown |

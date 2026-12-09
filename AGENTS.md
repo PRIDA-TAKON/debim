@@ -92,7 +92,10 @@ Every AI agent authoring or editing `.debim` manifests MUST follow this closed-l
    - Fix every diagnostic using `code`, `field`, `hint`, and `suggestion` ("Did you mean ...?") until `error_count == 0`:
      - `E001_YAML_SYNTAX` (with `line` & `column`), `E101_UNKNOWN_GRID_AXIS`, `E102_UNKNOWN_STOREY`, `E103_NEGATIVE_RADIUS`, `E104_ZERO_LENGTH_ELEMENT`, `E105_INVALID_BOUNDARY`, `E106_MISSING_PLACEMENT`, `E107_UNKNOWN_COMPONENT`, `E108_INVALID_DIMENSION`, `E109_UNKNOWN_HOST_WALL`, `E110_OPENING_EXCEEDS_WALL`, `E111_DUPLICATE_STOREY_ID`, `E112_INVALID_STOREY_HEIGHT`, `E113_UNKNOWN_ELEMENT_CLASS`
      - Warnings: `W201_DUPLICATE_TAG`, `W202_UNKNOWN_MATERIAL`, `W203_CW_POLYGON_WINDING` (reverse vertices to CCW), `W204_UNREFERENCED_STOREY`.
-5. **Compliance Audit:** Run `debim audit -m project.debim`.
+5. **Physics Load-Path & Compliance Audit:**
+   - Run `debim physics -m project.debim --format json` to verify 3D contact & load-path continuity from `ground_z` / `SUBGRADE` / `IfcFooting` / `--anchors` (using 2D OBB/Polygon + `[z_min, z_max]`, exit code `1` if floating elements exist).
+   - Fix any `E501_FLOATING_ELEMENT` using `nearest_element`, `vertical_gap_mm`, and `hint` (e.g. `Adjust placement.offset_z by ...mm`), and review `W501_LARGE_OVERHANG` / `W502_VIEWER_PARITY` warnings.
+   - Run `debim audit -m project.debim --physics` for combined 5-layer compliance + physics audit.
 6. **Compile & Verify Visually:** Run `debim compile -m project.debim -o model.ifc` (zero-defect IFC4) and `debim view -m project.debim -e viewer.html --no-browser` (Zero-Python Three.js `InstancedMesh` 3D viewer in ~1.4 ms). To capture a headless PNG screenshot for AI visual inspection from a specific camera angle: `debim view -m project.debim --screenshot preview.png --camera "x,y,z" --target "x,y,z"` (or `--view iso|top|front|side`).
 
 ---
@@ -161,7 +164,8 @@ The CLI tool exposes the binary command `debim`:
 | `debim init <dir>` | Scaffold a new project workspace |
 | `debim schema [--compact] [-o schema.json]` | Print compact zero-shot AI `.debim` spec or export JSON Schema |
 | `debim validate -m <file> [--bsdd \| --no-bsdd] [--strict-psets]` | Validate manifest schema, grid topology, and bSDD Psets |
-| `debim audit -m <file>` | Structural continuity, AABB clash & building code compliance audit |
+| `debim physics -m <file> [--format text\|json] [--tol 0.005] [--ground-z <m>] [--anchors <sel>] [--allow-lateral \| --no-allow-lateral]` | 3D load-path & floating/unsupported element check (`E501`, `W501`, `W502`) |
+| `debim audit -m <file> [--physics]` | Structural continuity, AABB clash, building code compliance & optional physics audit |
 | `debim qto -m <file>` | Deterministic raw QTO (concrete, formwork, rebar, slab, wall) |
 | `debim boq -m <file>` | Cost estimation & Bill of Quantities with Thai Factor F (ว480) |
 | `debim calc -m <file>` | Physical engineering calculations (Civil, Structural, Electrical, Mechanical) |

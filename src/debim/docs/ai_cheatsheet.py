@@ -243,9 +243,10 @@ elements:
 
 ## 5. Recommended Validation Loop
 1. `debim validate project.debim --format json` — fix errors (exit `1`); warnings return exit `0` unless `--strict` is set.
-2. `debim qto project.debim --format json` — verify quantities (m3, m2, kg).
-3. `debim compile project.debim -o model.ifc --format json` — compile deterministic IFC4.
-4. `debim view -m project.debim --screenshot preview.png --camera "x,y,z" --target "x,y,z"` (or `--view iso|top|front|side`) — capture headless 3D PNG for visual inspection.
+2. `debim physics project.debim --format json` — verify 3D load-path from ground/footings/anchors (exit `1` on `E501_FLOATING_ELEMENT`; apply `hint` & `vertical_gap_mm`).
+3. `debim qto project.debim --format json` — verify quantities (m3, m2, kg).
+4. `debim compile project.debim -o model.ifc --format json` — compile deterministic IFC4.
+5. `debim view -m project.debim --screenshot preview.png --camera "x,y,z" --target "x,y,z"` (or `--view iso|top|front|side`) — capture headless 3D PNG for visual inspection.
 
 ## 6. Domain Class Index
 {domain_index}
