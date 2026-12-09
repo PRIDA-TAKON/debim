@@ -1144,15 +1144,23 @@ class WallPlacement(BaseModel):
     storey: str
     offset_x: Optional[float] = 0.0
     offset_y: Optional[float] = 0.0
+    # Optional curved-wall (circular arc) parameters
+    radius: Optional[float] = Field(default=None, gt=0, description="Arc radius in meters for a curved wall")
+    arc_direction: Optional[Literal["ccw", "cw"]] = Field(default="ccw", description="Arc sweep direction: 'ccw' or 'cw'")
+    large_arc: bool = Field(default=False, description="If true, select the major arc (> 180 deg) when radius is specified")
+    bulge: Optional[float] = Field(default=None, description="DXF-style bulge = tan(sweep_angle / 4); positive=CCW, negative=CW")
+    mid_grid: Optional[Tuple[str, str]] = Field(default=None, description="Optional midpoint grid for 3-point curved wall")
+    mid_pos: Optional[Tuple[float, float, float]] = Field(default=None, description="Optional midpoint [x, y, z] for 3-point curved wall")
+    arc_segments: int = Field(default=24, ge=3, le=256, description="Tessellation segment count for curved wall geometry")
 
-    @field_validator("from_grid", "to_grid", mode="before")
+    @field_validator("from_grid", "to_grid", "mid_grid", mode="before")
     @classmethod
     def convert_grid_items_to_str(cls, v):
         if isinstance(v, (list, tuple)):
             return tuple(str(x) for x in v)
         return v
 
-    @field_validator("from_pos", "to_pos", mode="before")
+    @field_validator("from_pos", "to_pos", "mid_pos", mode="before")
     @classmethod
     def convert_pos_3d(cls, v):
         return _coerce_position_3d(v)
@@ -1163,6 +1171,12 @@ class WallPlacement(BaseModel):
             raise ValueError("WallPlacement requires either 'from_grid' or 'from_pos'.")
         if self.to_grid is None and self.to_pos is None:
             raise ValueError("WallPlacement requires either 'to_grid' or 'to_pos'.")
+        if self.radius is not None and self.from_pos is not None and self.to_pos is not None:
+            chord = math.hypot(self.to_pos[0] - self.from_pos[0], self.to_pos[1] - self.from_pos[1])
+            if chord > 1e-9 and self.radius < 0.5 * chord - 1e-6:
+                raise ValueError(
+                    f"WallPlacement arc radius ({self.radius}m) cannot be smaller than half the chord length ({0.5 * chord:.4f}m)."
+                )
         return self
 
 

@@ -17,6 +17,12 @@ from shapely.geometry import (
 )
 from shapely.geometry.base import BaseGeometry
 
+from debim.geometry.arc import (
+    ArcGeometry,
+    arc_point_and_tangent_at_distance,
+    arc_wall_footprint,
+    sample_arc_points,
+)
 from debim.resolver import (
     ResolvedBeam,
     ResolvedColumn,
@@ -237,18 +243,37 @@ def slice_storey(
         if length <= 0:
             continue
 
-        ux = (x2 - x1) / length
-        uy = (y2 - y1) / length
-        nx, ny = -uy, ux  # Normal vector
-
         ht = thickness / 2.0
-        p0 = (x1 + ht * nx, y1 + ht * ny)
-        p1 = (x2 + ht * nx, y2 + ht * ny)
-        p2 = (x2 - ht * nx, y2 - ht * ny)
-        p3 = (x1 - ht * nx, y1 - ht * ny)
+        wall_arc: Optional[ArcGeometry] = None
+        if getattr(wall, "is_curved", False) and wall.arc_center is not None and wall.arc_radius is not None:
+            wall_arc = ArcGeometry(
+                center=wall.arc_center,
+                radius=wall.arc_radius,
+                start_angle=wall.arc_start_angle or 0.0,
+                end_angle=(wall.arc_start_angle or 0.0) + (wall.arc_sweep_rad or 0.0),
+                sweep_angle=wall.arc_sweep_rad or 0.0,
+                arc_length=wall.length,
+                segments=wall.arc_segments,
+            )
+            footprint = arc_wall_footprint(wall_arc, thickness)
+            wall_poly = Polygon(footprint)
+            all_2d_points.extend(footprint)
+            wall_centerline = LineString(sample_arc_points(wall_arc))
+            ux = (x2 - x1) / max(math.hypot(x2 - x1, y2 - y1), 1e-9)
+            uy = (y2 - y1) / max(math.hypot(x2 - x1, y2 - y1), 1e-9)
+        else:
+            ux = (x2 - x1) / length
+            uy = (y2 - y1) / length
+            nx, ny = -uy, ux  # Normal vector
 
-        wall_poly = Polygon([p0, p1, p2, p3])
-        all_2d_points.extend([p0, p1, p2, p3])
+            p0 = (x1 + ht * nx, y1 + ht * ny)
+            p1 = (x2 + ht * nx, y2 + ht * ny)
+            p2 = (x2 - ht * nx, y2 - ht * ny)
+            p3 = (x1 - ht * nx, y1 - ht * ny)
+
+            wall_poly = Polygon([p0, p1, p2, p3])
+            all_2d_points.extend([p0, p1, p2, p3])
+            wall_centerline = LineString([(x1, y1), (x2, y2)])
 
         # Subtract door/window openings that cut through Z_cut
         for child in wall.children:
@@ -261,19 +286,33 @@ def slice_storey(
                 w_child = child.width
                 d2 = d1 + w_child
 
-                # Opening subtract polygon
-                o0 = (x1 + d1 * ux + (ht + 0.02) * nx, y1 + d1 * uy + (ht + 0.02) * ny)
-                o1 = (x1 + d2 * ux + (ht + 0.02) * nx, y1 + d2 * uy + (ht + 0.02) * ny)
-                o2 = (x1 + d2 * ux - (ht + 0.02) * nx, y1 + d2 * uy - (ht + 0.02) * ny)
-                o3 = (x1 + d1 * ux - (ht + 0.02) * nx, y1 + d1 * uy - (ht + 0.02) * ny)
-                opening_poly = Polygon([o0, o1, o2, o3])
+                if wall_arc is not None:
+                    c_center_x, c_center_y, wall_angle_deg = arc_point_and_tangent_at_distance(
+                        wall_arc, d1 + w_child / 2.0
+                    )
+                    tan_rad = math.radians(wall_angle_deg)
+                    c_ux, c_uy = math.cos(tan_rad), math.sin(tan_rad)
+                    c_nx, c_ny = -c_uy, c_ux
+                    opening_poly = _create_rotated_box(
+                        c_center_x, c_center_y, w_child, thickness + 0.04, wall_angle_deg
+                    )
+                    wall_poly = wall_poly.difference(opening_poly)
+                else:
+                    c_ux, c_uy = ux, uy
+                    c_nx, c_ny = -c_uy, c_ux
+                    # Opening subtract polygon
+                    o0 = (x1 + d1 * c_ux + (ht + 0.02) * c_nx, y1 + d1 * c_uy + (ht + 0.02) * c_ny)
+                    o1 = (x1 + d2 * c_ux + (ht + 0.02) * c_nx, y1 + d2 * c_uy + (ht + 0.02) * c_ny)
+                    o2 = (x1 + d2 * c_ux - (ht + 0.02) * c_nx, y1 + d2 * c_uy - (ht + 0.02) * c_ny)
+                    o3 = (x1 + d1 * c_ux - (ht + 0.02) * c_nx, y1 + d1 * c_uy - (ht + 0.02) * c_ny)
+                    opening_poly = Polygon([o0, o1, o2, o3])
 
-                wall_poly = wall_poly.difference(opening_poly)
+                    wall_poly = wall_poly.difference(opening_poly)
 
-                # Add cut primitive for Door or Window
-                c_center_x = x1 + (d1 + w_child / 2.0) * ux
-                c_center_y = y1 + (d1 + w_child / 2.0) * uy
-                wall_angle_deg = math.degrees(math.atan2(uy, ux))
+                    # Add cut primitive for Door or Window
+                    c_center_x = x1 + (d1 + w_child / 2.0) * c_ux
+                    c_center_y = y1 + (d1 + w_child / 2.0) * c_uy
+                    wall_angle_deg = math.degrees(math.atan2(c_uy, c_ux))
 
                 f_thick = getattr(child, "frame_thickness", 0.05) or 0.05
                 frame_poly = _create_rotated_box(c_center_x, c_center_y, w_child, f_thick, wall_angle_deg)
@@ -399,7 +438,7 @@ def slice_storey(
             element_class="IfcWall",
             category=category,
             geometry=wall_poly,
-            centerline=LineString([(x1, y1), (x2, y2)]),
+            centerline=wall_centerline,
             layer=wall.layer,
             hatch_pattern=w_hatch,
             properties={

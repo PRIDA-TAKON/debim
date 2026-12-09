@@ -86,13 +86,14 @@ Every AI agent authoring or editing `.debim` manifests MUST follow this closed-l
 2. **Grid Offsets & Sub-Grids:** For elements off main structural column axes, use either:
    - **Inline Grid-Offset Arithmetic:** e.g. `["1 - 0.20", "A + 1.00"]` (supports `+` / `-` in `grid`, `from_grid`, `to_grid`, `boundary`) or explicit `offset_x` / `offset_y` on `placement`.
    - **Named `sub_grids`:** define `grids.sub_grids: { axes_x: { "1A": "1 + 1.50" }, axes_y: { "B1": "B + 2.20" } }` and reference `["1A", "B1"]` repeatedly without cluttering main grid lines.
+   - **Curved Walls (`IfcWall` arc):** Add `radius` (with `arc_direction: ccw|cw`, `large_arc: true|false`), `bulge` ($\tan(\Delta\theta/4)$), or 3-point `mid_grid`/`mid_pos` (plus optional `arc_segments`, default `24`) inside `placement`. `radius` must be $\ge \text{chord}/2$; `offset_distance` on hosted `IfcDoor`/`IfcWindow` is measured along the arc length. Python helper: `debim.geometry.create_curved_wall(...)`.
 3. **Compress Multi-Storey / Repeated Modules:** Use `repeat_storeys` (`prefix`, `from`, `to`) and reusable `components` (`ComponentInstance`) to cut YAML tokens by 70–90%.
 4. **Validate Strictly:** Run `debim validate -m project.debim`.
    - Fix every diagnostic using `code`, `field`, `hint`, and `suggestion` ("Did you mean ...?") until `error_count == 0`:
      - `E001_YAML_SYNTAX` (with `line` & `column`), `E101_UNKNOWN_GRID_AXIS`, `E102_UNKNOWN_STOREY`, `E103_NEGATIVE_RADIUS`, `E104_ZERO_LENGTH_ELEMENT`, `E105_INVALID_BOUNDARY`, `E106_MISSING_PLACEMENT`, `E107_UNKNOWN_COMPONENT`, `E108_INVALID_DIMENSION`, `E109_UNKNOWN_HOST_WALL`, `E110_OPENING_EXCEEDS_WALL`, `E111_DUPLICATE_STOREY_ID`, `E112_INVALID_STOREY_HEIGHT`, `E113_UNKNOWN_ELEMENT_CLASS`
      - Warnings: `W201_DUPLICATE_TAG`, `W202_UNKNOWN_MATERIAL`, `W203_CW_POLYGON_WINDING` (reverse vertices to CCW), `W204_UNREFERENCED_STOREY`.
 5. **Compliance Audit:** Run `debim audit -m project.debim`.
-6. **Compile & Verify Visually:** Run `debim compile -m project.debim -o model.ifc` (zero-defect IFC4) and `debim view -m project.debim -e viewer.html --no-browser` (Zero-Python Three.js `InstancedMesh` 3D viewer in ~1.4 ms).
+6. **Compile & Verify Visually:** Run `debim compile -m project.debim -o model.ifc` (zero-defect IFC4) and `debim view -m project.debim -e viewer.html --no-browser` (Zero-Python Three.js `InstancedMesh` 3D viewer in ~1.4 ms). To capture a headless PNG screenshot for AI visual inspection from a specific camera angle: `debim view -m project.debim --screenshot preview.png --camera "x,y,z" --target "x,y,z"` (or `--view iso|top|front|side`).
 
 ---
 
@@ -166,7 +167,7 @@ The CLI tool exposes the binary command `debim`:
 | `debim calc -m <file>` | Physical engineering calculations (Civil, Structural, Electrical, Mechanical) |
 | `debim spec ...` | Material specification management & auditing |
 | `debim compile -m <file> -o model.ifc` | Zero-defect native Rust IFC4 STEP compiler (~2–4 ms) |
-| `debim view -m <file> [-e viewer.html] [--no-browser]` | Zero-Python standalone Three.js `InstancedMesh` 3D HTML viewer |
+| `debim view -m <file> [-e viewer.html \| --screenshot out.png] [--camera x,y,z] [--target x,y,z] [--view iso\|top\|front\|side] [--no-browser]` | 3D HTML viewer & headless PNG screenshot with camera controls |
 | `debim draw ...` | 2D Architectural Blueprint & CAD export commands |
 | `debim diff <v1.debim> <v2.debim>` | Git-native element + QTO + BOQ cost diff |
 | `debim import <model.ifc> -o <project.debim>` | Convert incoming IFC4/IFC2X3 into declarative `.debim` |

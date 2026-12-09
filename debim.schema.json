@@ -866,32 +866,98 @@
     "BeamPlacement": {
       "properties": {
         "from_grid": {
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "string"
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
             },
             {
-              "type": "string"
+              "type": "null"
             }
           ],
-          "title": "From Grid",
-          "type": "array"
+          "default": null,
+          "title": "From Grid"
         },
         "to_grid": {
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "string"
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
             },
             {
-              "type": "string"
+              "type": "null"
             }
           ],
-          "title": "To Grid",
-          "type": "array"
+          "default": null,
+          "title": "To Grid"
+        },
+        "from_pos": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Pos"
+        },
+        "to_pos": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Pos"
         },
         "storey": {
           "title": "Storey",
@@ -984,6 +1050,18 @@
           "default": false,
           "title": "Allow Cantilever"
         },
+        "cantilever": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cantilever"
+        },
         "cantilever_end": {
           "anyOf": [
             {
@@ -1003,8 +1081,6 @@
         }
       },
       "required": [
-        "from_grid",
-        "to_grid",
         "storey"
       ],
       "title": "BeamPlacement",
@@ -2489,18 +2565,63 @@
     "ColumnPlacement": {
       "properties": {
         "grid": {
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grid"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Position"
+        },
+        "storey": {
+          "anyOf": [
             {
               "type": "string"
             },
             {
-              "type": "string"
+              "type": "null"
             }
           ],
-          "title": "Grid",
-          "type": "array"
+          "default": null,
+          "title": "Storey"
         },
         "base_storey": {
           "anyOf": [
@@ -2665,9 +2786,6 @@
           "title": "Inclination Angle"
         }
       },
-      "required": [
-        "grid"
-      ],
       "title": "ColumnPlacement",
       "type": "object"
     },
@@ -3226,32 +3344,98 @@
     "CurtainWallPlacement": {
       "properties": {
         "from_grid": {
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "string"
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
             },
             {
-              "type": "string"
+              "type": "null"
             }
           ],
-          "title": "From Grid",
-          "type": "array"
+          "default": null,
+          "title": "From Grid"
         },
         "to_grid": {
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "string"
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
             },
             {
-              "type": "string"
+              "type": "null"
             }
           ],
-          "title": "To Grid",
-          "type": "array"
+          "default": null,
+          "title": "To Grid"
+        },
+        "from_pos": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Pos"
+        },
+        "to_pos": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Pos"
         },
         "storey": {
           "title": "Storey",
@@ -3264,8 +3448,6 @@
         }
       },
       "required": [
-        "from_grid",
-        "to_grid",
         "storey"
       ],
       "title": "CurtainWallPlacement",
@@ -4260,18 +4442,51 @@
     "FootingPlacement": {
       "properties": {
         "grid": {
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "string"
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
             },
             {
-              "type": "string"
+              "type": "null"
             }
           ],
-          "title": "Grid",
-          "type": "array"
+          "default": null,
+          "title": "Grid"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Position"
         },
         "storey": {
           "title": "Storey",
@@ -4308,7 +4523,6 @@
         }
       },
       "required": [
-        "grid",
         "storey"
       ],
       "title": "FootingPlacement",
@@ -4424,22 +4638,67 @@
     "FurniturePlacement": {
       "properties": {
         "position": {
-          "description": "Position vector [x, y, z] in meters",
-          "maxItems": 3,
-          "minItems": 3,
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "number"
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
             },
             {
-              "type": "number"
-            },
-            {
-              "type": "number"
+              "type": "null"
             }
           ],
-          "title": "Position",
-          "type": "array"
+          "default": null,
+          "description": "Position vector [x, y] or [x, y, z] in meters",
+          "title": "Position"
+        },
+        "grid": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grid"
+        },
+        "offset_x": {
+          "default": 0.0,
+          "title": "Offset X",
+          "type": "number"
+        },
+        "offset_y": {
+          "default": 0.0,
+          "title": "Offset Y",
+          "type": "number"
+        },
+        "offset_z": {
+          "default": 0.0,
+          "title": "Offset Z",
+          "type": "number"
         },
         "storey": {
           "title": "Storey",
@@ -4477,7 +4736,6 @@
         }
       },
       "required": [
-        "position",
         "storey"
       ],
       "title": "FurniturePlacement",
@@ -4879,6 +5137,17 @@
           },
           "title": "Axes Y",
           "type": "object"
+        },
+        "sub_grids": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SubGrids"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -5594,6 +5863,30 @@
           ],
           "default": null,
           "title": "Pitch Deg"
+        },
+        "cantilever": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cantilever"
+        },
+        "structural": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural"
         },
         "layer": {
           "anyOf": [
@@ -7521,6 +7814,30 @@
         "dimensions": {
           "$ref": "#/$defs/Dimensions"
         },
+        "overall_width": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overall Width"
+        },
+        "overall_height": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overall Height"
+        },
         "offset_distance": {
           "anyOf": [
             {
@@ -7563,6 +7880,19 @@
           ],
           "default": null,
           "title": "At Grid"
+        },
+        "placement": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Placement"
         },
         "sill_height": {
           "default": 0.0,
@@ -10063,6 +10393,30 @@
           ],
           "default": null,
           "title": "Pitch Deg"
+        },
+        "cantilever": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cantilever"
+        },
+        "structural": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural"
         },
         "layer": {
           "anyOf": [
@@ -12967,9 +13321,17 @@
           "title": "Thickness"
         },
         "height": {
-          "description": "Wall height in meters. Anchor: BOTTOM-START-CENTERLINE",
-          "title": "Height",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wall height in meters. Anchor: BOTTOM-START-CENTERLINE (inherits storey height if omitted)",
+          "title": "Height"
         },
         "placement": {
           "$ref": "#/$defs/WallPlacement"
@@ -13006,6 +13368,19 @@
           ],
           "default": null
         },
+        "surface_detail": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Surface Detail"
+        },
         "layer": {
           "anyOf": [
             {
@@ -13036,7 +13411,6 @@
       },
       "required": [
         "tag",
-        "height",
         "placement"
       ],
       "title": "IfcWall",
@@ -13227,6 +13601,30 @@
         "dimensions": {
           "$ref": "#/$defs/Dimensions"
         },
+        "overall_width": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overall Width"
+        },
+        "overall_height": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overall Height"
+        },
         "offset_distance": {
           "anyOf": [
             {
@@ -13269,6 +13667,19 @@
           ],
           "default": null,
           "title": "At Grid"
+        },
+        "placement": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Placement"
         },
         "sill_height": {
           "default": 0.0,
@@ -14140,8 +14551,16 @@
           "type": "string"
         },
         "unit_cost_ref": {
-          "title": "Unit Cost Ref",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit Cost Ref"
         },
         "spec": {
           "anyOf": [
@@ -14159,8 +14578,7 @@
       "required": [
         "id",
         "name",
-        "category",
-        "unit_cost_ref"
+        "category"
       ],
       "title": "Material",
       "type": "object"
@@ -17545,10 +17963,24 @@
             "minItems": 2,
             "prefixItems": [
               {
-                "type": "string"
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
               },
               {
-                "type": "string"
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
               }
             ],
             "type": "array"
@@ -18133,18 +18565,73 @@
     "StairPlacement": {
       "properties": {
         "grid_anchor": {
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "string"
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
             },
             {
-              "type": "string"
+              "type": "null"
             }
           ],
-          "title": "Grid Anchor",
-          "type": "array"
+          "default": null,
+          "title": "Grid Anchor"
+        },
+        "grid": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grid"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Position"
         },
         "from_storey": {
           "title": "From Storey",
@@ -18182,7 +18669,6 @@
         }
       },
       "required": [
-        "grid_anchor",
         "from_storey",
         "to_storey"
       ],
@@ -18508,6 +18994,40 @@
         }
       },
       "title": "StructuresConfig",
+      "type": "object"
+    },
+    "SubGrids": {
+      "properties": {
+        "axes_x": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Axes X",
+          "type": "object"
+        },
+        "axes_y": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Axes Y",
+          "type": "object"
+        }
+      },
+      "title": "SubGrids",
       "type": "object"
     },
     "SweptDiskSolid": {
@@ -19015,32 +19535,98 @@
     "WallPlacement": {
       "properties": {
         "from_grid": {
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "string"
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
             },
             {
-              "type": "string"
+              "type": "null"
             }
           ],
-          "title": "From Grid",
-          "type": "array"
+          "default": null,
+          "title": "From Grid"
         },
         "to_grid": {
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "string"
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
             },
             {
-              "type": "string"
+              "type": "null"
             }
           ],
-          "title": "To Grid",
-          "type": "array"
+          "default": null,
+          "title": "To Grid"
+        },
+        "from_pos": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Pos"
+        },
+        "to_pos": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Pos"
         },
         "storey": {
           "title": "Storey",
@@ -19069,11 +19655,116 @@
           ],
           "default": 0.0,
           "title": "Offset Y"
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Arc radius in meters for a curved wall",
+          "title": "Radius"
+        },
+        "arc_direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "ccw",
+                "cw"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "ccw",
+          "description": "Arc sweep direction: 'ccw' or 'cw'",
+          "title": "Arc Direction"
+        },
+        "large_arc": {
+          "default": false,
+          "description": "If true, select the major arc (> 180 deg) when radius is specified",
+          "title": "Large Arc",
+          "type": "boolean"
+        },
+        "bulge": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "DXF-style bulge = tan(sweep_angle / 4); positive=CCW, negative=CW",
+          "title": "Bulge"
+        },
+        "mid_grid": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional midpoint grid for 3-point curved wall",
+          "title": "Mid Grid"
+        },
+        "mid_pos": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional midpoint [x, y, z] for 3-point curved wall",
+          "title": "Mid Pos"
+        },
+        "arc_segments": {
+          "default": 24,
+          "description": "Tessellation segment count for curved wall geometry",
+          "maximum": 256,
+          "minimum": 3,
+          "title": "Arc Segments",
+          "type": "integer"
         }
       },
       "required": [
-        "from_grid",
-        "to_grid",
         "storey"
       ],
       "title": "WallPlacement",

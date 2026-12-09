@@ -6,7 +6,7 @@ import argparse
 import re
 import sys
 from pathlib import Path
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 import yaml
 from pydantic import ValidationError
 
@@ -1665,6 +1665,19 @@ def cmd_compile(args):
         sys.exit(1)
 
 
+def _parse_xyz_arg(raw: Optional[str], flag_name: str) -> Optional[Tuple[float, float, float]]:
+    """Parse comma-separated 'x,y,z' CLI coordinate string."""
+    if not raw:
+        return None
+    parts = [p.strip() for p in str(raw).split(",")]
+    if len(parts) != 3:
+        raise ValueError(f"{flag_name} must be 'x,y,z' (got '{raw}').")
+    try:
+        return (float(parts[0]), float(parts[1]), float(parts[2]))
+    except ValueError as exc:
+        raise ValueError(f"{flag_name} must contain 3 numeric coordinates (got '{raw}').") from exc
+
+
 def cmd_view(args):
     manifest = _resolve_manifest(args)
     export_path = Path(args.export) if args.export else None
@@ -1675,9 +1688,16 @@ def cmd_view(args):
         sys.exit(1)
 
     try:
+        camera_pos = _parse_xyz_arg(getattr(args, "camera", None), "--camera")
+        camera_target = _parse_xyz_arg(getattr(args, "target", None), "--target")
+        camera_view = getattr(args, "view", None)
         watch = getattr(args, "watch", True)
         html_content = generate_viewer_html(
-            manifest, live_reload=watch and not export_path and not screenshot_path
+            manifest,
+            live_reload=watch and not export_path and not screenshot_path,
+            camera_pos=camera_pos,
+            camera_target=camera_target,
+            camera_view=camera_view,
         )
         if screenshot_path:
             from debim.draw.png_export import screenshot_viewer_html
@@ -1687,6 +1707,9 @@ def cmd_view(args):
                 png_path=screenshot_path,
                 width=getattr(args, "width", 1600),
                 height=getattr(args, "height", 1000),
+                camera_pos=camera_pos,
+                camera_target=camera_target,
+                camera_view=camera_view,
             )
             file_size = res_path.stat().st_size
             console.print(
@@ -3796,6 +3819,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_view.add_argument("--screenshot", help="Render headless 3D viewer screenshot to a PNG file")
     p_view.add_argument("--width", type=int, default=1600, help="Screenshot viewport width in pixels")
     p_view.add_argument("--height", type=int, default=1000, help="Screenshot viewport height in pixels")
+    p_view.add_argument("--camera", help="Camera position 'x,y,z' in meters for 3D viewer / screenshot")
+    p_view.add_argument("--target", help="Camera look-at target 'x,y,z' in meters for 3D viewer / screenshot")
+    p_view.add_argument("--view", choices=["iso", "top", "front", "side"], help="Camera preset view for 3D viewer / screenshot")
     p_view.set_defaults(func=cmd_view)
 
     # import

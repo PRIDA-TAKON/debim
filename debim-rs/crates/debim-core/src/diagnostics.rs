@@ -950,6 +950,37 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
                     None
                 };
 
+                if let Some(mg) = &placement.mid_grid {
+                    validate_point_ref(mg, &manifest.grids, &tag, "placement.mid_grid", &mut diags);
+                }
+                if let Some(r) = placement.radius {
+                    if r <= 0.0 {
+                        diags.push(Diagnostic::new(
+                            "E108_INVALID_DIMENSION",
+                            DiagnosticLevel::Error,
+                            Some(tag.clone()),
+                            "placement.radius",
+                            format!("{} '{}' has non-positive arc radius ({:.4}m).", elem.class, tag, r),
+                            "Specify a positive arc radius in meters (radius > 0).",
+                        ));
+                    } else if let (Some(p1), Some(p2)) = (p1_opt, p2_opt) {
+                        let chord = ((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2)).sqrt();
+                        let half_chord = 0.5 * chord;
+                        if chord > 1e-4 && r < half_chord - 1e-6 {
+                            diags.push(Diagnostic::new(
+                                "E108_INVALID_DIMENSION",
+                                DiagnosticLevel::Error,
+                                Some(tag.clone()),
+                                "placement.radius",
+                                format!(
+                                    "{} '{}' arc radius ({:.4}m) is smaller than half the chord length ({:.4}m).",
+                                    elem.class, tag, r, half_chord
+                                ),
+                                format!("Increase placement.radius to at least {:.4}m.", half_chord),
+                            ));
+                        }
+                    }
+                }
                 if let (Some(p1), Some(p2)) = (p1_opt, p2_opt) {
                     let len = ((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2)).sqrt();
                     if len < 1e-4 {

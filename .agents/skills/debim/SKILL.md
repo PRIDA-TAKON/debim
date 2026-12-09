@@ -103,7 +103,8 @@ To eliminate AI ambiguity when synthesizing or modifying BIM elements, debim enf
   * `rx`: Roll (หมุนเอียงรอบแกน $X$)
 
 ### 3. Dimension Keys Per Class (ป้องกัน AI สับสน)
-* **`IfcWall`:** `[thickness, height]` — *ห้ามใส่ length หรือ width* (ความยาวคำนวณจากระยะกริตอัตโนมัติ).
+* **`IfcWall`:** `[thickness, height]` — *ห้ามใส่ length หรือ width* (ความยาวคำนวณจากระยะกริตหรือความยาวส่วนโค้งอัตโนมัติ).
+  - **Curved Wall (`placement`):** รองรับผนังโค้งโดยเพิ่ม `radius` (+ `arc_direction: ccw|cw`, `large_arc: true|false`), `bulge` ($\tan(\Delta\theta/4)$), หรือ `mid_grid`/`mid_pos` (3-point arc) และ `arc_segments` (default `24`). ต้องให้ `radius >= chord / 2` และ `offset_distance` ของ `IfcDoor`/`IfcWindow` ภายในผนังโค้งวัดตามระยะเส้นโค้ง (arc length). ใน Python ใช้ `debim.geometry.create_curved_wall(...)` ได้.
 * **`IfcBeam`:** `[width, depth]` — *ห้ามใช้ height* (width = ความกว้างหน้าคาน, depth = ความลึกคานในแนวดิ่ง).
 * **`IfcColumn`:** `[width, depth]` — มิติหน้าตัดตามแกน $X \times Y$.
 * **`IfcSlab`:** `[thickness]` — ความหนาแผ่นพื้น.
@@ -304,6 +305,10 @@ debim cost -m project.yaml -p prices.yaml -o boq.csv
 ```bash
 debim compile -m project.yaml -o model.ifc
 debim view -m project.yaml -e viewer.html --no-browser
+
+# Headless 3D screenshot for AI visual inspection (supports custom camera & target):
+debim view -m project.yaml --screenshot preview.png --camera "6,-6,4" --target "2,2,1.5"
+debim view -m project.yaml --screenshot top.png --view top --width 1600 --height 1000
 ```
 
 ---

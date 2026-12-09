@@ -155,12 +155,14 @@
       pickables.push(imBeams);
     }
 
-    // 3. InstancedMesh for Walls (1 draw call)
-    const walls = (resolved.walls || []).filter(w => Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]) >= 1e-4);
-    if (walls.length > 0) {
-      const imWalls = new THREE.InstancedMesh(unitBox, matWall, walls.length);
+    // 3. InstancedMesh for Straight Walls (1 draw call) + Extruded Curved Walls
+    const allWalls = (resolved.walls || []).filter(w => w.length >= 1e-4 || Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]) >= 1e-4);
+    const straightWalls = allWalls.filter(w => !w.is_curved);
+    const curvedWalls = allWalls.filter(w => w.is_curved && w.arc_center && w.arc_radius);
+    if (straightWalls.length > 0) {
+      const imWalls = new THREE.InstancedMesh(unitBox, matWall, straightWalls.length);
       const meta = [];
-      walls.forEach((w, idx) => {
+      straightWalls.forEach((w, idx) => {
         const dx = w.end[0] - w.start[0];
         const dy = w.end[1] - w.start[1];
         const len = Math.hypot(dx, dy);
@@ -177,6 +179,30 @@
       groups.Walls.add(imWalls);
       pickables.push(imWalls);
     }
+    curvedWalls.forEach(w => {
+      const [cx, cy] = w.arc_center;
+      const r = w.arc_radius;
+      const a0 = w.arc_start_angle || 0;
+      const sweep = w.arc_sweep_rad || 0;
+      const n = Math.max(3, Math.min(256, w.arc_segments || 24));
+      const ht = (w.thickness || 0.15) * 0.5;
+      const rOut = r + ht;
+      const rIn = Math.max(0.005, r - ht);
+      const poly = [];
+      for (let i = 0; i <= n; i++) {
+        const ang = a0 + sweep * (i / n);
+        poly.push([cx + rOut * Math.cos(ang), cy + rOut * Math.sin(ang)]);
+      }
+      for (let i = n; i >= 0; i--) {
+        const ang = a0 + sweep * (i / n);
+        poly.push([cx + rIn * Math.cos(ang), cy + rIn * Math.sin(ang)]);
+      }
+      extrudePoly(poly, w.start[2], w.height, matWall, {
+        class: 'IfcWall',
+        tag: w.tag,
+        info: `Arc L=${w.length.toFixed(2)}m R=${r.toFixed(2)}m H=${w.height}m t=${w.thickness}m (${w.storey})`
+      }, groups.Walls);
+    });
 
     function extrudePoly(boundary, elev, depth, material, userData, targetGroup) {
       if (!boundary || boundary.length < 3) return;

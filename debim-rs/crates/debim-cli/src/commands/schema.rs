@@ -18,7 +18,7 @@ const COMPACT_AI_SCHEMA: &str = r#"# deBIM v2.0.0 — Compact AI Specification (
 ## Supported Element Classes & Placements
 1. `IfcColumn`: `profile: { width, depth }`, `placement: { grid: ["1","A"] | { r, theta }, storey }`
 2. `IfcBeam`:   `profile: { width, depth }`, `placement: { from_grid, to_grid, storey }`
-3. `IfcWall`:   `thickness`, `height?`, `placement: { from_grid, to_grid, storey }`
+3. `IfcWall`:   `thickness`, `height?`, `placement: { from_grid, to_grid, storey, radius?, arc_direction?, large_arc?, bulge?, mid_grid?, mid_pos?, arc_segments? }`
 4. `IfcCurtainWall`: `height?`, `frame_material?`, `predefined_type?`, `placement: { from_grid, to_grid, storey }`
 5. `IfcSlab`:   `thickness`, `placement: { boundary: [pt1, pt2, pt3, ...], storey }`
 5. `IfcSpace`:  `name`, `height`, `placement: { boundary: [pt1, pt2, pt3, ...], storey }`

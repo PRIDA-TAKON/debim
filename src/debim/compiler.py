@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from debim.bsdd import BSDD_STANDARD_PSETS
+from debim.geometry.arc import ArcGeometry, arc_wall_footprint
 from debim.resolver import (
     ResolvedBeam,
     ResolvedColumn,
@@ -3892,47 +3893,82 @@ def _compile_with_ifcopenshell(resolved: ResolvedManifest, output_path: Path) ->
 
         x1, y1, z1 = wall.start_point
         x2, y2, z2 = wall.end_point
-        dx = x2 - x1
-        dy = y2 - y1
-        l_2d = math.hypot(dx, dy)
-        if l_2d > 1e-6:
-            ux, uy = dx / l_2d, dy / l_2d
+
+        if getattr(wall, "is_curved", False) and wall.arc_center is not None and wall.arc_radius is not None:
+            mat = np.eye(4)
+            mat[2, 3] = z1
+            ifcopenshell.api.run(
+                "geometry.edit_object_placement",
+                model,
+                product=wall_obj,
+                matrix=mat,
+            )
+            arc = ArcGeometry(
+                center=wall.arc_center,
+                radius=wall.arc_radius,
+                start_angle=wall.arc_start_angle or 0.0,
+                end_angle=(wall.arc_start_angle or 0.0) + (wall.arc_sweep_rad or 0.0),
+                sweep_angle=wall.arc_sweep_rad or 0.0,
+                arc_length=wall.length,
+                segments=wall.arc_segments,
+            )
+            footprint = arc_wall_footprint(arc, wall.thickness)
+            ifc_pts = [model.createIfcCartesianPoint((float(px), float(py))) for px, py in footprint]
+            ifc_pts.append(ifc_pts[0])
+            poly = model.createIfcPolyline(ifc_pts)
+            arb_prof = model.createIfcArbitraryClosedProfileDef("AREA", None, poly)
+            pos3d = model.createIfcAxis2Placement3D(
+                model.createIfcCartesianPoint((0.0, 0.0, 0.0)),
+                model.createIfcDirection((0.0, 0.0, 1.0)),
+                model.createIfcDirection((1.0, 0.0, 0.0)),
+            )
+            solid = model.createIfcExtrudedAreaSolid(
+                arb_prof, pos3d, model.createIfcDirection((0.0, 0.0, 1.0)), float(wall.height)
+            )
+            rep = model.createIfcShapeRepresentation(body_context, "Body", "SweptSolid", [solid])
+            ifcopenshell.api.run("geometry.assign_representation", model, product=wall_obj, representation=rep)
         else:
-            ux, uy = 1.0, 0.0
+            dx = x2 - x1
+            dy = y2 - y1
+            l_2d = math.hypot(dx, dy)
+            if l_2d > 1e-6:
+                ux, uy = dx / l_2d, dy / l_2d
+            else:
+                ux, uy = 1.0, 0.0
 
-        cx = (x1 + x2) / 2.0
-        cy = (y1 + y2) / 2.0
-        cz = z1
+            cx = (x1 + x2) / 2.0
+            cy = (y1 + y2) / 2.0
+            cz = z1
 
-        mat = np.eye(4)
-        mat[0, 0] = ux
-        mat[0, 1] = -uy
-        mat[1, 0] = uy
-        mat[1, 1] = ux
-        mat[0, 3] = cx
-        mat[1, 3] = cy
-        mat[2, 3] = cz
-        ifcopenshell.api.run(
-            "geometry.edit_object_placement",
-            model,
-            product=wall_obj,
-            matrix=mat,
-        )
+            mat = np.eye(4)
+            mat[0, 0] = ux
+            mat[0, 1] = -uy
+            mat[1, 0] = uy
+            mat[1, 1] = ux
+            mat[0, 3] = cx
+            mat[1, 3] = cy
+            mat[2, 3] = cz
+            ifcopenshell.api.run(
+                "geometry.edit_object_placement",
+                model,
+                product=wall_obj,
+                matrix=mat,
+            )
 
-        pos2d = model.createIfcAxis2Placement2D(model.createIfcCartesianPoint((0.0, 0.0)))
-        rect_prof = model.createIfcRectangleProfileDef(
-            "AREA", None, pos2d, float(wall.length), float(wall.thickness)
-        )
-        pos3d = model.createIfcAxis2Placement3D(
-            model.createIfcCartesianPoint((0.0, 0.0, 0.0)),
-            model.createIfcDirection((0.0, 0.0, 1.0)),
-            model.createIfcDirection((1.0, 0.0, 0.0)),
-        )
-        solid = model.createIfcExtrudedAreaSolid(
-            rect_prof, pos3d, model.createIfcDirection((0.0, 0.0, 1.0)), float(wall.height)
-        )
-        rep = model.createIfcShapeRepresentation(body_context, "Body", "SweptSolid", [solid])
-        ifcopenshell.api.run("geometry.assign_representation", model, product=wall_obj, representation=rep)
+            pos2d = model.createIfcAxis2Placement2D(model.createIfcCartesianPoint((0.0, 0.0)))
+            rect_prof = model.createIfcRectangleProfileDef(
+                "AREA", None, pos2d, float(wall.length), float(wall.thickness)
+            )
+            pos3d = model.createIfcAxis2Placement3D(
+                model.createIfcCartesianPoint((0.0, 0.0, 0.0)),
+                model.createIfcDirection((0.0, 0.0, 1.0)),
+                model.createIfcDirection((1.0, 0.0, 0.0)),
+            )
+            solid = model.createIfcExtrudedAreaSolid(
+                rect_prof, pos3d, model.createIfcDirection((0.0, 0.0, 1.0)), float(wall.height)
+            )
+            rep = model.createIfcShapeRepresentation(body_context, "Body", "SweptSolid", [solid])
+            ifcopenshell.api.run("geometry.assign_representation", model, product=wall_obj, representation=rep)
 
         for child in wall.children:
             if isinstance(child, ResolvedDoor):

@@ -321,6 +321,60 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         if w.length < 1e-4 {
             return None;
         }
+        if w.is_curved {
+            if let (Some(center), Some(radius), Some(a0), Some(sweep)) =
+                (w.arc_center, w.arc_radius, w.arc_start_angle, w.arc_sweep_rad)
+            {
+                let pt = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.,{:.3}));", pt, w.start[2]);
+                let pl_axis = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, dir_x);
+                let loc = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
+
+                let footprint = crate::spatial::arc_wall_footprint(
+                    center,
+                    radius,
+                    a0,
+                    sweep,
+                    w.thickness,
+                    w.arc_segments,
+                );
+                let mut pt_ids: Vec<usize> = Vec::with_capacity(footprint.len() + 1);
+                for p in &footprint {
+                    let pid = *id; *id += 1;
+                    let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.4},{:.4}));", pid, p[0], p[1]);
+                    pt_ids.push(pid);
+                }
+                if let Some(&first_id) = pt_ids.first() {
+                    pt_ids.push(first_id);
+                }
+                let pt_refs: Vec<String> = pt_ids.iter().map(|pid| format!("#{}", pid)).collect();
+                let poly = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCPOLYLINE(({}));", poly, pt_refs.join(","));
+
+                let prof = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,'WallProfile',#{});", prof, poly);
+
+                let solid = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, w.height);
+
+                let shape_rep = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
+
+                let prod_shape = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
+
+                let wall_id = *id; *id += 1;
+                let tag = escape_step_str(&w.tag);
+                let _ = writeln!(
+                    out,
+                    "#{}=IFCWALL('{}',#{},'{}',$,$,#{},#{},'{}',.STANDARD.);",
+                    wall_id, guid, owner_hist_id, tag, loc, prod_shape, tag
+                );
+                return Some(wall_id);
+            }
+        }
         let pt = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, w.start[0], w.start[1], w.start[2]);
         let dx = w.end[0] - w.start[0];
@@ -379,6 +433,12 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
             height: cw.height,
             length: cw.length,
             material: cw.material.clone(),
+            is_curved: false,
+            arc_center: None,
+            arc_radius: None,
+            arc_start_angle: None,
+            arc_sweep_rad: None,
+            arc_segments: 24,
         };
         if wall_equiv.length >= 1e-4 {
             let dx = wall_equiv.end[0] - wall_equiv.start[0];

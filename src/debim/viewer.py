@@ -7,7 +7,7 @@ import math
 import re
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 import webbrowser
 
 from debim.resolver import (
@@ -151,6 +151,9 @@ def extract_profile_viewer_dim(prof: Any, length_or_height: float, is_column: bo
 def generate_viewer_html(
     manifest: Union[ProjectManifest, ResolvedManifest, Path, str],
     live_reload: bool = False,
+    camera_pos: Optional[Tuple[float, float, float]] = None,
+    camera_target: Optional[Tuple[float, float, float]] = None,
+    camera_view: Optional[str] = None,
 ) -> str:
     """
     Generate a self-contained, standalone 3D web viewer HTML string
@@ -522,21 +525,51 @@ def generate_viewer_html(
         tag_str = str(wall.tag or "").lower()
         is_glass = "glass" in mat_str or "glass" in tag_str or "กระจก" in mat_str or "กระจก" in tag_str
 
-        wall_dict = {
-            "tag": wall.tag,
-            "class": "IfcWall",
-            "material": wall.element.material,
-            "position": [cx, cy, cz],
-            "rotation": [0, 0, angle],
-            "dimensions": {
-                "length": wall.length,
-                "thickness": wall.thickness,
-                "height": wall.height,
-            },
-            "color": "#00FFFF" if is_glass else "#D3D3D3",
-            "layer": wall.layer,
-            "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
-        }
+        is_curved = getattr(wall, "is_curved", False) and wall.arc_center is not None and wall.arc_radius is not None
+        if is_curved:
+            from debim.geometry.arc import ArcGeometry, arc_wall_footprint
+            arc = ArcGeometry(
+                center=wall.arc_center,
+                radius=wall.arc_radius,
+                start_angle=wall.arc_start_angle or 0.0,
+                end_angle=(wall.arc_start_angle or 0.0) + (wall.arc_sweep_rad or 0.0),
+                sweep_angle=wall.arc_sweep_rad or 0.0,
+                arc_length=wall.length,
+                segments=wall.arc_segments,
+            )
+            footprint = [[round(px, 5), round(py, 5)] for px, py in arc_wall_footprint(arc, wall.thickness)]
+            wall_dict = {
+                "tag": wall.tag,
+                "class": "IfcWall",
+                "material": wall.element.material,
+                "position": [0.0, 0.0, wall.start_point[2]],
+                "rotation": [0, 0, 0],
+                "dimensions": {
+                    "length": wall.length,
+                    "thickness": wall.thickness,
+                    "height": wall.height,
+                    "footprint": footprint,
+                },
+                "color": "#00FFFF" if is_glass else "#D3D3D3",
+                "layer": wall.layer,
+                "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
+            }
+        else:
+            wall_dict = {
+                "tag": wall.tag,
+                "class": "IfcWall",
+                "material": wall.element.material,
+                "position": [cx, cy, cz],
+                "rotation": [0, 0, angle],
+                "dimensions": {
+                    "length": wall.length,
+                    "thickness": wall.thickness,
+                    "height": wall.height,
+                },
+                "color": "#00FFFF" if is_glass else "#D3D3D3",
+                "layer": wall.layer,
+                "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
+            }
         if is_glass:
             wall_dict["transparent"] = True
             wall_dict["opacity"] = 0.35
@@ -2675,6 +2708,11 @@ def generate_viewer_html(
         }
 
     scene_json = json.dumps({
+        "camera": {
+            "pos": [float(c) for c in camera_pos] if camera_pos is not None else None,
+            "target": [float(t) for t in camera_target] if camera_target is not None else None,
+            "view": camera_view,
+        },
         "project": {
             "id": proj.id,
             "name": proj.name,
@@ -3390,6 +3428,7 @@ def generate_viewer_html(
                     geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
+                    geometry.rotateX(Math.PI / 2);
                 }} else if (dim.shape === "ISHAPE" || dim.shape === "I" || dim.shape === "H") {{
                     const w = dim.overall_width || dim.width || 0.2;
                     const d = dim.overall_depth || dim.depth || 0.2;
@@ -3405,6 +3444,7 @@ def generate_viewer_html(
                     geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
+                    geometry.rotateX(Math.PI / 2);
                 }} else if (dim.shape === "LSHAPE" || dim.shape === "L") {{
                     const d = dim.depth || 0.05, w = dim.width || 0.05, t = dim.thickness || 0.005;
                     const s = new THREE.Shape();
@@ -3414,6 +3454,7 @@ def generate_viewer_html(
                     geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
+                    geometry.rotateX(Math.PI / 2);
                 }} else if (dim.shape === "USHAPE" || dim.shape === "U" || dim.shape === "CSHAPE" || dim.shape === "C") {{
                     const d = dim.depth || 0.15, bf = dim.flange_width || dim.width || 0.075;
                     const tw = dim.web_thickness || 0.0065, tf = dim.flange_thickness || 0.01;
@@ -3425,6 +3466,7 @@ def generate_viewer_html(
                     geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
+                    geometry.rotateX(Math.PI / 2);
                 }} else if (dim.shape === "TSHAPE" || dim.shape === "T") {{
                     const d = dim.depth || 0.15, bf = dim.flange_width || dim.width || 0.15;
                     const tw = dim.web_thickness || 0.006, tf = dim.flange_thickness || 0.009;
@@ -3436,6 +3478,7 @@ def generate_viewer_html(
                     geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
+                    geometry.rotateX(Math.PI / 2);
                 }} else if (dim.shape === "BOX" || dim.shape === "RECTANGLE" || dim.shape === "SQUARE") {{
                     const w = dim.width || 0.2, d = dim.depth || 0.4;
                     const s = new THREE.Shape();
@@ -3444,6 +3487,7 @@ def generate_viewer_html(
                     geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
+                    geometry.rotateX(Math.PI / 2);
                 }} else if (dim.shape === "ARBITRARY" || dim.shape === "ARBITRARY_CLOSED" || dim.shape === "POLYGON" || dim.shape === "ARBITRARY_WITH_VOIDS") {{
                     const pts = dim.points || [];
                     if (pts.length >= 3) {{
@@ -3469,6 +3513,7 @@ def generate_viewer_html(
                         geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
                         geometry.center();
                         geometry.rotateY(Math.PI / 2);
+                        geometry.rotateX(Math.PI / 2);
                     }} else {{
                         geometry = new THREE.BoxGeometry(dim.length, dim.width || 0.05, dim.depth || 0.15);
                     }}
@@ -3506,7 +3551,16 @@ def generate_viewer_html(
                 const w = dim.width || 0.8, d = dim.depth || 0.5, h = dim.height || 0.4;
                 geometry = new THREE.BoxGeometry(w, d, h);
             }} else if (data.class === "IfcWall") {{
-                geometry = new THREE.BoxGeometry(dim.length, dim.thickness, dim.height);
+                if (data.dimensions && data.dimensions.footprint && data.dimensions.footprint.length >= 3) {{
+                    const shape = new THREE.Shape();
+                    const pts = data.dimensions.footprint;
+                    shape.moveTo(pts[0][0], pts[0][1]);
+                    for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
+                    shape.closePath();
+                    geometry = new THREE.ExtrudeGeometry(shape, {{ depth: dim.height, bevelEnabled: false }});
+                }} else {{
+                    geometry = new THREE.BoxGeometry(dim.length, dim.thickness, dim.height);
+                }}
             }} else if (data.class === "IfcDoor") {{
                 const w = dim.width || 0.9;
                 const h = dim.height || 2.1;
@@ -3966,6 +4020,37 @@ def generate_viewer_html(
             }}
             controls.update();
         }};
+
+        // Apply URL query (?cam=x,y,z&target=x,y,z&view=top) or embedded sceneData.camera overrides
+        (function applyInitialCamera() {{
+            const params = new URLSearchParams(window.location.search);
+            const parseVec3 = (str) => {{
+                if (!str) return null;
+                const parts = str.split(',').map(Number);
+                if (parts.length === 3 && parts.every(Number.isFinite)) return parts;
+                return null;
+            }};
+            const embedded = sceneData.camera || {{}};
+            const viewMode = params.get('view') || embedded.view;
+            const camPos = parseVec3(params.get('cam')) || parseVec3(params.get('camera')) || embedded.pos;
+            const camTarget = parseVec3(params.get('target')) || embedded.target;
+
+            if (viewMode && !camPos) {{
+                window.setView(viewMode);
+            }}
+            if (camTarget) {{
+                controls.target.set(camTarget[0], camTarget[1], camTarget[2]);
+            }}
+            if (camPos) {{
+                camera.position.set(camPos[0], camPos[1], camPos[2]);
+                camera.up.set(0, 0, 1);
+                controls.minPolarAngle = 0;
+                controls.maxPolarAngle = Math.PI;
+            }}
+            if (viewMode || camPos || camTarget) {{
+                controls.update();
+            }}
+        }})();
 
         // X-Ray and Quick Discipline Filters
         let isXRay = false;

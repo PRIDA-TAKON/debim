@@ -545,11 +545,59 @@ pub fn compile_storey_to_dxf(
             continue;
         }
         wall_lookup.insert(wall.tag.as_str(), wall);
+        let t = wall.thickness.max(0.05) * u;
+
+        if wall.is_curved {
+            if let (Some(center), Some(radius), Some(a0), Some(sweep)) =
+                (wall.arc_center, wall.arc_radius, wall.arc_start_angle, wall.arc_sweep_rad)
+            {
+                let cx = center[0] * u;
+                let cy = center[1] * u;
+                let r = radius * u;
+                let r_out = r + 0.5 * t;
+                let r_in = (r - 0.5 * t).max(0.005 * u);
+                let a1 = a0 + sweep;
+                let bulge = (sweep / 4.0).tan();
+
+                let p_out_s = (cx + r_out * a0.cos(), cy + r_out * a0.sin());
+                let p_out_e = (cx + r_out * a1.cos(), cy + r_out * a1.sin());
+                let p_in_e = (cx + r_in * a1.cos(), cy + r_in * a1.sin());
+                let p_in_s = (cx + r_in * a0.cos(), cy + r_in * a0.sin());
+
+                let bulged_pts = [
+                    (p_out_s.0, p_out_s.1, bulge),
+                    (p_out_e.0, p_out_e.1, 0.0),
+                    (p_in_e.0, p_in_e.1, -bulge),
+                    (p_in_s.0, p_in_s.1, 0.0),
+                ];
+                write_lwpolyline_bulged(&mut entities, &mut hgen, &model_space_br_h, "A-WALL", &bulged_pts, true);
+
+                let footprint: Vec<(f64, f64)> = crate::spatial::arc_wall_footprint(
+                    center,
+                    radius,
+                    a0,
+                    sweep,
+                    wall.thickness.max(0.05),
+                    wall.arc_segments,
+                )
+                .into_iter()
+                .map(|p| (p[0] * u, p[1] * u))
+                .collect();
+                for &(px, py) in &footprint {
+                    bbox.include(px, py);
+                }
+                if opts.include_hatches {
+                    write_solid_hatch(&mut entities, &mut hgen, &model_space_br_h, "A-HATCH", &footprint);
+                }
+                stats.walls += 1;
+                continue;
+            }
+        }
+
         let x1 = wall.start[0] * u;
         let y1 = wall.start[1] * u;
         let x2 = wall.end[0] * u;
         let y2 = wall.end[1] * u;
-        let t = wall.thickness.max(0.05) * u;
 
         if let Some(pts) = segment_rect(x1, y1, x2, y2, t) {
             for &(px, py) in &pts {
@@ -1397,6 +1445,35 @@ fn write_lwpolyline(
     for &(x, y) in pts {
         pair_f(out, 10, x);
         pair_f(out, 20, y);
+    }
+}
+
+fn write_lwpolyline_bulged(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    pts: &[(f64, f64, f64)],
+    closed: bool,
+) {
+    if pts.len() < 2 {
+        return;
+    }
+    let h = hgen.alloc();
+    pair(out, 0, "LWPOLYLINE");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbPolyline");
+    pair_i(out, 90, pts.len() as i32);
+    pair_i(out, 70, if closed { 1 } else { 0 });
+    for &(x, y, bulge) in pts {
+        pair_f(out, 10, x);
+        pair_f(out, 20, y);
+        if bulge.abs() > 1e-9 {
+            pair_f(out, 42, bulge);
+        }
     }
 }
 

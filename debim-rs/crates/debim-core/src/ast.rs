@@ -169,6 +169,15 @@ pub struct Placement {
     #[serde(default)]
     pub rotation_deg: f64,
     pub inset: Option<f64>,
+    // Optional curved-wall (circular arc) parameters
+    pub radius: Option<f64>,
+    pub arc_direction: Option<String>,
+    #[serde(default)]
+    pub large_arc: bool,
+    pub bulge: Option<f64>,
+    pub mid_grid: Option<serde_json::Value>,
+    pub mid_pos: Option<Vec<f64>>,
+    pub arc_segments: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

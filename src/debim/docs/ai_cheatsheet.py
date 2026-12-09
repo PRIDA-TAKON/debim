@@ -115,6 +115,14 @@ elements: []
         sill_height: 0.90
         offset_distance: 3.50
 
+  # Curved Wall (circular arc: radius + arc_direction | bulge | mid_grid/mid_pos)
+  - class: IfcWall
+    tag: W_ARC
+    material: CONC
+    thickness: 0.15
+    height: 3.5
+    placement: { from_grid: ["A", "1"], to_grid: ["B", "1"], storey: L0, radius: 3.0, arc_direction: ccw }
+
   # Curtain Wall (linear: from_grid -> to_grid)
   - class: IfcCurtainWall
     tag: CW1
@@ -237,6 +245,7 @@ elements:
 1. `debim validate project.debim --format json` — fix errors (exit `1`); warnings return exit `0` unless `--strict` is set.
 2. `debim qto project.debim --format json` — verify quantities (m3, m2, kg).
 3. `debim compile project.debim -o model.ifc --format json` — compile deterministic IFC4.
+4. `debim view -m project.debim --screenshot preview.png --camera "x,y,z" --target "x,y,z"` (or `--view iso|top|front|side`) — capture headless 3D PNG for visual inspection.
 
 ## 6. Domain Class Index
 {domain_index}

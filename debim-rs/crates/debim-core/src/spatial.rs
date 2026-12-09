@@ -29,6 +29,179 @@ pub struct ResolvedBeam {
     pub material: String,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct ArcGeometry {
+    pub center: [f64; 2],
+    pub radius: f64,
+    pub start_angle: f64,
+    pub end_angle: f64,
+    pub sweep_angle: f64,
+    pub arc_length: f64,
+    pub segments: usize,
+}
+
+fn norm_angle_pos(a: f64) -> f64 {
+    let twopi = std::f64::consts::TAU;
+    let r = a % twopi;
+    if r >= 0.0 { r } else { r + twopi }
+}
+
+pub fn compute_arc_geometry(
+    p1: [f64; 2],
+    p2: [f64; 2],
+    radius: Option<f64>,
+    arc_direction: Option<&str>,
+    large_arc: bool,
+    bulge: Option<f64>,
+    mid_point: Option<[f64; 2]>,
+    segments: Option<usize>,
+) -> Option<ArcGeometry> {
+    let dx = p2[0] - p1[0];
+    let dy = p2[1] - p1[1];
+    let chord = dx.hypot(dy);
+    let seg = segments.unwrap_or(24).clamp(3, 256);
+    if chord < 1e-9 {
+        return None;
+    }
+
+    if let Some(mp) = mid_point {
+        let denom = 2.0 * (p1[0] * (mp[1] - p2[1]) + mp[0] * (p2[1] - p1[1]) + p2[0] * (p1[1] - mp[1]));
+        if denom.abs() < 1e-9 {
+            return None;
+        }
+        let s1 = p1[0] * p1[0] + p1[1] * p1[1];
+        let sm = mp[0] * mp[0] + mp[1] * mp[1];
+        let s2 = p2[0] * p2[0] + p2[1] * p2[1];
+        let cx = (s1 * (mp[1] - p2[1]) + sm * (p2[1] - p1[1]) + s2 * (p1[1] - mp[1])) / denom;
+        let cy = (s1 * (p2[0] - mp[0]) + sm * (p1[0] - p2[0]) + s2 * (mp[0] - p1[0])) / denom;
+        let r = (p1[0] - cx).hypot(p1[1] - cy);
+        let a1 = (p1[1] - cy).atan2(p1[0] - cx);
+        let am = (mp[1] - cy).atan2(mp[0] - cx);
+        let a2 = (p2[1] - cy).atan2(p2[0] - cx);
+        let mut d_ccw = norm_angle_pos(a2 - a1);
+        if d_ccw < 1e-9 {
+            d_ccw = std::f64::consts::TAU;
+        }
+        let dm_ccw = norm_angle_pos(am - a1);
+        let sweep = if dm_ccw <= d_ccw { d_ccw } else { d_ccw - std::f64::consts::TAU };
+        return Some(ArcGeometry {
+            center: [cx, cy],
+            radius: r,
+            start_angle: a1,
+            end_angle: a1 + sweep,
+            sweep_angle: sweep,
+            arc_length: r * sweep.abs(),
+            segments: seg,
+        });
+    }
+
+    if let Some(b) = bulge {
+        if b.abs() < 1e-9 {
+            return None;
+        }
+        let sweep = 4.0 * b.atan();
+        let r = chord * (1.0 + b * b) / (4.0 * b.abs());
+        let h = (chord * 0.5) * (1.0 - b * b) / (2.0 * b);
+        let mx = 0.5 * (p1[0] + p2[0]);
+        let my = 0.5 * (p1[1] + p2[1]);
+        let nx = -dy / chord;
+        let ny = dx / chord;
+        let cx = mx + h * nx;
+        let cy = my + h * ny;
+        let a1 = (p1[1] - cy).atan2(p1[0] - cx);
+        return Some(ArcGeometry {
+            center: [cx, cy],
+            radius: r,
+            start_angle: a1,
+            end_angle: a1 + sweep,
+            sweep_angle: sweep,
+            arc_length: r * sweep.abs(),
+            segments: seg,
+        });
+    }
+
+    if let Some(r) = radius {
+        let half_chord = 0.5 * chord;
+        if r <= 0.0 || r < half_chord - 1e-6 {
+            return None;
+        }
+        let h0 = (r * r - half_chord * half_chord).max(0.0).sqrt();
+        let is_ccw = !arc_direction.unwrap_or("ccw").eq_ignore_ascii_case("cw");
+        let side = if is_ccw ^ large_arc { 1.0 } else { -1.0 };
+        let mx = 0.5 * (p1[0] + p2[0]);
+        let my = 0.5 * (p1[1] + p2[1]);
+        let nx = -dy / chord;
+        let ny = dx / chord;
+        let cx = mx + side * h0 * nx;
+        let cy = my + side * h0 * ny;
+        let a1 = (p1[1] - cy).atan2(p1[0] - cx);
+        let a2 = (p2[1] - cy).atan2(p2[0] - cx);
+        let sweep = if is_ccw {
+            let s = norm_angle_pos(a2 - a1);
+            if s < 1e-9 { std::f64::consts::TAU } else { s }
+        } else {
+            let cw_mag = norm_angle_pos(a1 - a2);
+            if cw_mag < 1e-9 { -std::f64::consts::TAU } else { -cw_mag }
+        };
+        return Some(ArcGeometry {
+            center: [cx, cy],
+            radius: r,
+            start_angle: a1,
+            end_angle: a1 + sweep,
+            sweep_angle: sweep,
+            arc_length: r * sweep.abs(),
+            segments: seg,
+        });
+    }
+
+    None
+}
+
+pub fn sample_arc_points(
+    center: [f64; 2],
+    radius: f64,
+    start_angle: f64,
+    sweep_angle: f64,
+    segments: usize,
+    radius_offset: f64,
+) -> Vec<[f64; 2]> {
+    let n = segments.clamp(3, 256);
+    let r = (radius + radius_offset).max(0.005);
+    let mut pts = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        let t = i as f64 / n as f64;
+        let ang = start_angle + sweep_angle * t;
+        pts.push([center[0] + r * ang.cos(), center[1] + r * ang.sin()]);
+    }
+    pts
+}
+
+pub fn arc_wall_footprint(
+    center: [f64; 2],
+    radius: f64,
+    start_angle: f64,
+    sweep_angle: f64,
+    thickness: f64,
+    segments: usize,
+) -> Vec<[f64; 2]> {
+    let half_t = 0.5 * thickness;
+    let mut outer = sample_arc_points(center, radius, start_angle, sweep_angle, segments, half_t);
+    let mut inner = sample_arc_points(center, radius, start_angle, sweep_angle, segments, -half_t);
+    inner.reverse();
+    outer.extend(inner);
+    outer
+}
+
+pub fn arc_point_and_tangent_at_distance(arc: &ArcGeometry, distance: f64) -> ([f64; 2], f64) {
+    let sign = if arc.sweep_angle >= 0.0 { 1.0 } else { -1.0 };
+    let d_ang = if arc.radius > 1e-9 { sign * (distance / arc.radius) } else { 0.0 };
+    let ang = arc.start_angle + d_ang;
+    let x = arc.center[0] + arc.radius * ang.cos();
+    let y = arc.center[1] + arc.radius * ang.sin();
+    let tan_deg = (ang + sign * std::f64::consts::FRAC_PI_2).to_degrees();
+    ([x, y], tan_deg)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedWall {
     pub tag: String,
@@ -39,6 +212,22 @@ pub struct ResolvedWall {
     pub height: f64,
     pub length: f64,
     pub material: String,
+    #[serde(default)]
+    pub is_curved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_center: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_radius: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_start_angle: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_sweep_rad: Option<f64>,
+    #[serde(default = "default_arc_segments")]
+    pub arc_segments: usize,
+}
+
+fn default_arc_segments() -> usize {
+    24
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -685,14 +874,24 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
             "IfcWall" => {
                 if let Some(placement) = &elem.placement {
                     let p1 = if let Some(fp) = &placement.from_pos {
-                        [fp.first().copied().unwrap_or(0.0), fp.get(1).copied().unwrap_or(0.0)]
+                        [fp.first().copied().unwrap_or(0.0) + placement.offset_x, fp.get(1).copied().unwrap_or(0.0) + placement.offset_y]
                     } else {
-                        placement.from_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0])
+                        let base = placement.from_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0]);
+                        [base[0] + placement.offset_x, base[1] + placement.offset_y]
                     };
                     let p2 = if let Some(tp) = &placement.to_pos {
-                        [tp.first().copied().unwrap_or(0.0), tp.get(1).copied().unwrap_or(0.0)]
+                        [tp.first().copied().unwrap_or(0.0) + placement.offset_x, tp.get(1).copied().unwrap_or(0.0) + placement.offset_y]
                     } else {
-                        placement.to_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0])
+                        let base = placement.to_grid.as_ref().map(|g| resolve_point2d(g, &manifest.grids)).unwrap_or([0.0, 0.0]);
+                        [base[0] + placement.offset_x, base[1] + placement.offset_y]
+                    };
+                    let mid_pt = if let Some(mp) = &placement.mid_pos {
+                        Some([mp.first().copied().unwrap_or(0.0) + placement.offset_x, mp.get(1).copied().unwrap_or(0.0) + placement.offset_y])
+                    } else {
+                        placement.mid_grid.as_ref().map(|g| {
+                            let base = resolve_point2d(g, &manifest.grids);
+                            [base[0] + placement.offset_x, base[1] + placement.offset_y]
+                        })
                     };
                     let z1_pos = placement.from_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(0.0);
                     let z2_pos = placement.to_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(z1_pos);
@@ -702,7 +901,18 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
 
                     let dx = p2[0] - p1[0];
                     let dy = p2[1] - p1[1];
-                    let length = (dx * dx + dy * dy).sqrt();
+                    let chord_length = (dx * dx + dy * dy).sqrt();
+                    let arc = compute_arc_geometry(
+                        p1,
+                        p2,
+                        placement.radius,
+                        placement.arc_direction.as_deref(),
+                        placement.large_arc,
+                        placement.bulge,
+                        mid_pt,
+                        placement.arc_segments,
+                    );
+                    let length = arc.map(|a| a.arc_length).unwrap_or(chord_length);
                     let thickness = elem.thickness.unwrap_or(0.15);
                     let height = elem.height.unwrap_or(storey_h);
 
@@ -716,10 +926,16 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         height,
                         length,
                         material,
+                        is_curved: arc.is_some(),
+                        arc_center: arc.map(|a| a.center),
+                        arc_radius: arc.map(|a| a.radius),
+                        arc_start_angle: arc.map(|a| a.start_angle),
+                        arc_sweep_rad: arc.map(|a| a.sweep_angle),
+                        arc_segments: arc.map(|a| a.segments).unwrap_or(24),
                     });
 
-                    let dir_x = if length > 1e-6 { dx / length } else { 1.0 };
-                    let dir_y = if length > 1e-6 { dy / length } else { 0.0 };
+                    let dir_x = if chord_length > 1e-6 { dx / chord_length } else { 1.0 };
+                    let dir_y = if chord_length > 1e-6 { dy / chord_length } else { 0.0 };
                     let wall_rot_deg = dy.atan2(dx).to_degrees();
                     for (cidx, child) in elem.children.iter().enumerate() {
                         if matches!(child.class.as_str(), "IfcDoor" | "IfcWindow") {
@@ -734,8 +950,11 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                                 .unwrap_or(if child.class == "IfcWindow" { 1.2 } else { 2.1 });
                             let sill = child.sill_height.unwrap_or(if child.class == "IfcWindow" { 0.9 } else { 0.0 });
                             let off = child.offset_distance.unwrap_or(length * 0.5);
-                            let ox = p1[0] + dir_x * off;
-                            let oy = p1[1] + dir_y * off;
+                            let ([ox, oy], rot_deg) = if let Some(a) = &arc {
+                                arc_point_and_tangent_at_distance(a, off)
+                            } else {
+                                ([p1[0] + dir_x * off, p1[1] + dir_y * off], wall_rot_deg)
+                            };
                             let oz = storey_elev + z1_pos + sill;
                             resolved.openings.push(ResolvedOpening {
                                 tag: ctag,
@@ -748,7 +967,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                                 area: w * h,
                                 position: [ox, oy, oz],
                                 thickness,
-                                rotation_deg: wall_rot_deg,
+                                rotation_deg: rot_deg,
                             });
                         }
                     }
@@ -1410,5 +1629,94 @@ elements:
         let c_inl = resolved.columns.iter().find(|c| c.tag == "C-INLINE-OFFSET").unwrap();
         assert!((c_inl.x - (-0.20)).abs() < 1e-6);
         assert!((c_inl.y - 11.50).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_curved_wall_resolve_step_dxf_and_diagnostics() {
+        let yaml = r#"
+project:
+  id: P-ARC
+  name: "Curved Wall Test"
+spatial_structure:
+  storeys:
+    - { id: L1, name: Ground, elevation: 0.0, height: 3.0 }
+grids:
+  axes_x: { "1": 0.0, "2": 4.0 }
+  axes_y: { "A": 0.0, "B": 4.0 }
+materials:
+  - { id: CONC_240, name: "Concrete 240 ksc", category: concrete }
+elements:
+  - class: IfcWall
+    tag: W-ARC
+    material: CONC_240
+    thickness: 0.20
+    height: 3.0
+    placement:
+      from_grid: ["1", "A"]
+      to_grid: ["2", "A"]
+      storey: L1
+      radius: 2.0
+      arc_direction: ccw
+      arc_segments: 16
+  - class: IfcWall
+    tag: W-BULGE
+    material: CONC_240
+    thickness: 0.15
+    placement:
+      from_pos: [0.0, 0.0, 0.0]
+      to_pos: [4.0, 0.0, 0.0]
+      storey: L1
+      bulge: 1.0
+  - class: IfcWall
+    tag: W-3PT
+    material: CONC_240
+    thickness: 0.15
+    placement:
+      from_pos: [0.0, 0.0, 0.0]
+      to_pos: [4.0, 0.0, 0.0]
+      mid_pos: [2.0, -2.0, 0.0]
+      storey: L1
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).expect("parse yaml");
+        let report = crate::diagnostics::validate_manifest(&manifest);
+        assert_eq!(report.error_count, 0, "unexpected errors: {:?}", report.diagnostics);
+
+        let resolved = resolve_manifest(&manifest);
+        assert_eq!(resolved.walls.len(), 3);
+        for w in &resolved.walls {
+            assert!(w.is_curved);
+            assert!((w.length - 2.0 * std::f64::consts::PI).abs() < 1e-4);
+            assert!((w.arc_radius.unwrap() - 2.0).abs() < 1e-4);
+        }
+
+        let ifc = crate::step_writer::compile_to_native_ifc4(&resolved);
+        assert!(ifc.contains("IFCARBITRARYCLOSEDPROFILEDEF"));
+
+        let dxf = crate::dxf_writer::compile_storey_to_dxf(
+            &resolved,
+            "L1",
+            &crate::dxf_writer::DxfOptions::default(),
+        );
+        assert!(dxf.dxf_content.contains("\n 42\n"));
+
+        let bad_yaml = r#"
+project: { id: P-BAD, name: "Bad Arc" }
+spatial_structure:
+  storeys: [{ id: L1, name: Ground, elevation: 0.0, height: 3.0 }]
+grids:
+  axes_x: { "1": 0.0, "2": 4.0 }
+  axes_y: { "A": 0.0 }
+materials:
+  - { id: CONC_240, name: "Concrete 240 ksc", category: concrete }
+elements:
+  - class: IfcWall
+    tag: W-BAD
+    material: CONC_240
+    thickness: 0.15
+    placement: { from_grid: ["1", "A"], to_grid: ["2", "A"], storey: L1, radius: 1.0 }
+"#;
+        let bad_manifest: ProjectManifest = serde_yaml::from_str(bad_yaml).expect("parse bad yaml");
+        let bad_report = crate::diagnostics::validate_manifest(&bad_manifest);
+        assert!(bad_report.diagnostics.iter().any(|d| d.code == "E108_INVALID_DIMENSION"));
     }
 }

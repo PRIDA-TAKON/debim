@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Optional, Tuple, Union
 
 
 def _launch_headless_chromium(p: Any, extra_args: Optional[list] = None) -> Any:
@@ -130,8 +130,13 @@ def screenshot_viewer_html(
     width: int = 1600,
     height: int = 1000,
     wait_ms: int = 1000,
+    camera_pos: Optional[Tuple[float, float, float]] = None,
+    camera_target: Optional[Tuple[float, float, float]] = None,
+    camera_view: Optional[str] = None,
 ) -> Path:
     """Render standalone 3D viewer HTML in headless Chromium and save a PNG screenshot."""
+    from urllib.parse import urlencode
+
     dst = Path(png_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
 
@@ -143,16 +148,27 @@ def screenshot_viewer_html(
             "Install with: pip install playwright && playwright install chromium"
         ) from exc
 
+    query_params = {}
+    if camera_pos is not None:
+        query_params["cam"] = f"{camera_pos[0]},{camera_pos[1]},{camera_pos[2]}"
+    if camera_target is not None:
+        query_params["target"] = f"{camera_target[0]},{camera_target[1]},{camera_target[2]}"
+    if camera_view:
+        query_params["view"] = camera_view
+
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_html = Path(tmpdir) / "viewer.html"
         tmp_html.write_text(html_content, encoding="utf-8")
+        target_url = tmp_html.as_uri()
+        if query_params:
+            target_url = f"{target_url}?{urlencode(query_params)}"
         with sync_playwright() as p:
             browser = _launch_headless_chromium(
                 p, extra_args=["--use-gl=angle", "--use-angle=swiftshader"]
             )
             try:
                 page = browser.new_page(viewport={"width": width, "height": height})
-                page.goto(tmp_html.as_uri(), wait_until="domcontentloaded")
+                page.goto(target_url, wait_until="domcontentloaded")
                 page.wait_for_timeout(wait_ms)
                 page.screenshot(path=str(dst), type="png")
             finally:

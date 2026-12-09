@@ -9,6 +9,10 @@ import math
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 from pydantic import BaseModel, ConfigDict, Field
 
+from debim.geometry.arc import (
+    arc_point_and_tangent_at_distance,
+    compute_arc_geometry,
+)
 from debim.geometry2d import (
     point_in_polygon,
     polygon_inset,
@@ -582,6 +586,13 @@ class ResolvedWall(BaseModel):
     height: float
     children: List[ResolvedWallChild] = []
     layer: str = "architecture/walls"
+    # Optional curved wall arc geometry
+    is_curved: bool = False
+    arc_center: Optional[Tuple[float, float]] = None
+    arc_radius: Optional[float] = None
+    arc_start_angle: Optional[float] = None
+    arc_sweep_rad: Optional[float] = None
+    arc_segments: int = 24
 
 
 class ResolvedSweptDisk(BaseModel):
@@ -2745,14 +2756,32 @@ class SpatialResolver:
         z = storey.elevation + z1_pos
         dx = x2 - x1
         dy = y2 - y1
-        length = math.hypot(dx, dy)
+        chord_length = math.hypot(dx, dy)
+
+        mid_pt: Optional[Tuple[float, float]] = None
+        if wall.placement.mid_grid is not None or wall.placement.mid_pos is not None:
+            mx, my, _mz = self._resolve_point_xy_z(wall.placement.mid_grid, wall.placement.mid_pos)
+            mid_pt = (mx + off_x, my + off_y)
+
+        arc = compute_arc_geometry(
+            (x1, y1),
+            (x2, y2),
+            radius=wall.placement.radius,
+            arc_direction=wall.placement.arc_direction,
+            large_arc=wall.placement.large_arc,
+            bulge=wall.placement.bulge,
+            mid_point=mid_pt,
+            segments=wall.placement.arc_segments,
+        )
+
+        length = arc.arc_length if arc is not None else chord_length
 
         start_point = (x1, y1, z)
         end_point = (x2, y2, z)
 
-        if length > 0:
-            ux = dx / length
-            uy = dy / length
+        if chord_length > 0:
+            ux = dx / chord_length
+            uy = dy / chord_length
         else:
             ux = 0.0
             uy = 0.0
@@ -2772,8 +2801,11 @@ class SpatialResolver:
             else:
                 offset_dist = child.offset_distance if child.offset_distance is not None else 0.0
 
-            child_x = x1 + ux * offset_dist
-            child_y = y1 + uy * offset_dist
+            if arc is not None:
+                child_x, child_y, _tan_deg = arc_point_and_tangent_at_distance(arc, offset_dist)
+            else:
+                child_x = x1 + ux * offset_dist
+                child_y = y1 + uy * offset_dist
 
             # If span_storeys is provided, base elevation comes from the first storey in span_storeys
             if child.span_storeys and len(child.span_storeys) > 0:
@@ -2838,6 +2870,12 @@ class SpatialResolver:
             height=wall.height if wall.height is not None else storey.height,
             children=resolved_children,
             layer=derive_default_layer(wall),
+            is_curved=arc is not None,
+            arc_center=arc.center if arc is not None else None,
+            arc_radius=arc.radius if arc is not None else None,
+            arc_start_angle=arc.start_angle if arc is not None else None,
+            arc_sweep_rad=arc.sweep_angle if arc is not None else None,
+            arc_segments=arc.segments if arc is not None else 24,
         )
 
         return r_wall, resolved_doors, resolved_windows
