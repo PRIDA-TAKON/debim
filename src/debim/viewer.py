@@ -171,9 +171,32 @@ def generate_viewer_html(
 
     proj = resolved.manifest.project
     storeys_data = [s.model_dump() for s in resolved.manifest.spatial_structure.storeys]
+    def _dump_radial_grid(rg: Any) -> Optional[Dict[str, Any]]:
+        if rg is None:
+            return None
+        if hasattr(rg, "model_dump"):
+            data = rg.model_dump()
+        elif isinstance(rg, dict):
+            data = dict(rg)
+        else:
+            return None
+        return {
+            "origin": list(data.get("origin") or [0.0, 0.0]),
+            "axes_r": dict(data.get("axes_r") or {}),
+            "axes_theta": dict(data.get("axes_theta") or {}),
+        }
+
+    raw_radial = getattr(resolved.manifest.grids, "radial", None)
+    raw_radial_grids = getattr(resolved.manifest.grids, "radial_grids", None) or {}
     grids_data = {
         "axes_x": resolved.manifest.grids.axes_x,
         "axes_y": resolved.manifest.grids.axes_y,
+        "radial": _dump_radial_grid(raw_radial),
+        "radial_grids": {
+            str(name): dumped
+            for name, rg in raw_radial_grids.items()
+            if (dumped := _dump_radial_grid(rg)) is not None
+        },
     }
 
     elements_data: List[Dict[str, Any]] = []
@@ -3213,7 +3236,7 @@ def generate_viewer_html(
         }});
 
         // Helper to create circular grid bubble sprites
-        function makeGridSprite(name, color) {{
+        function makeGridSprite(name, color, sublabel) {{
             const canvas = document.createElement('canvas');
             canvas.width = 128;
             canvas.height = 128;
@@ -3226,10 +3249,18 @@ def generate_viewer_html(
             ctx.lineWidth = 6;
             ctx.stroke();
             ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 44px -apple-system, BlinkMacSystemFont, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(name, 64, 64);
+            if (sublabel !== undefined && sublabel !== null && sublabel !== '') {{
+                ctx.font = 'bold 34px -apple-system, BlinkMacSystemFont, sans-serif';
+                ctx.fillText(name, 64, 48);
+                ctx.fillStyle = color || '#fb923c';
+                ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, sans-serif';
+                ctx.fillText(sublabel, 64, 84);
+            }} else {{
+                ctx.font = 'bold 44px -apple-system, BlinkMacSystemFont, sans-serif';
+                ctx.fillText(name, 64, 64);
+            }}
             const texture = new THREE.CanvasTexture(canvas);
             const spriteMat = new THREE.SpriteMaterial({{ map: texture, depthTest: false }});
             const sprite = new THREE.Sprite(spriteMat);
@@ -3238,21 +3269,53 @@ def generate_viewer_html(
         }}
 
         // Render Grid Lines & Ground
-        const mainX = Object.entries(sceneData.grids.axes_x).filter(([n]) => !n.includes('-')).map(([_, v]) => v);
-        const mainY = Object.entries(sceneData.grids.axes_y).filter(([n]) => !n.includes('-')).map(([_, v]) => v);
-        const allX = mainX.length > 0 ? mainX : Object.values(sceneData.grids.axes_x);
-        const allY = mainY.length > 0 ? mainY : Object.values(sceneData.grids.axes_y);
-        const minGridX = Math.min(...allX);
-        const maxGridX = Math.max(...allX);
-        const minGridY = Math.min(...allY);
-        const maxGridY = Math.max(...allY);
+        const axesXObj = sceneData.grids.axes_x || {{}};
+        const axesYObj = sceneData.grids.axes_y || {{}};
+        const mainX = Object.entries(axesXObj).filter(([n]) => !n.includes('-')).map(([_, v]) => v);
+        const mainY = Object.entries(axesYObj).filter(([n]) => !n.includes('-')).map(([_, v]) => v);
+        const allX = mainX.length > 0 ? mainX.slice() : Object.values(axesXObj);
+        const allY = mainY.length > 0 ? mainY.slice() : Object.values(axesYObj);
+
+        const radialGridEntries = [];
+        if (sceneData.grids.radial && (Object.keys(sceneData.grids.radial.axes_r || {{}}).length > 0 || Object.keys(sceneData.grids.radial.axes_theta || {{}}).length > 0)) {{
+            radialGridEntries.push(["radial", sceneData.grids.radial]);
+        }}
+        if (sceneData.grids.radial_grids && typeof sceneData.grids.radial_grids === "object") {{
+            Object.entries(sceneData.grids.radial_grids).forEach(([rName, rg]) => {{
+                if (rg && (Object.keys(rg.axes_r || {{}}).length > 0 || Object.keys(rg.axes_theta || {{}}).length > 0)) {{
+                    const key = (rName === "radial" && radialGridEntries.some(([n]) => n === "radial")) ? `radial:${{rName}}` : rName;
+                    radialGridEntries.push([key, rg]);
+                }}
+            }});
+        }}
+
+        radialGridEntries.forEach(([_, rg]) => {{
+            const ox = (rg.origin && Number(rg.origin[0])) || 0;
+            const oy = (rg.origin && Number(rg.origin[1])) || 0;
+            const rVals = Object.values(rg.axes_r || {{}}).map(Number).filter(v => !isNaN(v));
+            const maxR = rVals.length > 0 ? Math.max(...rVals) : 5.0;
+            allX.push(ox - maxR, ox + maxR);
+            allY.push(oy - maxR, oy + maxR);
+        }});
+
+        const minGridX = allX.length > 0 ? Math.min(...allX) : -5;
+        const maxGridX = allX.length > 0 ? Math.max(...allX) : 5;
+        const minGridY = allY.length > 0 ? Math.min(...allY) : -5;
+        const maxGridY = allY.length > 0 ? Math.max(...allY) : 5;
         const centerX = (minGridX + maxGridX) / 2;
         const centerY = (minGridY + maxGridY) / 2;
-        const gridSize = Math.max(maxGridX - minGridX, maxGridY - minGridY) * 1.4;
+        const gridSize = Math.max(maxGridX - minGridX, maxGridY - minGridY, 10) * 1.4;
 
         // Actual Project Grid Lines & Grids Group
         const gridGroup = new THREE.Group();
         scene.add(gridGroup);
+
+        const cartesianGridGroup = new THREE.Group();
+        gridGroup.add(cartesianGridGroup);
+
+        const radialGridGroup = new THREE.Group();
+        gridGroup.add(radialGridGroup);
+        const radialGridGroups = {{}};
 
         const gridLineMat = new THREE.LineDashedMaterial({{
             color: 0x475569,
@@ -3265,7 +3328,7 @@ def generate_viewer_html(
         const lineExtend = 1.2;
 
         // X Grids (display primary grids, skip secondary '-')
-        Object.entries(sceneData.grids.axes_x).forEach(([name, xVal]) => {{
+        Object.entries(axesXObj).forEach(([name, xVal]) => {{
             if (name.includes('-')) return;
             const pts = [
                 new THREE.Vector3(xVal, minGridY - lineExtend, 0),
@@ -3274,18 +3337,18 @@ def generate_viewer_html(
             const geom = new THREE.BufferGeometry().setFromPoints(pts);
             const line = new THREE.Line(geom, gridLineMat);
             line.computeLineDistances();
-            gridGroup.add(line);
+            cartesianGridGroup.add(line);
 
             const topBubble = makeGridSprite(name, '#38bdf8');
             topBubble.position.set(xVal, maxGridY + bubbleOffset, 0.1);
-            gridGroup.add(topBubble);
+            cartesianGridGroup.add(topBubble);
             const botBubble = makeGridSprite(name, '#38bdf8');
             botBubble.position.set(xVal, minGridY - bubbleOffset, 0.1);
-            gridGroup.add(botBubble);
+            cartesianGridGroup.add(botBubble);
         }});
 
         // Y Grids (display primary grids, skip secondary '-')
-        Object.entries(sceneData.grids.axes_y).forEach(([name, yVal]) => {{
+        Object.entries(axesYObj).forEach(([name, yVal]) => {{
             if (name.includes('-')) return;
             const pts = [
                 new THREE.Vector3(minGridX - lineExtend, yVal, 0),
@@ -3294,14 +3357,94 @@ def generate_viewer_html(
             const geom = new THREE.BufferGeometry().setFromPoints(pts);
             const line = new THREE.Line(geom, gridLineMat);
             line.computeLineDistances();
-            gridGroup.add(line);
+            cartesianGridGroup.add(line);
 
             const leftBubble = makeGridSprite(name, '#4ade80');
             leftBubble.position.set(minGridX - bubbleOffset, yVal, 0.1);
-            gridGroup.add(leftBubble);
+            cartesianGridGroup.add(leftBubble);
             const rightBubble = makeGridSprite(name, '#4ade80');
             rightBubble.position.set(maxGridX + bubbleOffset, yVal, 0.1);
-            gridGroup.add(rightBubble);
+            cartesianGridGroup.add(rightBubble);
+        }});
+
+        // Radial Grids (Rings & Spokes)
+        const radialRingMat = new THREE.LineDashedMaterial({{
+            color: 0x38bdf8,
+            dashSize: 0.8,
+            gapSize: 0.4,
+            linewidth: 1
+        }});
+        const radialSpokeMat = new THREE.LineDashedMaterial({{
+            color: 0xfb923c,
+            dashSize: 0.8,
+            gapSize: 0.4,
+            linewidth: 1
+        }});
+
+        radialGridEntries.forEach(([setName, rg]) => {{
+            const rgGroup = new THREE.Group();
+            radialGridGroup.add(rgGroup);
+            radialGridGroups[setName] = rgGroup;
+
+            const ox = (rg.origin && Number(rg.origin[0])) || 0;
+            const oy = (rg.origin && Number(rg.origin[1])) || 0;
+            const axesR = rg.axes_r || {{}};
+            const axesTheta = rg.axes_theta || {{}};
+            const rVals = Object.values(axesR).map(Number).filter(v => !isNaN(v) && v > 0);
+            const maxR = rVals.length > 0 ? Math.max(...rVals) : 5.0;
+
+            // Rings (axes_r)
+            const ringSegments = 72;
+            const ringLabelAngle = Math.PI / 12; // 15 deg to avoid 0-deg spoke collision
+            Object.entries(axesR).forEach(([rName, rValRaw]) => {{
+                const rVal = Number(rValRaw);
+                if (isNaN(rVal) || rVal <= 0) return;
+                const pts = [];
+                for (let i = 0; i <= ringSegments; i++) {{
+                    const a = (i / ringSegments) * Math.PI * 2;
+                    pts.push(new THREE.Vector3(ox + rVal * Math.cos(a), oy + rVal * Math.sin(a), 0.01));
+                }}
+                const geom = new THREE.BufferGeometry().setFromPoints(pts);
+                const ringLine = new THREE.Line(geom, radialRingMat);
+                ringLine.computeLineDistances();
+                rgGroup.add(ringLine);
+
+                const rBubble = makeGridSprite(rName, '#38bdf8');
+                rBubble.position.set(
+                    ox + rVal * Math.cos(ringLabelAngle),
+                    oy + rVal * Math.sin(ringLabelAngle),
+                    0.12
+                );
+                rgGroup.add(rBubble);
+            }});
+
+            // Spokes (axes_theta)
+            const spokeExtend = maxR + lineExtend;
+            const spokeBubbleDist = maxR + bubbleOffset;
+            Object.entries(axesTheta).forEach(([tName, degRaw]) => {{
+                const deg = Number(degRaw);
+                if (isNaN(deg)) return;
+                const rad = deg * Math.PI / 180;
+                const cosA = Math.cos(rad);
+                const sinA = Math.sin(rad);
+                const pts = [
+                    new THREE.Vector3(ox, oy, 0.01),
+                    new THREE.Vector3(ox + spokeExtend * cosA, oy + spokeExtend * sinA, 0.01)
+                ];
+                const geom = new THREE.BufferGeometry().setFromPoints(pts);
+                const spokeLine = new THREE.Line(geom, radialSpokeMat);
+                spokeLine.computeLineDistances();
+                rgGroup.add(spokeLine);
+
+                const degLabel = Number.isInteger(deg) ? `${{deg}}°` : `${{deg.toFixed(1)}}°`;
+                const tBubble = makeGridSprite(tName, '#fb923c', degLabel);
+                tBubble.position.set(
+                    ox + spokeBubbleDist * cosA,
+                    oy + spokeBubbleDist * sinA,
+                    0.12
+                );
+                rgGroup.add(tBubble);
+            }});
         }});
 
         const axesHelper = new THREE.AxesHelper(2.5);
@@ -4153,16 +4296,44 @@ def generate_viewer_html(
                 expanded: true,
                 objects: []
             }};
-            layerTreeRoot.children["general"].children["grids"] = {{
+            const gridsNode = {{
                 name: "grids",
                 path: "general/grids",
                 children: {{}},
-                count: 1,
+                count: 0,
                 checked: true,
                 expanded: true,
                 objects: []
             }};
-            layerTreeRoot.children["general"].count++;
+            if (cartesianGridGroup.children.length > 0) {{
+                gridsNode.children["cartesian"] = {{
+                    name: "cartesian",
+                    path: "general/grids/cartesian",
+                    children: {{}},
+                    count: 1,
+                    checked: true,
+                    expanded: true,
+                    objects: []
+                }};
+                gridsNode.count++;
+            }}
+            Object.keys(radialGridGroups).forEach(rName => {{
+                gridsNode.children[rName] = {{
+                    name: rName,
+                    path: "general/grids/" + rName,
+                    children: {{}},
+                    count: 1,
+                    checked: true,
+                    expanded: true,
+                    objects: []
+                }};
+                gridsNode.count++;
+            }});
+            if (gridsNode.count === 0) {{
+                gridsNode.count = 1;
+            }}
+            layerTreeRoot.children["general"].children["grids"] = gridsNode;
+            layerTreeRoot.children["general"].count += gridsNode.count;
         }}
 
         function renderLayerTree(node, containerEl) {{
@@ -4257,7 +4428,18 @@ def generate_viewer_html(
             }});
 
             if (layerTreeRoot.children["general"] && layerTreeRoot.children["general"].children["grids"]) {{
-                gridGroup.visible = layerTreeRoot.children["general"].children["grids"].checked && layerTreeRoot.children["general"].checked;
+                const generalChecked = layerTreeRoot.children["general"].checked;
+                const gridsNode = layerTreeRoot.children["general"].children["grids"];
+                const gridsChecked = gridsNode.checked && generalChecked;
+                gridGroup.visible = gridsChecked;
+                if (gridsNode.children["cartesian"]) {{
+                    cartesianGridGroup.visible = gridsChecked && gridsNode.children["cartesian"].checked;
+                }}
+                Object.entries(radialGridGroups).forEach(([rName, rgGroup]) => {{
+                    if (gridsNode.children[rName]) {{
+                        rgGroup.visible = gridsChecked && gridsNode.children[rName].checked;
+                    }}
+                }});
             }}
         }}
 

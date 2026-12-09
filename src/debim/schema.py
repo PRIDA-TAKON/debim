@@ -114,10 +114,25 @@ class SubGrids(BaseModel):
         return v
 
 
+class RadialGrid(BaseModel):
+    origin: Tuple[float, float] = (0.0, 0.0)
+    axes_r: Dict[str, float] = Field(default_factory=dict)
+    axes_theta: Dict[str, float] = Field(default_factory=dict)
+
+    @field_validator("axes_r", "axes_theta", mode="before")
+    @classmethod
+    def convert_keys_to_string(cls, v):
+        if isinstance(v, dict):
+            return {str(k): float(val) for k, val in v.items()}
+        return v
+
+
 class Grids(BaseModel):
-    axes_x: Dict[str, float]
-    axes_y: Dict[str, float]
+    axes_x: Dict[str, float] = Field(default_factory=dict)
+    axes_y: Dict[str, float] = Field(default_factory=dict)
     sub_grids: Optional[SubGrids] = None
+    radial: Optional[RadialGrid] = None
+    radial_grids: Dict[str, RadialGrid] = Field(default_factory=dict)
 
     @field_validator("axes_x", "axes_y", mode="before")
     @classmethod

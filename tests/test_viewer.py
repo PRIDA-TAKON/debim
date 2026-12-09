@@ -209,3 +209,147 @@ def test_door_parametric_assembly_viewer_rendering(sample_project_path: Path):
     assert "casing_width" in html
     assert "frame_thickness" in html
     assert "data.class === \"IfcDoor\"" in html
+
+
+def test_viewer_cartesian_and_radial_grids_payload_and_layers(tmp_path: Path):
+    import json
+    import re
+
+    manifest_path = tmp_path / "radial_cartesian.debim"
+    manifest_path.write_text(
+        """
+project:
+  id: PROJ-RADIAL-VIEWER
+  name: Radial & Cartesian Grid Viewer Test
+spatial_structure:
+  storeys:
+    - id: S1
+      name: Ground Floor
+      elevation: 0.0
+      height: 3.5
+grids:
+  axes_x:
+    A: -6.0
+    B: 0.0
+    C: 6.0
+  axes_y:
+    "1": -6.0
+    "2": 0.0
+    "3": 6.0
+  radial:
+    origin: [0.0, 0.0]
+    axes_r:
+      R1: 2.5
+      R2: 5.0
+    axes_theta:
+      T1: 0.0
+      T2: 45.0
+      T3: 90.0
+      T4: 135.0
+      T5: 180.0
+      T6: 225.0
+      T7: 270.0
+      T8: 315.0
+  radial_grids:
+    annex:
+      origin: [10.0, 0.0]
+      axes_r:
+        AR1: 2.0
+      axes_theta:
+        AT1: 0.0
+        AT2: 90.0
+materials:
+  - id: CONCRETE
+    name: Concrete C30
+    category: Concrete
+elements:
+  - class: IfcColumn
+    tag: C1
+    material: CONCRETE
+    profile:
+      shape: BOX
+      width: 0.4
+      depth: 0.4
+    placement:
+      storey: S1
+      grid: [B, "2"]
+""",
+        encoding="utf-8",
+    )
+
+    html = generate_viewer_html(manifest_path)
+
+    # 1. Verify JSON payload includes Cartesian, radial, and radial_grids
+    m = re.search(r"const sceneData = (\{.*?\});\s*\n", html, re.DOTALL)
+    assert m is not None, "Could not locate embedded sceneData JSON"
+    scene_data = json.loads(m.group(1))
+    assert scene_data["grids"]["axes_x"] == {"A": -6.0, "B": 0.0, "C": 6.0}
+    assert scene_data["grids"]["axes_y"] == {"1": -6.0, "2": 0.0, "3": 6.0}
+    assert scene_data["grids"]["radial"]["origin"] == [0.0, 0.0]
+    assert scene_data["grids"]["radial"]["axes_r"] == {"R1": 2.5, "R2": 5.0}
+    assert len(scene_data["grids"]["radial"]["axes_theta"]) == 8
+    assert "annex" in scene_data["grids"]["radial_grids"]
+    assert scene_data["grids"]["radial_grids"]["annex"]["origin"] == [10.0, 0.0]
+
+    # 2. Verify Three.js groups and Hierarchical Layer Explorer sub-layers
+    assert "const cartesianGridGroup = new THREE.Group();" in html
+    assert "const radialGridGroup = new THREE.Group();" in html
+    assert "const radialGridGroups = {};" in html
+    assert "general/grids/cartesian" in html
+    assert 'path: "general/grids/" + rName' in html
+    assert "cartesianGridGroup.visible = gridsChecked && gridsNode.children[\"cartesian\"].checked;" in html
+    assert "rgGroup.visible = gridsChecked && gridsNode.children[rName].checked;" in html
+
+
+def test_cli_view_export_with_radial_and_cartesian_grids(tmp_path: Path):
+    from debim.cli import main
+
+    manifest_path = tmp_path / "project.debim"
+    out_html = tmp_path / "out.html"
+    manifest_path.write_text(
+        """
+project:
+  id: PROJ-CLI-RADIAL
+  name: CLI Radial Viewer Test
+spatial_structure:
+  storeys:
+    - id: L1
+      name: Level 1
+      elevation: 0.0
+      height: 3.0
+grids:
+  axes_x:
+    A: 0.0
+    B: 6.0
+  axes_y:
+    "1": 0.0
+    "2": 6.0
+  radial:
+    origin: [0.0, 0.0]
+    axes_r:
+      R1: 3.0
+    axes_theta:
+      T1: 0.0
+      T2: 45.0
+      T3: 90.0
+      T4: 135.0
+      T5: 180.0
+      T6: 225.0
+      T7: 270.0
+      T8: 315.0
+materials:
+  - id: CONCRETE
+    name: Concrete C30
+    category: Concrete
+elements: []
+""",
+        encoding="utf-8",
+    )
+
+    rc = main(["view", str(manifest_path), "-e", str(out_html), "--no-browser"])
+    assert rc == 0 or rc is None
+    assert out_html.exists()
+    content = out_html.read_text(encoding="utf-8")
+    assert '"radial": {"origin": [0.0, 0.0]' in content or '"radial":' in content
+    assert "cartesianGridGroup" in content
+    assert "radialGridGroup" in content
