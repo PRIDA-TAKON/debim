@@ -16,7 +16,7 @@
    - 1.4 [การจัดวางบนที่ดินและกฎหมายอาคาร: ที่มาของจำนวนชั้น](#14-การจัดวางบนที่ดินและกฎหมายอาคาร-ที่มาของจำนวนชั้น)
    - 1.5 [ลำดับชั้นการประสานงานเมื่อเกิดการชน (Clash Hierarchy: MEP vs Structure)](#15-ลำดับชั้นการประสานงานเมื่อเกิดการชน-clash-hierarchy-mep-vs-structure)
 3. [ภาคที่ 2: ส่วนการเขียนแบบและการสร้างโมเดล (Drafting & BIM Modeling Sequence)](#ภาคที่-2-ส่วนการเขียนแบบและการสร้างโมเดล-drafting--bim-modeling-sequence)
-   - 2.1 [ลำดับขั้นตอนการขึ้นแบบ 6 สเต็ป](#21-ลำดับขั้นตอนการขึ้นแบบ-6-สเต็ป)
+   - 2.1 [ลำดับขั้นตอนการขึ้นแบบ 8 สเต็ป](#21-ลำดับขั้นตอนการขึ้นแบบ-8-สเต็ป)
    - 2.2 [การกำหนดตำแหน่งช่องเปิด (ประตู-หน้าต่าง) จาก Function Diagram](#22-การกำหนดตำแหน่งช่องเปิด-ประตู-หน้าต่าง-จาก-function-diagram)
    - 2.3 [กลไกตรวจจับข้อผิดพลาด (Architectural Error Detection)](#23-กลไกตรวจจับข้อผิดพลาด-architectural-error-detection)
 4. [ภาคที่ 3: การแปลงสู่โค้ด debim (debim Declarative Mapping)](#ภาคที่-3-การแปลงสู่โค้ด-debim-debim-declarative-mapping)
@@ -29,21 +29,22 @@
 
 ```mermaid
 flowchart TD
-    subgraph Part1["ภาคการคิด (Thinking & Programming)"]
-        A["โจทย์ความต้องการลูกค้า<br>(Client Requirements)"] --> B["คำนวณพื้นที่จากเฟอร์นิเจอร์<br>+ ทางเดินในห้อง 30%<br>(Human Scale)"]
-        B --> C["ผังฟังก์ชันความสัมพันธ์<br>(Function / Bubble Diagram)"]
-        C --> D["ก้อนสเปซสามมิติในหัว<br>+ ทางสัญจรรวม 30%<br>(Volumetric Spaces)"]
-        D --> E["จัดลงแปลงที่ดิน & กฎหมาย<br>(FAR / OSR / Setbacks)<br>→ สรุปจำนวนชั้น"]
+    subgraph Part1["ภาคการคิดและวางผัง (Thinking & Programming)"]
+        A["โจทย์ความต้องการลูกค้า<br>(Client Requirements + Human Scale 30%)"] --> B["1. ผังฟังก์ชันไดอะแกรม<br>(Function / Bubble Diagram & Adjacency)"]
+        B --> C["2. วางก้อนสเปซ 3 มิติบนกรอบที่ดิน<br>(IfcSpace + Setbacks / OSR / FAR)"]
     end
 
-    subgraph Part2["ภาคการเขียนแบบ (Drafting & Modeling)"]
-        E --> F["1. ผังพื้นหยาบ (Schematic Layout)"]
-        F --> G["2. วางแนวเสา & กริต (Columns & Grids)"]
-        G --> H["3. โครงสร้างคาน-พื้น (Framing)"]
-        H --> I["4. ทรงหลังคา (Roof Geometry)"]
-        I --> J["5. ผนัง & ช่องเปิดประตู-หน้าต่าง<br>(อิงจาก Function Diagram)"]
-        J --> K["6. วางระบบ MEP<br>(Clash: MEP ขยับก่อนเสมอ)"]
-        K --> L["7. ตรวจสอบย้อนกลับ (Verification)<br>วางเฟอร์นิเจอร์ & ฟังก์ชันผิดพลาด"]
+    subgraph Part2["ภาคสถาปัตยกรรมและเช็กระยะ (Architecture & Furniture Fit)"]
+        C --> D["3. วางผนัง พื้น ประตู หน้าต่าง หลังคา สุขภัณฑ์<br>(Walls, Slabs, Openings, Roof, Sanitary)"]
+        D --> E["4. วางเฟอร์นิเจอร์เช็กระยะใช้งาน<br>(Furniture Fit & Clearance ≥ 0.60 ม.)"]
+        E -->|"ไม่ลงตัว / แคบเกินไป"| D
+    end
+
+    subgraph Part3["ภาคโครงสร้างและงานระบบ (Structure & MEP)"]
+        E -->|"ลงตัวแล้ว"| F["5. วางโครงสร้าง เสา คาน พื้น ฐานราก โครงหลังคา<br>(Columns, Grids, Beams, Slabs, Footings, Roof Framing)"]
+        F --> G["6. งานระบบไฟฟ้า แสงสว่าง ปลั๊ก<br>(Electrical: Lighting & Outlets)"]
+        G --> H["7. ระบบสุขาภิบาล<br>(Plumbing & Sanitary Piping)"]
+        H --> I["8. ระบบปรับอากาศ<br>(HVAC & Air Conditioning)"]
     end
 ```
 
@@ -111,22 +112,26 @@ $$\Large \textbf{MEP Moves First} \longrightarrow \textbf{Structure Moves Second
 
 ## ภาคที่ 2: ส่วนการเขียนแบบและการสร้างโมเดล (Drafting & BIM Modeling Sequence)
 
-เมื่อผ่านกระบวนการคิด สถาปนิกจะเริ่มลงมือเขียนแบบ โดยมีลำดับ 6 ขั้นตอนที่เคร่งครัด:
+### 2.1 ลำดับขั้นตอนการขึ้นแบบ 8 สเต็ป
+
+เมื่อได้รับโจทย์อาคาร AI และสถาปนิกต้องดำเนินงานตามลำดับ **8 ขั้นตอน** อย่างเคร่งครัด เพื่อยืนยันฟังก์ชันและระยะใช้งานจริงก่อนลงรายละเอียดโครงสร้างและงานระบบ:
 
 ```
-[ขั้นตอนที่ 1] ร่างผังพื้นหยาบ จัดวางตำแหน่งห้อง (Schematic Space Layout)
+[ขั้นตอนที่ 1] วางฟังก์ชันไดอะแกรมของอาคาร (Function Diagram & Adjacency Matrix)
+      ↓  (กำหนดความเชื่อมโยงห้อง และ Negative Adjacency จาก Human Scale + 30%)
+[ขั้นตอนที่ 2] วางสเปซแบบ 3 มิติบนกรอบที่ดิน (3D IfcSpace on Site Boundaries)
+      ↓  (จัดวางก้อนปริมาตรห้อง + ทางสัญจร 30% ภายใต้ระยะร่น, OSR ≥ 30%, FAR และจำนวนชั้น)
+[ขั้นตอนที่ 3] วางผนัง พื้น ประตู หน้าต่าง หลังคา และสุขภัณฑ์
+      ↓  (IfcWall, IfcSlab, IfcDoor, IfcWindow ตาม Function Diagram + IfcRoof + Sanitary)
+[ขั้นตอนที่ 4] วางเฟอร์นิเจอร์เพื่อเช็กระยะการใช้งาน (Furniture Fit & Clearance Check)
+      ↓  (ตรวจระยะใช้งานและทางเดิน ≥ 0.60 ม. — ถ้าไม่ลงตัวให้ย้อนขยับผนัง/ปรับสเปซในขั้นที่ 3 ทันที)
+[ขั้นตอนที่ 5] วางโครงสร้าง เสา คาน พื้น ฐานราก และโครงหลังคา
+      ↓  (กำหนด Grid Lines, IfcColumn, IfcBeam, Structural IfcSlab, IfcFooting, Roof Framing)
+[ขั้นตอนที่ 6] วางงานระบบไฟฟ้า แสงสว่าง และปลั๊ก (Electrical: Lighting & Outlets)
       ↓
-[ขั้นตอนที่ 2] กำหนดตำแหน่งเสา (Column Placement) ตามช่วงพาดมาตรฐาน 3.00 - 5.00 ม.
+[ขั้นตอนที่ 7] วางระบบสุขาภิบาล (Plumbing & Sanitary Piping — ท่อน้ำดี ท่อน้ำทิ้ง ท่อส้วม)
       ↓
-[ขั้นตอนที่ 3] ตีเส้นกริต (Grid Lines) อิงตามศูนย์กลางเสาหลัก
-      ↓
-[ขั้นตอนที่ 4] ถักแนวโครงสร้าง คาน-พื้น-บันได ทำทีละชั้น (Structural Framing)
-      ↓
-[ขั้นตอนที่ 5] ครอบหลังคา (Roof Geometry: ทรงปั้นหยา, จั่ว, โมเดิร์น)
-      ↓
-[ขั้นตอนที่ 6] กลับมาวางผนังและเจาะช่องเปิดประตู-หน้าต่าง ตาม Function Diagram
-      ↓
-[ขั้นตอนที่ 7] วางระบบอาคาร MEP และตรวจสอบย้อนกลับ (Verification)
+[ขั้นตอนที่ 8] วางระบบปรับอากาศ (HVAC & Air Conditioning — คอยล์เย็น คอยล์ร้อน ท่อลม/ท่อน้ำยา)
 ```
 
 ---
@@ -161,14 +166,13 @@ $$\Large \textbf{MEP Moves First} \longrightarrow \textbf{Structure Moves Second
 ### ลำดับการจัดไฟล์โมดูลใน `debim`:
 ```
 modules/
-├── 00_spaces.yaml        # ก้อนฟังก์ชันสามมิติ (Invisible Spaces & Room Program)
-├── 01_grids.yaml         # แกนกริตอ้างอิงศูนย์กลางเสา (Grid Lines)
-├── 02_columns.yaml       # เสาหลัก เสาสั้น เสาดั้ง (IfcColumn)
-├── 03_beams.yaml         # คานคอดิน คานชั้น 2 อะเส (IfcBeam)
-├── 04_slabs.yaml         # พื้นโครงสร้าง ค.ส.ล. ผืนใหญ่ (IfcSlab)
-├── 05_roof.yaml          # หลังคาครอบอาคาร (IfcRoof)
-├── 06_walls.yaml         # ผนังและช่องเปิดประตูหน้าต่าง (IfcWall, IfcDoor, IfcWindow)
-└── 07_mep.yaml           # งานระบบท่อและสุขาภิบาล (IfcPipe, IfcDuct)
+├── 01_function_and_spaces.yaml   # ขั้นที่ 1-2: ผังฟังก์ชัน + ก้อนสเปซ 3 มิติบนกรอบที่ดิน (IfcSpace, Site)
+├── 02_envelope_and_sanitary.yaml # ขั้นที่ 3: ผนัง พื้น ประตู หน้าต่าง หลังคา สุขภัณฑ์ (Wall, Slab, Door, Window, Roof, Sanitary)
+├── 03_furniture.yaml             # ขั้นที่ 4: เฟอร์นิเจอร์เช็กระยะใช้งาน (IfcFurniture — ใช้ตรวจสอบและขยับผนัง)
+├── 04_structure.yaml             # ขั้นที่ 5: โครงสร้าง Grid, เสา, คาน, พื้น, ฐานราก, โครงหลังคา
+├── 05_mep_electrical.yaml        # ขั้นที่ 6: งานระบบไฟฟ้า แสงสว่าง ปลั๊ก
+├── 06_mep_plumbing.yaml          # ขั้นที่ 7: งานระบบสุขาภิบาล
+└── 07_mep_hvac.yaml              # ขั้นที่ 8: งานระบบปรับอากาศ
 ```
 
 ### ตัวอย่าง: การนิยาม `IfcSpace` เพื่อคิดพื้นที่ตามสถาปนิก

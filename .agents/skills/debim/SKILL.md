@@ -51,8 +51,15 @@ Agents designing floor plans or modeling buildings must strictly follow the arch
    - **MEP Coordination Priority:**
      $$\textbf{MEP relocates first} \longrightarrow \textbf{Structure adapts second} \longrightarrow \textbf{Architectural Space & Clear Height are preserved}$$
 
-2. **Phase 2: Drafting Sequence:**
-   `Schematic Spaces (IfcSpace)` $\rightarrow$ `Columns (IfcColumn)` $\rightarrow$ `Grid Axes (grids)` $\rightarrow$ `Beams & Slabs (IfcBeam, IfcSlab)` $\rightarrow$ `Roof (IfcRoof)` $\rightarrow$ `Walls & Openings (IfcWall, IfcDoor, IfcWindow based on Space adjacency)` $\rightarrow$ `Verification by Furniture Fit`.
+2. **Phase 2: Drafting & Modeling Sequence (8 Steps):**
+   1. `Function Diagram` $\rightarrow$
+   2. `3D Spaces on Site (IfcSpace)` $\rightarrow$
+   3. `Walls, Slabs, Doors, Windows, Roof & Sanitary` $\rightarrow$
+   4. `Furniture Fit Check (IfcFurniture; adjust walls if needed)` $\rightarrow$
+   5. `Structure (Columns, Grids, Beams, Slabs, Footings, Roof Framing)` $\rightarrow$
+   6. `Electrical MEP (Lighting & Outlets)` $\rightarrow$
+   7. `Plumbing & Sanitary MEP` $\rightarrow$
+   8. `HVAC MEP (Air Conditioning)`.
 
 ---
 

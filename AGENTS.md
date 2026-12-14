@@ -142,16 +142,15 @@ When tasked with creating, generating, or modifying building floor plans and mod
 5. **MEP Coordination Hierarchy:**
    $$\textbf{MEP relocates first} \longrightarrow \textbf{Structure adapts second} \longrightarrow \textbf{Architectural Space & Clear Height are preserved}$$
 
-### Phase 2: Drafting & BIM Modeling Sequence
-1. **Schematic Layout:** Arrange functional spaces (`IfcSpace`).
-2. **Columns (`IfcColumn`):** Place columns at regular structural spans (3.00m - 5.00m).
-3. **Grid Axes (`grids`):** Establish reference grid lines through column centerlines.
-4. **Framing (`IfcBeam`, `IfcSlab`):** Place beams, tie beams, and slabs floor-by-floor.
-5. **Roof (`IfcRoof`):** Crown the structure with hip/gable roofs.
-6. **Walls & Openings (`IfcWall`, `IfcDoor`, `IfcWindow`):** Place partitions. Place doors where `IfcSpace` entities connect in the Function Diagram.
-7. **Verification & Error Detection:**
-   - **Furniture Fit:** If Human Scale furniture cannot be accommodated or circulation path is $< 0.60$m, the layout is invalid.
-   - **Adjacency Violation:** Verify no prohibited adjoining rooms.
+### Phase 2: Drafting & BIM Modeling Sequence (8 Steps)
+1. **Function Diagram:** Establish room-to-room connectivity and negative adjacencies before geometry.
+2. **3D Volumetric Spaces on Site (`IfcSpace`):** Place 3D functional volumes on the land boundary (respecting setbacks, OSR $\ge 30\%$, FAR).
+3. **Envelope & Sanitary (`IfcWall`, `IfcSlab`, `IfcDoor`, `IfcWindow`, `IfcRoof`, Sanitary):** Place walls, floor slabs, doors/windows (per Function Diagram), roof, and sanitary fixtures.
+4. **Furniture Fit & Wall Adjustment (`IfcFurniture`):** Place Human Scale furniture to verify functional clearances and circulation ($\ge 0.60$m). If tight or invalid, adjust walls/spaces before framing.
+5. **Structure (`grids`, `IfcColumn`, `IfcBeam`, Structural `IfcSlab`, `IfcFooting`, Roof Framing):** Place columns, grid axes, beams, structural slabs, footings, and roof framing.
+6. **Electrical MEP:** Place lighting fixtures, switches, outlets, and electrical routing.
+7. **Plumbing & Sanitary MEP:** Place water supply, drainage, and sanitary piping.
+8. **HVAC MEP:** Place air conditioning units, refrigerant lines, and ductwork.
 
 ---
 
