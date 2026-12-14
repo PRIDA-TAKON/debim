@@ -1032,119 +1032,119 @@ elements:
     tag: C-GND-X2-Y2_7
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y2_7"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X2", "Y2_7"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X4_5-Y2_7
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y2_7"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X5", "Y2_7"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X8-Y2_7
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y2_7"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X8", "Y2_7"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X4_5-Y5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y5"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X5", "Y5"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X8-Y5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y5"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X8", "Y5"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X2-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y8"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X2", "Y8"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X5-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y8"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X5", "Y8"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X8-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y8"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X8", "Y8"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X2-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y11"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X2", "Y11"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X5-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y11"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X5", "Y11"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X8-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y11"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X8", "Y11"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X2-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y14_5"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X2", "Y14_5"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X5-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y14_5"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X5", "Y14_5"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X8-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y14_5"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X8", "Y14_5"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X2-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y17_5"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X2", "Y17_5"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X5-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y17_5"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X5", "Y17_5"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-GND-X8-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y17_5"], base_storey: Ground, top_storey: Ground }
+    placement: { grid: ["X8", "Y17_5"], base_storey: Ground, top_storey: FL1 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   # --- FL1 Columns (+0.50m -> +3.50m) ---
@@ -1152,119 +1152,119 @@ elements:
     tag: C-FL1-X2-Y2_7
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y2_7"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X2", "Y2_7"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X4_5-Y2_7
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y2_7"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X5", "Y2_7"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X8-Y2_7
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y2_7"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X8", "Y2_7"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X4_5-Y5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y5"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X5", "Y5"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X8-Y5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y5"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X8", "Y5"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X2-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y8"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X2", "Y8"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X5-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y8"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X5", "Y8"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X8-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y8"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X8", "Y8"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X2-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y11"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X2", "Y11"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X5-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y11"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X5", "Y11"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X8-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y11"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X8", "Y11"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X2-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y14_5"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X2", "Y14_5"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X5-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y14_5"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X5", "Y14_5"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X8-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y14_5"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X8", "Y14_5"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X2-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y17_5"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X2", "Y17_5"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X5-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y17_5"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X5", "Y17_5"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL1-X8-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y17_5"], base_storey: FL1, top_storey: FL1 }
+    placement: { grid: ["X8", "Y17_5"], base_storey: FL1, top_storey: FL2 }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   # --- FL2 Columns (+3.50m -> +6.50m, Main 2-Storey Zone) ---
@@ -1272,84 +1272,84 @@ elements:
     tag: C-FL2-X2-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y8"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X2", "Y8"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X5-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y8"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X5", "Y8"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X8-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y8"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X8", "Y8"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X2-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y11"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X2", "Y11"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X5-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y11"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X5", "Y11"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X8-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y11"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X8", "Y11"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X2-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y14_5"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X2", "Y14_5"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X5-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y14_5"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X5", "Y14_5"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X8-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y14_5"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X8", "Y14_5"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X2-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X2", "Y17_5"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X2", "Y17_5"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X5-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X5", "Y17_5"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X5", "Y17_5"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   - class: IfcColumn
     tag: C-FL2-X8-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
-    placement: { grid: ["X8", "Y17_5"], base_storey: FL2, top_storey: FL2 }
+    placement: { grid: ["X8", "Y17_5"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
 
   # ============================================================================
