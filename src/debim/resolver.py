@@ -5372,6 +5372,18 @@ class SpatialResolver:
                     material=f_mat,
                     profile=hip_prof,
                 ))
+            elif r.ridge_type == "VERGE":
+                framing_members.append(ResolvedRoofFramingMember(
+                    tag=r.tag.replace("Verge", "VergeRafter"),
+                    member_type="COMMON_RAFTER",
+                    name_th="จันทันขอบจั่ว (Verge Rafter)",
+                    start_point=r.start_point,
+                    end_point=r.end_point,
+                    length=r.length,
+                    color="#06B6D4",  # Cyan
+                    material=f_mat,
+                    profile=raf_prof,
+                ))
 
         # 3. จันทัน (Rafters - Common & Jack Rafters) ตามระยะสแปน
         r_spacing = roof.framing.rafter_spacing if (roof.framing and roof.framing.rafter_spacing) else (roof.framing.spacing if roof.framing else 1.0)

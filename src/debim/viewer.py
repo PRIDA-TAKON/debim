@@ -328,6 +328,41 @@ def generate_viewer_html(
             "layer": slab.layer,
         })
 
+    # Spaces (IfcSpace - translucent volumetric blocks)
+    for space in getattr(resolved, "spaces", []):
+        if not space.polygon or len(space.polygon) < 3:
+            continue
+        xs = [pt[0] for pt in space.polygon]
+        ys = [pt[1] for pt in space.polygon]
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        w = max_x - min_x
+        d = max_y - min_y
+        h = space.height
+        cx = (min_x + max_x) / 2.0
+        cy = (min_y + max_y) / 2.0
+        cz = space.center[2] + h / 2.0
+
+        elements_data.append({
+            "tag": space.tag,
+            "name": space.name or space.tag,
+            "class": "IfcSpace",
+            "material": space.floor_material or "SPACE_VOLUME",
+            "position": [cx, cy, cz],
+            "rotation": [0, 0, 0],
+            "dimensions": {
+                "width": w,
+                "depth": d,
+                "height": h,
+                "polygon": [[pt[0], pt[1]] for pt in space.polygon],
+                "area": space.net_floor_area,
+            },
+            "color": "#38BDF8" if space.center[2] < 3.0 else "#A78BFA",
+            "transparent": True,
+            "opacity": 0.30,
+            "layer": space.layer,
+        })
+
     # Stairs Assembly
     for stair in resolved.stairs:
         for step in stair.steps:
@@ -650,11 +685,23 @@ def generate_viewer_html(
     # Roofs
     for roof in resolved.roofs:
         for plane in roof.planes:
+            nx, ny, nz = plane.normal if getattr(plane, "normal", None) else (0.0, 0.0, 1.0)
+            n_len = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+            nx, ny, nz = nx / n_len, ny / n_len, nz / n_len
+            if nz < 0:
+                nx, ny, nz = -nx, -ny, -nz
+            cov_offset = 0.055
+            cov_pts = [
+                [pt[0] + nx * cov_offset, pt[1] + ny * cov_offset, pt[2] + nz * cov_offset]
+                for pt in plane.polygon
+            ]
             elements_data.append({
                 "tag": plane.tag,
                 "class": "IfcRoofCovering",
-                "geometry_type": "polygon",
-                "points": plane.polygon,
+                "geometry_type": "thick_polygon",
+                "points": cov_pts,
+                "normal": [nx, ny, nz],
+                "thickness": 0.025,
                 "material": roof.element.covering.tile_type if roof.element.covering else "Roof Tiles",
                 "color": "#9E4734",
                 "layer": f"{roof.layer}/covering",
@@ -662,6 +709,7 @@ def generate_viewer_html(
                 "dimensions": {
                     "area": plane.area,
                     "slope_degrees": plane.slope_degrees,
+                    "thickness": 0.025,
                 },
             })
 
@@ -671,9 +719,14 @@ def generate_viewer_html(
             length = member.length or math.dist(p1, p2)
             if length <= 1e-4:
                 continue
+            z_shift = 0.0
+            if member.member_type == "PURLIN":
+                z_shift = 0.030
+            elif member.member_type in ("COMMON_RAFTER", "JACK_RAFTER", "HIP_RAFTER", "RIDGE_BEAM"):
+                z_shift = -0.050
             cx = (p1[0] + p2[0]) / 2.0
             cy = (p1[1] + p2[1]) / 2.0
-            cz = (p1[2] + p2[2]) / 2.0
+            cz = (p1[2] + p2[2]) / 2.0 + z_shift
             dir_v = [(p2[0] - p1[0]) / length, (p2[1] - p1[1]) / length, (p2[2] - p1[2]) / length]
             dim = parse_framing_profile(member.profile, length)
 
@@ -692,20 +745,58 @@ def generate_viewer_html(
             })
 
         for ridge in roof.ridges:
-            color = "#DC2626" if ridge.ridge_type == "RIDGE" else ("#F59E0B" if ridge.ridge_type == "HIP" else "#64748B")
-            elements_data.append({
-                "tag": ridge.tag,
-                "class": "IfcRoofRidge",
-                "geometry_type": "line",
-                "points": [ridge.start_point, ridge.end_point],
-                "color": color,
-                "linewidth": 3 if ridge.ridge_type in ("RIDGE", "HIP") else 2,
-                "layer": f"{roof.layer}/covering",
-                "member_name": f"Roof Ridge ({ridge.ridge_type.title()})",
-                "dimensions": {
-                    "length": ridge.length,
-                },
-            })
+            if ridge.ridge_type in ("RIDGE", "HIP"):
+                elements_data.append({
+                    "tag": ridge.tag,
+                    "class": "IfcRoofRidge",
+                    "geometry_type": "ridge_cap",
+                    "points": [
+                        [ridge.start_point[0], ridge.start_point[1], ridge.start_point[2] + 0.105],
+                        [ridge.end_point[0], ridge.end_point[1], ridge.end_point[2] + 0.105],
+                    ],
+                    "cap_width": 0.24,
+                    "cap_height": 0.06,
+                    "color": "#7C2D12",
+                    "layer": f"{roof.layer}/covering",
+                    "member_name": "ครอบสันหลังคา (Ridge Cap)" if ridge.ridge_type == "RIDGE" else "ครอบตะเข้สัน (Hip Cap)",
+                    "dimensions": {
+                        "length": ridge.length,
+                        "width": 0.24,
+                    },
+                })
+            elif ridge.ridge_type == "VALLEY":
+                elements_data.append({
+                    "tag": ridge.tag,
+                    "class": "IfcRoofRidge",
+                    "geometry_type": "valley_gutter",
+                    "points": [
+                        [ridge.start_point[0], ridge.start_point[1], ridge.start_point[2] + 0.045],
+                        [ridge.end_point[0], ridge.end_point[1], ridge.end_point[2] + 0.045],
+                    ],
+                    "gutter_width": 0.26,
+                    "gutter_depth": 0.05,
+                    "color": "#475569",
+                    "layer": f"{roof.layer}/covering",
+                    "member_name": "ตะเข้ราง (Valley Gutter)",
+                    "dimensions": {
+                        "length": ridge.length,
+                        "width": 0.26,
+                    },
+                })
+            else:
+                elements_data.append({
+                    "tag": ridge.tag,
+                    "class": "IfcRoofRidge",
+                    "geometry_type": "line",
+                    "points": [ridge.start_point, ridge.end_point],
+                    "color": "#64748B",
+                    "linewidth": 2,
+                    "layer": f"{roof.layer}/covering",
+                    "member_name": f"Roof Ridge ({ridge.ridge_type.title()})",
+                    "dimensions": {
+                        "length": ridge.length,
+                    },
+                })
 
         # Generate 3D Fascia Boards along eaves perimeter
         if getattr(roof, "footprint_polygon", None) and len(roof.footprint_polygon) >= 3:
@@ -2730,6 +2821,44 @@ def generate_viewer_html(
             "panels": [p.to_dict() for p in facade_tess.panels],
         }
 
+    # Ensure every serialized element has its storey ID for per-storey visibility toggling
+    tag_to_storey = {}
+    for _mel in getattr(resolved.manifest, "elements", []) or []:
+        _pl = getattr(_mel, "placement", None)
+        _st = (
+            getattr(_pl, "storey", None)
+            or getattr(_pl, "base_storey", None)
+            or getattr(_pl, "from_storey", None)
+        )
+        _mtag = getattr(_mel, "tag", None)
+        if _mtag and _st:
+            tag_to_storey[_mtag] = _st
+        for _ch in getattr(_mel, "children", None) or []:
+            _ctag = getattr(_ch, "tag", None)
+            if _ctag and _st:
+                tag_to_storey[_ctag] = _st
+
+    _sorted_storeys = sorted(storeys_data, key=lambda s: float(s.get("elevation", 0.0)))
+    for _el in elements_data:
+        if _el.get("storey"):
+            continue
+        _etag = _el.get("tag") or ""
+        _ptag = _el.get("parent_tag") or ""
+        _found_st = tag_to_storey.get(_etag) or tag_to_storey.get(_ptag)
+        if not _found_st and "-" in _etag:
+            for _suffix in ("-covering", "-framing", "-ridge", "-fascia"):
+                if _etag.endswith(_suffix):
+                    _found_st = tag_to_storey.get(_etag[: -len(_suffix)])
+                    break
+        if not _found_st and _sorted_storeys and isinstance(_el.get("position"), (list, tuple)) and len(_el["position"]) >= 3:
+            _ez = float(_el["position"][2])
+            _found_st = _sorted_storeys[0]["id"]
+            for _s in _sorted_storeys:
+                if _ez >= float(_s.get("elevation", 0.0)) - 0.5:
+                    _found_st = _s["id"]
+        if _found_st:
+            _el["storey"] = _found_st
+
     scene_json = json.dumps({
         "camera": {
             "pos": [float(c) for c in camera_pos] if camera_pos is not None else None,
@@ -3226,13 +3355,105 @@ def generate_viewer_html(
         dirLight2.position.set(70, 60, 80);
         scene.add(dirLight2);
 
-        // Build UI - Storeys list
+        // Build UI - Storeys list (with per-storey visibility checkboxes) & Toolbar Storey buttons
+        const allStoreyIds = sceneData.storeys.map(s => s.id);
+        const visibleStoreys = new Set(allStoreyIds);
         const storeysListEl = document.getElementById('storeys-list');
+        const storeyToolbarEl = document.getElementById('storey-toolbar-btns');
+
+        function syncStoreyUI() {{
+            const allSelected = allStoreyIds.length > 0 && allStoreyIds.every(id => visibleStoreys.has(id));
+            document.querySelectorAll('.storey-btn').forEach(btn => {{
+                const sid = btn.getAttribute('data-storey');
+                if (sid === 'all') {{
+                    btn.classList.toggle('active', allSelected);
+                }} else {{
+                    btn.classList.toggle('active', !allSelected && visibleStoreys.has(sid));
+                }}
+            }});
+            document.querySelectorAll('.storey-checkbox').forEach(cb => {{
+                const sid = cb.getAttribute('data-storey');
+                cb.checked = visibleStoreys.has(sid);
+            }});
+        }}
+
+        window.toggleStoreyCheckbox = function(storeyId, checked) {{
+            if (checked) {{
+                visibleStoreys.add(storeyId);
+            }} else {{
+                visibleStoreys.delete(storeyId);
+            }}
+            syncStoreyUI();
+            update3DVisibility();
+        }};
+
+        window.filterStorey = function(storeyId, evt) {{
+            if (storeyId === 'all') {{
+                allStoreyIds.forEach(id => visibleStoreys.add(id));
+            }} else if (evt && (evt.ctrlKey || evt.metaKey || evt.shiftKey)) {{
+                if (visibleStoreys.has(storeyId)) {{
+                    visibleStoreys.delete(storeyId);
+                }} else {{
+                    visibleStoreys.add(storeyId);
+                }}
+            }} else {{
+                const isOnlyThis = visibleStoreys.size === 1 && visibleStoreys.has(storeyId);
+                if (isOnlyThis) {{
+                    allStoreyIds.forEach(id => visibleStoreys.add(id));
+                }} else {{
+                    visibleStoreys.clear();
+                    visibleStoreys.add(storeyId);
+                }}
+            }}
+            syncStoreyUI();
+            update3DVisibility();
+        }};
+
         sceneData.storeys.forEach(s => {{
-            const row = document.createElement('div');
+            const row = document.createElement('label');
             row.className = 'data-row';
-            row.innerHTML = `<span class="data-label">${{s.name}} (${{s.id}})</span><span class="data-value">+${{s.elevation.toFixed(2)}}m (h: ${{s.height.toFixed(2)}}m)</span>`;
+            row.style.cursor = 'pointer';
+            row.style.display = 'flex';
+            row.style.alignItems = 'center';
+            row.style.justifyContent = 'space-between';
+            row.style.gap = '8px';
+
+            const leftWrap = document.createElement('span');
+            leftWrap.style.display = 'inline-flex';
+            leftWrap.style.alignItems = 'center';
+            leftWrap.style.gap = '6px';
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'storey-checkbox';
+            cb.setAttribute('data-storey', s.id);
+            cb.checked = true;
+            cb.onchange = (e) => toggleStoreyCheckbox(s.id, e.target.checked);
+
+            const lbl = document.createElement('span');
+            lbl.className = 'data-label';
+            lbl.textContent = `${{s.name}} (${{s.id}})`;
+
+            leftWrap.appendChild(cb);
+            leftWrap.appendChild(lbl);
+
+            const val = document.createElement('span');
+            val.className = 'data-value';
+            val.textContent = `+${{s.elevation.toFixed(2)}}m (h: ${{s.height.toFixed(2)}}m)`;
+
+            row.appendChild(leftWrap);
+            row.appendChild(val);
             storeysListEl.appendChild(row);
+
+            if (storeyToolbarEl) {{
+                const tbtn = document.createElement('button');
+                tbtn.className = 'view-btn storey-btn';
+                tbtn.setAttribute('data-storey', s.id);
+                tbtn.textContent = `${{s.id}} (+${{s.elevation.toFixed(1)}}m)`;
+                tbtn.title = `${{s.name}} — Click to isolate, Ctrl+Click to multi-toggle`;
+                tbtn.onclick = (e) => filterStorey(s.id, e);
+                storeyToolbarEl.appendChild(tbtn);
+            }}
         }});
 
         // Helper to create circular grid bubble sprites
@@ -3663,7 +3884,7 @@ def generate_viewer_html(
                 }} else {{
                     geometry = new THREE.BoxGeometry(dim.length, dim.width || dim.thickness || 0.02, dim.height || dim.depth || 0.20);
                 }}
-            }} else if (data.class === "IfcSlab" || data.class === "IfcCovering") {{
+            }} else if (data.class === "IfcSlab" || data.class === "IfcCovering" || data.class === "IfcSpace") {{
                 if (dim.polygon && dim.polygon.length >= 3) {{
                     const s = new THREE.Shape();
                     s.moveTo(dim.polygon[0][0] - data.position[0], dim.polygon[0][1] - data.position[1]);
@@ -4067,6 +4288,79 @@ def generate_viewer_html(
                 object3D = (data.geometry_type === "line_loop")
                     ? new THREE.LineLoop(lineGeom, lineMat)
                     : new THREE.Line(lineGeom, lineMat);
+            }} else if (data.geometry_type === "thick_polygon") {{
+                const pts = data.points;
+                const n = data.normal || [0, 0, 1];
+                const t = data.thickness || 0.025;
+                const topPts = pts.map(p => [p[0] + n[0] * t, p[1] + n[1] * t, p[2] + n[2] * t]);
+                const vertices = [];
+                // Bottom & top faces (fan triangulation)
+                for (let i = 1; i < pts.length - 1; i++) {{
+                    vertices.push(...pts[0], ...pts[i + 1], ...pts[i]);
+                    vertices.push(...topPts[0], ...topPts[i], ...topPts[i + 1]);
+                }}
+                // Side faces
+                for (let i = 0; i < pts.length; i++) {{
+                    const j = (i + 1) % pts.length;
+                    vertices.push(...pts[i], ...pts[j], ...topPts[j]);
+                    vertices.push(...pts[i], ...topPts[j], ...topPts[i]);
+                }}
+                const geom = new THREE.BufferGeometry();
+                geom.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+                geom.computeVertexNormals();
+                const mat = new THREE.MeshStandardMaterial({{
+                    color: new THREE.Color(data.color),
+                    roughness: 0.6,
+                    metalness: 0.1,
+                    side: THREE.DoubleSide,
+                }});
+                const mesh = new THREE.Mesh(geom, mat);
+                const edges = new THREE.EdgesGeometry(geom, 20);
+                mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({{ color: 0x111111 }})));
+                object3D = mesh;
+            }} else if (data.geometry_type === "ridge_cap" || data.geometry_type === "valley_gutter") {{
+                const p1 = new THREE.Vector3(...data.points[0]);
+                const p2 = new THREE.Vector3(...data.points[1]);
+                const dir = new THREE.Vector3().subVectors(p2, p1);
+                const len = dir.length() || 1.0;
+                dir.normalize();
+                const up = new THREE.Vector3(0, 0, 1);
+                let side = new THREE.Vector3().crossVectors(dir, up);
+                if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+                side.normalize();
+                const perpUp = new THREE.Vector3().crossVectors(side, dir).normalize();
+                const isValley = data.geometry_type === "valley_gutter";
+                const halfW = (isValley ? (data.gutter_width || 0.26) : (data.cap_width || 0.24)) / 2.0;
+                const hDrop = isValley ? (data.gutter_depth || 0.05) : (data.cap_height || 0.06);
+                const sign = isValley ? 1.0 : -1.0;
+
+                // 3 profile points at start & end: Left wing, Center apex/trough, Right wing
+                const sL = p1.clone().addScaledVector(side, -halfW).addScaledVector(perpUp, sign * hDrop);
+                const sC = p1.clone();
+                const sR = p1.clone().addScaledVector(side, halfW).addScaledVector(perpUp, sign * hDrop);
+                const eL = p2.clone().addScaledVector(side, -halfW).addScaledVector(perpUp, sign * hDrop);
+                const eC = p2.clone();
+                const eR = p2.clone().addScaledVector(side, halfW).addScaledVector(perpUp, sign * hDrop);
+
+                const vertices = [
+                    sL.x, sL.y, sL.z, sC.x, sC.y, sC.z, eC.x, eC.y, eC.z,
+                    sL.x, sL.y, sL.z, eC.x, eC.y, eC.z, eL.x, eL.y, eL.z,
+                    sC.x, sC.y, sC.z, sR.x, sR.y, sR.z, eR.x, eR.y, eR.z,
+                    sC.x, sC.y, sC.z, eR.x, eR.y, eR.z, eC.x, eC.y, eC.z,
+                ];
+                const geom = new THREE.BufferGeometry();
+                geom.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+                geom.computeVertexNormals();
+                const mat = new THREE.MeshStandardMaterial({{
+                    color: new THREE.Color(data.color),
+                    roughness: isValley ? 0.35 : 0.65,
+                    metalness: isValley ? 0.6 : 0.1,
+                    side: THREE.DoubleSide,
+                }});
+                const mesh = new THREE.Mesh(geom, mat);
+                const edges = new THREE.EdgesGeometry(geom, 20);
+                mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({{ color: 0x111111 }})));
+                object3D = mesh;
             }} else if (data.geometry_type === "polygon") {{
                 const geom = new THREE.BufferGeometry();
                 const vertices = [];
@@ -4411,6 +4705,9 @@ def generate_viewer_html(
 
         function update3DVisibility() {{
             function checkObjectVisible(obj) {{
+                if (obj.userData && obj.userData.storey && typeof visibleStoreys !== 'undefined') {{
+                    if (!visibleStoreys.has(obj.userData.storey)) return false;
+                }}
                 let layerPath = obj.userData.layer || "general/other";
                 if (!layerPath.includes("/")) layerPath = "general/" + layerPath;
                 const parts = layerPath.split("/");
