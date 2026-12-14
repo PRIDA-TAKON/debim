@@ -105,7 +105,11 @@
     const matBeam = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 });
     const matWall = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
     const matSlab = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 });
-    const matRoof = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.5, side: THREE.DoubleSide });
+    const matRoof = new THREE.MeshStandardMaterial({ color: 0x9e4734, roughness: 0.6, side: THREE.DoubleSide });
+    const matRoofCap = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.65, side: THREE.DoubleSide });
+    const matRafter = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.5 });
+    const matPurlin = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 });
+    const matHipRafter = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 });
     const matSpace = new THREE.MeshStandardMaterial({ color: 0x22c55e, transparent: true, opacity: 0.22, depthWrite: false });
 
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
@@ -225,9 +229,198 @@
         { class: 'IfcSlab', tag: s.tag, info: `Area=${(s.area || 0).toFixed(2)}m² t=${s.thickness}m (${s.storey})` }, groups.Slabs);
     });
 
+    function toThree(p) { return new THREE.Vector3(p[0], p[2], -p[1]); }
+
+    function addRoofBeam(p1, p2, w, h, mat, infoObj) {
+      const a = toThree(p1), b = toThree(p2);
+      const dir = new THREE.Vector3().subVectors(b, a);
+      const len = dir.length();
+      if (len < 1e-4) return;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), mat);
+      mesh.position.copy(a).addScaledVector(dir, 0.5);
+      mesh.lookAt(b);
+      mesh.userData = infoObj;
+      groups.Roofs.add(mesh);
+      pickables.push(mesh);
+    }
+
+    function addRoofSlope(pts3d, thickness, normalOffset, mat, infoObj) {
+      if (pts3d.length < 3) return;
+      const v0 = toThree(pts3d[0]), v1 = toThree(pts3d[1]), v2 = toThree(pts3d[2]);
+      const e1 = new THREE.Vector3().subVectors(v1, v0);
+      const e2 = new THREE.Vector3().subVectors(v2, v0);
+      const n = new THREE.Vector3().crossVectors(e1, e2).normalize();
+      if (n.y < 0) n.negate();
+      const bot = pts3d.map(p => toThree(p).addScaledVector(n, normalOffset));
+      const top = bot.map(p => p.clone().addScaledVector(n, thickness));
+      const verts = [];
+      for (let i = 1; i < bot.length - 1; i++) {
+        verts.push(bot[0].x, bot[0].y, bot[0].z, bot[i+1].x, bot[i+1].y, bot[i+1].z, bot[i].x, bot[i].y, bot[i].z);
+        verts.push(top[0].x, top[0].y, top[0].z, top[i].x, top[i].y, top[i].z, top[i+1].x, top[i+1].y, top[i+1].z);
+      }
+      for (let i = 0; i < bot.length; i++) {
+        const j = (i + 1) % bot.length;
+        verts.push(bot[i].x, bot[i].y, bot[i].z, bot[j].x, bot[j].y, bot[j].z, top[j].x, top[j].y, top[j].z);
+        verts.push(bot[i].x, bot[i].y, bot[i].z, top[j].x, top[j].y, top[j].z, top[i].x, top[i].y, top[i].z);
+      }
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geom.computeVertexNormals();
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.userData = infoObj;
+      groups.Roofs.add(mesh);
+      pickables.push(mesh);
+    }
+
+    function addRidgeCap3D(p1, p2, zOff, capW, capH, infoObj) {
+      const a = toThree([p1[0], p1[1], p1[2] + zOff]);
+      const b = toThree([p2[0], p2[1], p2[2] + zOff]);
+      const dir = new THREE.Vector3().subVectors(b, a);
+      if (dir.lengthSq() < 1e-6) return;
+      dir.normalize();
+      const up = new THREE.Vector3(0, 1, 0);
+      let side = new THREE.Vector3().crossVectors(dir, up);
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+      side.normalize();
+      const perpUp = new THREE.Vector3().crossVectors(side, dir).normalize();
+      const hw = capW / 2.0;
+      const sL = a.clone().addScaledVector(side, -hw).addScaledVector(perpUp, -capH);
+      const sR = a.clone().addScaledVector(side, hw).addScaledVector(perpUp, -capH);
+      const eL = b.clone().addScaledVector(side, -hw).addScaledVector(perpUp, -capH);
+      const eR = b.clone().addScaledVector(side, hw).addScaledVector(perpUp, -capH);
+      const verts = [
+        sL.x, sL.y, sL.z, a.x, a.y, a.z, b.x, b.y, b.z,
+        sL.x, sL.y, sL.z, b.x, b.y, b.z, eL.x, eL.y, eL.z,
+        a.x, a.y, a.z, sR.x, sR.y, sR.z, eR.x, eR.y, eR.z,
+        a.x, a.y, a.z, eR.x, eR.y, eR.z, b.x, b.y, b.z,
+      ];
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geom.computeVertexNormals();
+      const mesh = new THREE.Mesh(geom, matRoofCap);
+      mesh.userData = infoObj;
+      groups.Roofs.add(mesh);
+      pickables.push(mesh);
+    }
+
     (resolved.roofs || []).forEach(r => {
-      extrudePoly(r.boundary, r.elevation, 0.25, matRoof,
-        { class: 'IfcRoof', tag: r.tag, info: `${r.roof_type} ${r.pitch_deg}° Area=${(r.actual_area || 0).toFixed(2)}m²` }, groups.Roofs);
+      const b = r.boundary || [];
+      const rt = (r.roof_type || 'GABLE').toUpperCase();
+      if (b.length < 3 || rt === 'FLAT') {
+        extrudePoly(b, r.elevation, 0.25, matRoof,
+          { class: 'IfcRoof', tag: r.tag, info: `${rt} ${r.pitch_deg}° Area=${(r.actual_area || 0).toFixed(2)}m²` }, groups.Roofs);
+        return;
+      }
+      const xs = b.map(p => p[0]), ys = b.map(p => p[1]);
+      const oh = r.overhang || 0.0;
+      const x0 = Math.min(...xs) - oh, x1 = Math.max(...xs) + oh;
+      const y0 = Math.min(...ys) - oh, y1 = Math.max(...ys) + oh;
+      const w = x1 - x0, l = y1 - y0, z0 = r.elevation;
+      const pitchRad = (r.pitch_deg || 25) * Math.PI / 180;
+      const orient = (r.ridge_orientation || '').toUpperCase();
+      const c1 = [x0, y0, z0], c2 = [x1, y0, z0], c3 = [x1, y1, z0], c4 = [x0, y1, z0];
+      const info = { class: 'IfcRoof', tag: r.tag, info: `${rt} ${r.pitch_deg}° Area=${(r.actual_area || 0).toFixed(2)}m²` };
+      const planes = [], ridges = [], hips = [], verges = [];
+
+      if (rt === 'GABLE') {
+        const alongY = orient === 'Y' || (orient === 'ALONG_LENGTH' && l >= w) || (orient === '' && l > w);
+        if (alongY) {
+          const zr = z0 + (w / 2) * Math.tan(pitchRad), xm = (x0 + x1) / 2;
+          const r1 = [xm, y0, zr], r2 = [xm, y1, zr];
+          planes.push([c1, r1, r2, c4], [c2, c3, r2, r1]);
+          ridges.push([r1, r2]);
+          verges.push([c1, r1], [c2, r1], [c4, r2], [c3, r2]);
+        } else {
+          const zr = z0 + (l / 2) * Math.tan(pitchRad), ym = (y0 + y1) / 2;
+          const r1 = [x0, ym, zr], r2 = [x1, ym, zr];
+          planes.push([c1, c2, r2, r1], [c4, r1, r2, c3]);
+          ridges.push([r1, r2]);
+          verges.push([c1, r1], [c4, r1], [c2, r2], [c3, r2]);
+        }
+      } else {
+        // HIP (default for pitched non-gable)
+        const hs = Math.min(w, l) / 2;
+        const zr = z0 + hs * Math.tan(pitchRad);
+        if (l >= w) {
+          const xm = (x0 + x1) / 2;
+          const r1 = [xm, y0 + hs, zr], r2 = [xm, y1 - hs, zr];
+          planes.push([c1, c2, r1], [c3, c4, r2], [c2, c3, r2, r1], [c4, c1, r1, r2]);
+          if (r2[1] - r1[1] > 0.01) ridges.push([r1, r2]);
+          hips.push([c1, r1], [c2, r1], [c3, r2], [c4, r2]);
+        } else {
+          const ym = (y0 + y1) / 2;
+          const r1 = [x0 + hs, ym, zr], r2 = [x1 - hs, ym, zr];
+          planes.push([c1, c2, r2, r1], [c3, c4, r1, r2], [c2, c3, r2], [c4, c1, r1]);
+          if (r2[0] - r1[0] > 0.01) ridges.push([r1, r2]);
+          hips.push([c1, r1], [c4, r1], [c2, r2], [c3, r2]);
+        }
+      }
+
+      planes.forEach(p => {
+        addRoofSlope(p, 0.025, 0.055, matRoof, info);
+        // Rafters & Purlins along slope
+        const pxs = p.map(pt => pt[0]), pys = p.map(pt => pt[1]), pzs = p.map(pt => pt[2]);
+        const minX = Math.min(...pxs), maxX = Math.max(...pxs);
+        const minY = Math.min(...pys), maxY = Math.max(...pys);
+        const minZ = Math.min(...pzs), maxZ = Math.max(...pzs);
+        const v0 = toThree(p[0]), v1 = toThree(p[1]), v2 = toThree(p[2]);
+        const n = new THREE.Vector3().crossVectors(new THREE.Vector3().subVectors(v1, v0), new THREE.Vector3().subVectors(v2, v0));
+        if (Math.abs(n.x) > Math.abs(n.z)) {
+          for (let yc = minY + 1.0; yc < maxY - 0.2; yc += 1.0) {
+            const xpts = [];
+            for (let i = 0; i < p.length; i++) {
+              const a = p[i], bp = p[(i + 1) % p.length];
+              if ((a[1] <= yc && yc <= bp[1]) || (bp[1] <= yc && yc <= a[1])) {
+                if (Math.abs(bp[1] - a[1]) > 1e-4) {
+                  const t = (yc - a[1]) / (bp[1] - a[1]);
+                  xpts.push([a[0] + t * (bp[0] - a[0]), yc, a[2] + t * (bp[2] - a[2]) - 0.05]);
+                }
+              }
+            }
+            if (xpts.length >= 2) { xpts.sort((u, v) => u[0] - v[0]); addRoofBeam(xpts[0], xpts[xpts.length-1], 0.05, 0.10, matRafter, info); }
+          }
+        } else {
+          for (let xc = minX + 1.0; xc < maxX - 0.2; xc += 1.0) {
+            const ypts = [];
+            for (let i = 0; i < p.length; i++) {
+              const a = p[i], bp = p[(i + 1) % p.length];
+              if ((a[0] <= xc && xc <= bp[0]) || (bp[0] <= xc && xc <= a[0])) {
+                if (Math.abs(bp[0] - a[0]) > 1e-4) {
+                  const t = (xc - a[0]) / (bp[0] - a[0]);
+                  ypts.push([xc, a[1] + t * (bp[1] - a[1]), a[2] + t * (bp[2] - a[2]) - 0.05]);
+                }
+              }
+            }
+            if (ypts.length >= 2) { ypts.sort((u, v) => u[1] - v[1]); addRoofBeam(ypts[0], ypts[ypts.length-1], 0.05, 0.10, matRafter, info); }
+          }
+        }
+        const dzP = 0.50 * Math.sin(pitchRad);
+        if (dzP > 0.03) {
+          for (let zc = minZ + dzP; zc < maxZ - 0.05; zc += dzP) {
+            const zpts = [];
+            for (let i = 0; i < p.length; i++) {
+              const a = p[i], bp = p[(i + 1) % p.length];
+              if ((a[2] <= zc && zc <= bp[2]) || (bp[2] <= zc && zc <= a[2])) {
+                if (Math.abs(bp[2] - a[2]) > 1e-4) {
+                  const t = (zc - a[2]) / (bp[2] - a[2]);
+                  zpts.push([a[0] + t * (bp[0] - a[0]), a[1] + t * (bp[1] - a[1]), zc + 0.03]);
+                }
+              }
+            }
+            if (zpts.length >= 2) addRoofBeam(zpts[0], zpts[zpts.length-1], 0.03, 0.05, matPurlin, info);
+          }
+        }
+      });
+
+      verges.forEach(([a, bp]) => addRoofBeam([a[0], a[1], a[2] - 0.05], [bp[0], bp[1], bp[2] - 0.05], 0.05, 0.10, matRafter, info));
+      hips.forEach(([a, bp]) => {
+        addRoofBeam([a[0], a[1], a[2] - 0.05], [bp[0], bp[1], bp[2] - 0.05], 0.06, 0.12, matHipRafter, info);
+        addRidgeCap3D(a, bp, 0.105, 0.24, 0.06, info);
+      });
+      ridges.forEach(([a, bp]) => {
+        addRoofBeam([a[0], a[1], a[2] - 0.05], [bp[0], bp[1], bp[2] - 0.05], 0.06, 0.12, matHipRafter, info);
+        addRidgeCap3D(a, bp, 0.105, 0.24, 0.06, info);
+      });
     });
 
     const storeyElev = {};

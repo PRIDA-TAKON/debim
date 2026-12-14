@@ -277,6 +277,10 @@ pub struct ResolvedRoof {
     pub projected_area: f64,
     pub actual_area: f64,
     pub material: String,
+    #[serde(default)]
+    pub overhang: f64,
+    #[serde(default)]
+    pub ridge_orientation: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1097,6 +1101,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         projected_area: proj_area,
                         actual_area,
                         material,
+                        overhang: placement.overhang.unwrap_or(0.0),
+                        ridge_orientation: placement.ridge_orientation.clone(),
                     });
                 }
             }

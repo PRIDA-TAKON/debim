@@ -178,6 +178,11 @@ pub struct Placement {
     pub mid_grid: Option<serde_json::Value>,
     pub mid_pos: Option<Vec<f64>>,
     pub arc_segments: Option<usize>,
+    // Optional roof placement parameters
+    #[serde(default)]
+    pub overhang: Option<f64>,
+    #[serde(default)]
+    pub ridge_orientation: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
