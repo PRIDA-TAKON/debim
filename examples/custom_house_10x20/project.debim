@@ -63,6 +63,7 @@ grids:
       "Y5": "Y2_7 + 2.30"
       "Y7_32": "Y8 - 0.68"
       "Y11": "Y8 + 3.00"
+      "Y11_65": "Y8 + 3.65"
       "Y14_5": "Y17_5 - 3.00"
 
 materials:
@@ -442,7 +443,7 @@ elements:
 
   - class: IfcSpace
     tag: SPACE-BALC-2
-    name: "Balcony 2 - Right (ระเบียงห้องนอน 2: 1.0x3.0)"
+    name: "Balcony 2 - Right (ระเบียงโถงชั้น 2: 1.0x3.0)"
     height: 3.00
     placement:
       storey: FL2
@@ -489,8 +490,8 @@ elements:
         - [2.00, 11.00]
 
   - class: IfcSpace
-    tag: SPACE-BED-2
-    name: "Bedroom 2 (ห้องนอน 2: 3.0x3.0)"
+    tag: SPACE-HALL-2-FRONT
+    name: "Upper Hall - Front (โถงชั้น 2: 3.0x3.0)"
     height: 3.00
     placement:
       storey: FL2
@@ -675,6 +676,16 @@ elements:
     placement:
       storey: FL2
       boundary: [["X2", "Y11"], ["X6", "Y11"], ["X6", "Y14_5"], ["X2", "Y14_5"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL2-STAIR-TOP
+    name: "Floor Finish - FL2 Stair Top Landing (ผิวพื้นหัวบันไดชั้น 2 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL2
+      boundary: [["X6", "Y11"], ["X8", "Y11"], ["X8", "Y11_65"], ["X6", "Y11_65"]]
 
   - class: IfcSlab
     tag: SLAB-FL2-REAR
@@ -910,32 +921,26 @@ elements:
   # Interior Partition Walls (0.10m)
   - class: IfcWall
     tag: W-FL2-INT-X5-FRONT
-    name: "FL2 Interior Wall - Bed 1 / Bed 2"
+    name: "FL2 Interior Wall - Bed 1 / Upper Hall"
     material: WALL_INT_BLOCK
     thickness: 0.10
     height: 3.00
     placement: { storey: FL2, from_grid: ["X5", "Y8"], to_grid: ["X5", "Y11"] }
-
-  - class: IfcWall
-    tag: W-FL2-INT-Y11
-    name: "FL2 Interior Wall - Front Bedrooms / Mid Zone"
-    material: WALL_INT_BLOCK
-    thickness: 0.10
-    height: 3.00
-    placement: { storey: FL2, from_grid: ["X2", "Y11"], to_grid: ["X8", "Y11"] }
     children:
       - class: IfcDoor
         tag: D-FL2-BED1
         material: WOOD_DOOR
         operation_type: SINGLE_SWING_LEFT
         dimensions: { width: 0.90, height: 2.10 }
-        offset_distance: 2.45
-      - class: IfcDoor
-        tag: D-FL2-BED2
-        material: WOOD_DOOR
-        operation_type: SINGLE_SWING_RIGHT
-        dimensions: { width: 0.90, height: 2.10 }
-        offset_distance: 3.55
+        offset_distance: 2.35
+
+  - class: IfcWall
+    tag: W-FL2-INT-Y11
+    name: "FL2 Interior Wall - Bed 1 / Bath 2 & Hall 2"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X2", "Y11"], to_grid: ["X5", "Y11"] }
 
   - class: IfcWall
     tag: W-FL2-INT-X4
@@ -952,13 +957,11 @@ elements:
         dimensions: { width: 0.80, height: 2.10 }
         offset_distance: 1.75
 
-  - class: IfcWall
-    tag: W-FL2-INT-X6
-    name: "FL2 Interior Wall - Hall 2 / Stair 2"
-    material: WALL_INT_BLOCK
-    thickness: 0.10
-    height: 3.00
-    placement: { storey: FL2, from_grid: ["X6", "Y11"], to_grid: ["X6", "Y14_5"] }
+  - class: IfcRailing
+    tag: RL-FL2-STAIR
+    material: STEEL_SS400
+    height: 1.00
+    placement: { storey: FL2, from_grid: ["X6", "Y11_65"], to_grid: ["X6", "Y14_5"] }
 
   - class: IfcWall
     tag: W-FL2-INT-Y14_5
@@ -2258,6 +2261,18 @@ elements:
     reinforcement: { mesh: "RB9@0.15", main_bottom: "RB9@0.15", main_top: "RB9@0.15" }
 
   - class: IfcSlab
+    tag: STR-SLAB-FL2-STAIR-TOP
+    name: "Structural Concrete Slab - FL2 Stair Top Landing (10cm, -0.05m)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.10
+    placement:
+      storey: FL2
+      offset_z: -0.05
+      boundary: [["X6", "Y11"], ["X8", "Y11"], ["X8", "Y11_65"], ["X6", "Y11_65"]]
+    reinforcement: { mesh: "RB9@0.15", main_bottom: "RB9@0.15", main_top: "RB9@0.15" }
+
+  - class: IfcSlab
     tag: STR-SLAB-FL2-REAR
     name: "Structural Concrete Slab - FL2 Rear (10cm, -0.05m)"
     material: CONC_STR_240
@@ -2316,3 +2331,40 @@ elements:
       offset_z: -0.05
       boundary: [["X8", "Y14_5"], ["X9", "Y14_5"], ["X9", "Y17_5"], ["X8", "Y17_5"]]
     reinforcement: { mesh: "DB12@0.15", main_bottom: "RB9@0.20", main_top: "DB12@0.15" }
+
+  # ============================================================================
+  # 16. REINFORCED CONCRETE STAIRCASE (FL1 +0.50m -> FL2 +3.50m)
+  #     16 risers x 0.1875m, tread 0.25m, width 0.90m, mid-landing 1.00m
+  #     Finish: Granito + Aluminum Nosing Strip
+  # ============================================================================
+  - class: IfcStair
+    tag: STAIR-MAIN-01
+    material: CONC_STR_240
+    stair_type: DOG_LEG
+    width: 0.90
+    waist_thickness: 0.15
+    landing_depth: 1.00
+    flight_steps: [8, 8]
+    riser_height: 0.1875
+    tread_depth: 0.25
+    placement:
+      grid_anchor: ["X6", "Y11_65"]
+      offset_x: 0.10
+      from_storey: FL1
+      to_storey: FL2
+      orientation: "+Y"
+    finishes:
+      tread_finish: "GRANITO"
+      riser_finish: "GRANITO"
+      nosing: true
+      nosing_type: "ALUMINUM_STRIP"
+    railing:
+      height: 0.90
+      type: "STEEL_HANDRAIL"
+      side: "INNER"
+      layout: "SINGLE"
+    reinforcement:
+      bottom_main: "DB12 @ 0.15m"
+      bottom_transverse: "RB9 @ 0.20m"
+      step_bent_bars: "RB9 @ 0.20m"
+      step_transverse_bars: "RB9"

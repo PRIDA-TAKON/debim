@@ -329,6 +329,7 @@
         <div id="storeys-list"></div>
     </div>
 
+    <div id="hover-tooltip" style="display:none; position:fixed; pointer-events:none; z-index:2000; background:rgba(15,23,42,0.92); color:#f8fafc; padding:4px 9px; border-radius:5px; font-size:0.75rem; font-family:monospace; border:1px solid rgba(56,189,248,0.5); box-shadow:0 4px 12px rgba(0,0,0,0.4); white-space:nowrap;"></div>
     <div id="inspector-panel" class="ui-panel">
         <h1>Element Inspector</h1>
         <div class="subtitle">Click on any 3D element to inspect</div>
@@ -5997,6 +5998,51 @@
       "storey": "FL2"
     },
     {
+      "tag": "SLAB-FL2-STAIR-TOP",
+      "class": "IfcSlab",
+      "material": "FLOOR_FINISH",
+      "position": [
+        7.0,
+        11.325,
+        3.475
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensions": {
+        "width": 2.0,
+        "depth": 0.6500000000000004,
+        "height": 0.05,
+        "polygon": [
+          [
+            6.0,
+            11.0
+          ],
+          [
+            8.0,
+            11.0
+          ],
+          [
+            8.0,
+            11.65
+          ],
+          [
+            6.0,
+            11.65
+          ]
+        ],
+        "voids": [],
+        "area": 1.2999999999999972
+      },
+      "color": "#A8B2C1",
+      "transparent": true,
+      "opacity": 0.85,
+      "layer": "structure/slabs",
+      "storey": "FL2"
+    },
+    {
       "tag": "SLAB-FL2-REAR",
       "class": "IfcSlab",
       "material": "FLOOR_FINISH",
@@ -6484,6 +6530,51 @@
         ],
         "voids": [],
         "area": 14.0
+      },
+      "color": "#A8B2C1",
+      "transparent": true,
+      "opacity": 0.85,
+      "layer": "structure/slabs",
+      "storey": "FL2"
+    },
+    {
+      "tag": "STR-SLAB-FL2-STAIR-TOP",
+      "class": "IfcSlab",
+      "material": "CONC_STR_240",
+      "position": [
+        7.0,
+        11.325,
+        3.4000000000000004
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensions": {
+        "width": 2.0,
+        "depth": 0.6500000000000004,
+        "height": 0.1,
+        "polygon": [
+          [
+            6.0,
+            11.0
+          ],
+          [
+            8.0,
+            11.0
+          ],
+          [
+            8.0,
+            11.65
+          ],
+          [
+            6.0,
+            11.65
+          ]
+        ],
+        "voids": [],
+        "area": 1.2999999999999972
       },
       "color": "#A8B2C1",
       "transparent": true,
@@ -7123,7 +7214,7 @@
     },
     {
       "tag": "SPACE-BALC-2",
-      "name": "Balcony 2 - Right (ระเบียงห้องนอน 2: 1.0x3.0)",
+      "name": "Balcony 2 - Right (ระเบียงโถงชั้น 2: 1.0x3.0)",
       "class": "IfcSpace",
       "material": "SPACE_VOLUME",
       "position": [
@@ -7302,8 +7393,8 @@
       "storey": "FL2"
     },
     {
-      "tag": "SPACE-BED-2",
-      "name": "Bedroom 2 (ห้องนอน 2: 3.0x3.0)",
+      "tag": "SPACE-HALL-2-FRONT",
+      "name": "Upper Hall - Front (โถงชั้น 2: 3.0x3.0)",
       "class": "IfcSpace",
       "material": "SPACE_VOLUME",
       "position": [
@@ -7570,6 +7661,777 @@
       "opacity": 0.3,
       "layer": "architecture/spaces",
       "storey": "FL2"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-1",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        6.55,
+        11.775,
+        0.59375
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-2",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        6.55,
+        12.025,
+        0.78125
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-3",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        6.55,
+        12.275,
+        0.96875
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-4",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        6.55,
+        12.525,
+        1.15625
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-5",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        6.55,
+        12.775,
+        1.34375
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-6",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        6.55,
+        13.025,
+        1.53125
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-7",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        6.55,
+        13.275,
+        1.71875
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-8",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        6.55,
+        13.525,
+        1.90625
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-9",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        7.45,
+        13.275,
+        2.09375
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-10",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        7.45,
+        13.025,
+        2.28125
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-11",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        7.45,
+        12.775,
+        2.46875
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-12",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        7.45,
+        12.525,
+        2.65625
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-13",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        7.45,
+        12.275,
+        2.84375
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-14",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        7.45,
+        12.025,
+        3.03125
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL2"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-15",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        7.45,
+        11.775,
+        3.21875
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL2"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Step-16",
+      "class": "IfcStairStep",
+      "material": "GRANITO",
+      "position": [
+        7.45,
+        11.525,
+        3.40625
+      ],
+      "rotation": [
+        0,
+        0,
+        0.0
+      ],
+      "dimensions": {
+        "width": 0.9,
+        "depth": 0.25,
+        "height": 0.1875
+      },
+      "color": "#D4A373",
+      "layer": "architecture/stairs/steps",
+      "storey": "FL2"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Stringer-F1-Centerline",
+      "class": "IfcStairStringer",
+      "geometry_type": "line",
+      "points": [
+        [
+          6.55,
+          11.65,
+          0.425
+        ],
+        [
+          6.55,
+          13.4,
+          1.925
+        ]
+      ],
+      "color": "#3B82F6",
+      "linewidth": 3,
+      "layer": "architecture/stairs/stringers"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Stringer-F1-ProfileStart",
+      "class": "IfcStairStringer",
+      "geometry_type": "line_loop",
+      "points": [
+        [
+          6.1,
+          11.65,
+          0.35
+        ],
+        [
+          7.0,
+          11.65,
+          0.35
+        ],
+        [
+          7.0,
+          11.65,
+          0.5
+        ],
+        [
+          6.1,
+          11.65,
+          0.5
+        ],
+        [
+          6.1,
+          11.65,
+          0.35
+        ]
+      ],
+      "color": "#2563EB",
+      "linewidth": 2,
+      "layer": "architecture/stairs/stringers"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Stringer-F1-ProfileEnd",
+      "class": "IfcStairStringer",
+      "geometry_type": "line_loop",
+      "points": [
+        [
+          6.1,
+          13.4,
+          1.85
+        ],
+        [
+          7.0,
+          13.4,
+          1.85
+        ],
+        [
+          7.0,
+          13.4,
+          2.0
+        ],
+        [
+          6.1,
+          13.4,
+          2.0
+        ],
+        [
+          6.1,
+          13.4,
+          1.85
+        ]
+      ],
+      "color": "#2563EB",
+      "linewidth": 2,
+      "layer": "architecture/stairs/stringers"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Stringer-F2-Centerline",
+      "class": "IfcStairStringer",
+      "geometry_type": "line",
+      "points": [
+        [
+          7.45,
+          13.4,
+          1.925
+        ],
+        [
+          7.45,
+          11.65,
+          3.425
+        ]
+      ],
+      "color": "#3B82F6",
+      "linewidth": 3,
+      "layer": "architecture/stairs/stringers"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Stringer-F2-ProfileStart",
+      "class": "IfcStairStringer",
+      "geometry_type": "line_loop",
+      "points": [
+        [
+          7.0,
+          13.4,
+          1.85
+        ],
+        [
+          7.9,
+          13.4,
+          1.85
+        ],
+        [
+          7.9,
+          13.4,
+          2.0
+        ],
+        [
+          7.0,
+          13.4,
+          2.0
+        ],
+        [
+          7.0,
+          13.4,
+          1.85
+        ]
+      ],
+      "color": "#2563EB",
+      "linewidth": 2,
+      "layer": "architecture/stairs/stringers"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Stringer-F2-ProfileEnd",
+      "class": "IfcStairStringer",
+      "geometry_type": "line_loop",
+      "points": [
+        [
+          7.0,
+          11.65,
+          3.35
+        ],
+        [
+          7.9,
+          11.65,
+          3.35
+        ],
+        [
+          7.9,
+          11.65,
+          3.5
+        ],
+        [
+          7.0,
+          11.65,
+          3.5
+        ],
+        [
+          7.0,
+          11.65,
+          3.35
+        ]
+      ],
+      "color": "#2563EB",
+      "linewidth": 2,
+      "layer": "architecture/stairs/stringers"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Landing",
+      "class": "IfcStairLanding",
+      "material": "CONC_STR_240",
+      "position": [
+        7.0,
+        13.9,
+        1.925
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensions": {
+        "width": 1.7999999999999998,
+        "depth": 1.0,
+        "height": 0.15
+      },
+      "color": "#BC6C25",
+      "layer": "architecture/stairs/landing",
+      "storey": "FL1"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Railing-Post-1",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          6.95,
+          11.775,
+          0.6875
+        ],
+        [
+          6.95,
+          11.775,
+          1.5875
+        ]
+      ],
+      "color": "#0F172A",
+      "linewidth": 3,
+      "layer": "architecture/stairs/railing"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Railing-Post-2",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          6.95,
+          13.525,
+          2.0
+        ],
+        [
+          6.95,
+          13.525,
+          2.9
+        ]
+      ],
+      "color": "#0F172A",
+      "linewidth": 3,
+      "layer": "architecture/stairs/railing"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Railing-Post-3",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          7.8500000000000005,
+          13.275,
+          2.1875
+        ],
+        [
+          7.8500000000000005,
+          13.275,
+          3.0875
+        ]
+      ],
+      "color": "#0F172A",
+      "linewidth": 3,
+      "layer": "architecture/stairs/railing"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Railing-Post-4",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          7.8500000000000005,
+          11.525,
+          3.5
+        ],
+        [
+          7.8500000000000005,
+          11.525,
+          4.4
+        ]
+      ],
+      "color": "#0F172A",
+      "linewidth": 3,
+      "layer": "architecture/stairs/railing"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Railing-Rail-1",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          6.95,
+          11.775,
+          1.5875
+        ],
+        [
+          6.95,
+          13.525,
+          2.9
+        ]
+      ],
+      "color": "#E11D48",
+      "linewidth": 4,
+      "layer": "architecture/stairs/railing"
+    },
+    {
+      "tag": "STAIR-MAIN-01-Railing-Rail-2",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          7.8500000000000005,
+          13.275,
+          3.0875
+        ],
+        [
+          7.8500000000000005,
+          11.525,
+          4.4
+        ]
+      ],
+      "color": "#E11D48",
+      "linewidth": 4,
+      "layer": "architecture/stairs/railing"
+    },
+    {
+      "tag": "RL-FL2-STAIR-Post-1",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          6.0,
+          11.65,
+          3.5
+        ],
+        [
+          6.0,
+          11.65,
+          4.5
+        ]
+      ],
+      "color": "#0F172A",
+      "linewidth": 3,
+      "layer": "architecture/railings/posts"
+    },
+    {
+      "tag": "RL-FL2-STAIR-Post-2",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          6.0,
+          13.075,
+          3.5
+        ],
+        [
+          6.0,
+          13.075,
+          4.5
+        ]
+      ],
+      "color": "#0F172A",
+      "linewidth": 3,
+      "layer": "architecture/railings/posts"
+    },
+    {
+      "tag": "RL-FL2-STAIR-Post-3",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          6.0,
+          14.5,
+          3.5
+        ],
+        [
+          6.0,
+          14.5,
+          4.5
+        ]
+      ],
+      "color": "#0F172A",
+      "linewidth": 3,
+      "layer": "architecture/railings/posts"
+    },
+    {
+      "tag": "RL-FL2-STAIR-Rail-1",
+      "class": "IfcRailing",
+      "geometry_type": "line",
+      "points": [
+        [
+          6.0,
+          11.65,
+          4.5
+        ],
+        [
+          6.0,
+          14.5,
+          4.5
+        ]
+      ],
+      "color": "#E11D48",
+      "linewidth": 4,
+      "layer": "architecture/railings/rails"
     },
     {
       "tag": "W-FL1-EXT-HALL-FRONT",
@@ -8237,39 +9099,10 @@
       "dimensions": {
         "length": 3.0,
         "thickness": 0.1,
-        "height": 3.0
-      },
-      "color": "#D3D3D3",
-      "layer": "architecture/walls",
-      "storey": "FL2"
-    },
-    {
-      "tag": "W-FL2-INT-Y11",
-      "class": "IfcWall",
-      "material": "WALL_INT_BLOCK",
-      "position": [
-        5.0,
-        11.0,
-        5.0
-      ],
-      "rotation": [
-        0,
-        0,
-        0.0
-      ],
-      "dimensions": {
-        "length": 6.0,
-        "thickness": 0.1,
         "height": 3.0,
         "openings": [
           {
-            "offset": 2.45,
-            "width": 0.9,
-            "height": 2.1,
-            "sill": 0.0
-          },
-          {
-            "offset": 3.55,
+            "offset": 2.35,
             "width": 0.9,
             "height": 2.1,
             "sill": 0.0
@@ -8285,14 +9118,14 @@
       "class": "IfcDoor",
       "material": "WOOD_DOOR",
       "position": [
-        4.45,
-        11.0,
+        5.0,
+        10.35,
         4.55
       ],
       "rotation": [
         0,
         0,
-        0.0
+        1.5707963267948966
       ],
       "dimensions": {
         "width": 0.9,
@@ -8310,13 +9143,13 @@
       "storey": "FL2"
     },
     {
-      "tag": "D-FL2-BED2",
-      "class": "IfcDoor",
-      "material": "WOOD_DOOR",
+      "tag": "W-FL2-INT-Y11",
+      "class": "IfcWall",
+      "material": "WALL_INT_BLOCK",
       "position": [
-        5.55,
+        3.5,
         11.0,
-        4.55
+        5.0
       ],
       "rotation": [
         0,
@@ -8324,18 +9157,12 @@
         0.0
       ],
       "dimensions": {
-        "width": 0.9,
+        "length": 3.0,
         "thickness": 0.1,
-        "height": 2.1,
-        "frame_width": 0.05,
-        "frame_thickness": 0.1,
-        "casing_width": 0.076,
-        "casing_thickness": 0.025,
-        "panel_thickness": 0.035,
-        "operation_type": "SINGLE_SWING_RIGHT"
+        "height": 3.0
       },
-      "color": "#8B4513",
-      "layer": "architecture/openings/doors",
+      "color": "#D3D3D3",
+      "layer": "architecture/walls",
       "storey": "FL2"
     },
     {
@@ -8396,29 +9223,6 @@
       },
       "color": "#8B4513",
       "layer": "architecture/openings/doors",
-      "storey": "FL2"
-    },
-    {
-      "tag": "W-FL2-INT-X6",
-      "class": "IfcWall",
-      "material": "WALL_INT_BLOCK",
-      "position": [
-        6.0,
-        12.75,
-        5.0
-      ],
-      "rotation": [
-        0,
-        0,
-        1.5707963267948966
-      ],
-      "dimensions": {
-        "length": 3.5,
-        "thickness": 0.1,
-        "height": 3.0
-      },
-      "color": "#D3D3D3",
-      "layer": "architecture/walls",
       "storey": "FL2"
     },
     {
@@ -16058,8 +16862,102 @@
         const raycaster = new THREE.Raycaster();
         raycaster.params.Line = { threshold: 0.35 };
         const mouse = new THREE.Vector2();
-        let selectedMesh = null;
-        let originalColor = null;
+        var selectedMesh = null;
+        var originalColor = null;
+        var hiddenObjects = [];
+        const hoverTooltip = document.getElementById('hover-tooltip');
+
+        function isObjectEffectivelyVisible(obj) {
+            let curr = obj;
+            while (curr) {
+                if (curr.visible === false) return false;
+                curr = curr.parent;
+            }
+            return true;
+        }
+
+        function getRootPickableObject(obj) {
+            let curr = obj;
+            while (curr && curr.parent) {
+                if (curr.userData && curr.userData.tag) return curr;
+                curr = curr.parent;
+            }
+            return obj;
+        }
+
+        function pickBestHit(intersects, includeSpaces) {
+            for (let i = 0; i < intersects.length; i++) {
+                const obj = intersects[i].object;
+                if (obj.isLineSegments || obj.isLine) continue;
+                if (!isObjectEffectivelyVisible(obj)) continue;
+                const root = getRootPickableObject(obj);
+                if (!root.userData || !root.userData.tag) continue;
+                if (!includeSpaces && root.userData.class === "IfcSpace") continue;
+                return { hit: intersects[i], root };
+            }
+            return null;
+        }
+
+        window.copyTagToClipboard = function(btn) {
+            const tag = window._currentInspectedTag || (selectedMesh && selectedMesh.userData && selectedMesh.userData.tag) || '';
+            if (!tag) return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(tag).then(() => {
+                    if (btn) {
+                        const orig = btn.textContent;
+                        btn.textContent = '✓ Copied';
+                        setTimeout(() => { btn.textContent = orig; }, 1200);
+                    }
+                });
+            }
+        };
+
+        window.hideSelectedElement = function() {
+            if (!selectedMesh) return;
+            if (originalColor && selectedMesh.material && selectedMesh.material.color) {
+                selectedMesh.material.color.copy(originalColor);
+            }
+            selectedMesh.visible = false;
+            hiddenObjects.push(selectedMesh);
+            selectedMesh = null;
+            originalColor = null;
+            showInspector(null);
+        };
+
+        window.unhideAllElements = function() {
+            while (hiddenObjects.length > 0) {
+                const obj = hiddenObjects.pop();
+                if (obj) obj.visible = true;
+            }
+            update3DVisibility();
+            showInspector(selectedMesh ? selectedMesh.userData : null);
+        };
+
+        let _hoverTimer = null;
+        window.addEventListener('mousemove', (event) => {
+            if (!hoverTooltip) return;
+            if (event.target.closest('.ui-panel') || isMeasureActive) {
+                hoverTooltip.style.display = 'none';
+                return;
+            }
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            let intersects = raycaster.intersectObjects(pickableObjects, true);
+            if (isSectionCutEnabled) {
+                intersects = intersects.filter(hit => clipPlane.distanceToPoint(hit.point) >= 0);
+            }
+            const picked = pickBestHit(intersects, event.altKey);
+            if (picked && picked.root && picked.root.userData) {
+                const ud = picked.root.userData;
+                hoverTooltip.textContent = `[${ud.class}] ${ud.tag}`;
+                hoverTooltip.style.left = (event.clientX + 14) + 'px';
+                hoverTooltip.style.top = (event.clientY + 14) + 'px';
+                hoverTooltip.style.display = 'block';
+            } else {
+                hoverTooltip.style.display = 'none';
+            }
+        });
 
         window.addEventListener('click', (event) => {
             if (event.target.closest('.ui-panel')) return;
@@ -16068,7 +16966,7 @@
             mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
             raycaster.setFromCamera(mouse, camera);
-            let intersects = raycaster.intersectObjects(pickableObjects);
+            let intersects = raycaster.intersectObjects(pickableObjects, true);
 
             if (isSectionCutEnabled) {
                 intersects = intersects.filter(hit => clipPlane.distanceToPoint(hit.point) >= 0);
@@ -16076,6 +16974,7 @@
 
             // Measurement Mode Click Handler
             if (isMeasureActive) {
+                intersects = intersects.filter(hit => !hit.object.isLineSegments && !hit.object.isLine && isObjectEffectivelyVisible(hit.object));
                 if (intersects.length === 0) return;
                 const snap = getSnappedPoint(intersects[0]);
 
@@ -16135,16 +17034,19 @@
                 return;
             }
 
-            if (selectedMesh && originalColor) {
+            if (selectedMesh && originalColor && selectedMesh.material && selectedMesh.material.color) {
                 selectedMesh.material.color.copy(originalColor);
-                selectedMesh = null;
             }
+            selectedMesh = null;
+            originalColor = null;
 
-            if (intersects.length > 0) {
-                selectedMesh = intersects[0].object;
-                originalColor = selectedMesh.material.color.clone();
-                selectedMesh.material.color.setHex(0xffaa00);
-
+            const picked = pickBestHit(intersects, event.altKey);
+            if (picked) {
+                selectedMesh = picked.root;
+                if (selectedMesh.material && selectedMesh.material.color) {
+                    originalColor = selectedMesh.material.color.clone();
+                    selectedMesh.material.color.setHex(0xffaa00);
+                }
                 showInspector(selectedMesh.userData);
             } else {
                 showInspector(null);
@@ -16153,8 +17055,13 @@
 
         function showInspector(data) {
             const contentEl = document.getElementById('inspector-content');
+            window._currentInspectedTag = (data && data.tag) ? data.tag : '';
+            const _hiddenCount = (typeof hiddenObjects !== 'undefined' && hiddenObjects) ? hiddenObjects.length : 0;
+            const unhideBtnHtml = _hiddenCount > 0
+                ? `<button class="batch-btn" onclick="unhideAllElements()" style="margin-top:6px; width:100%;">👁️ Show Hidden (${_hiddenCount})</button>`
+                : '';
             if (!data) {
-                contentEl.innerHTML = '<p style="color: #888; font-size: 0.85rem; font-style: italic;">No element selected</p>';
+                contentEl.innerHTML = `<p style="color: #888; font-size: 0.85rem; font-style: italic;">No element selected (Hover to preview, Alt+Click for Space)</p>${unhideBtnHtml}`;
                 return;
             }
 
@@ -16323,7 +17230,15 @@
                         <span>↗</span>
                     </a>
                 </div>
-                <div class="data-row"><span class="data-label">Tag</span><span class="data-value">${data.tag}</span></div>
+                <div class="data-row" style="align-items:center;">
+                    <span class="data-label">Tag</span>
+                    <span class="data-value" style="display:inline-flex; align-items:center; gap:6px;">
+                        <span>${data.tag}</span>
+                        <button class="batch-btn" onclick="copyTagToClipboard(this)" title="Copy Tag">📋 Copy</button>
+                        <button class="batch-btn" onclick="hideSelectedElement()" title="Hide this element temporarily">👁️ Hide</button>
+                    </span>
+                </div>
+                ${unhideBtnHtml}
                 <div class="data-row"><span class="data-label">Layer</span><span class="data-value">${data.layer || 'general/other'}</span></div>
                 ${memberRow}
                 ${profileRow}

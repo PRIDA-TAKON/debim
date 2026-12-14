@@ -3222,6 +3222,7 @@ def generate_viewer_html(
         <div id="storeys-list"></div>
     </div>
 
+    <div id="hover-tooltip" style="display:none; position:fixed; pointer-events:none; z-index:2000; background:rgba(15,23,42,0.92); color:#f8fafc; padding:4px 9px; border-radius:5px; font-size:0.75rem; font-family:monospace; border:1px solid rgba(56,189,248,0.5); box-shadow:0 4px 12px rgba(0,0,0,0.4); white-space:nowrap;"></div>
     <div id="inspector-panel" class="ui-panel">
         <h1>Element Inspector</h1>
         <div class="subtitle">Click on any 3D element to inspect</div>
@@ -5153,8 +5154,102 @@ def generate_viewer_html(
         const raycaster = new THREE.Raycaster();
         raycaster.params.Line = {{ threshold: 0.35 }};
         const mouse = new THREE.Vector2();
-        let selectedMesh = null;
-        let originalColor = null;
+        var selectedMesh = null;
+        var originalColor = null;
+        var hiddenObjects = [];
+        const hoverTooltip = document.getElementById('hover-tooltip');
+
+        function isObjectEffectivelyVisible(obj) {{
+            let curr = obj;
+            while (curr) {{
+                if (curr.visible === false) return false;
+                curr = curr.parent;
+            }}
+            return true;
+        }}
+
+        function getRootPickableObject(obj) {{
+            let curr = obj;
+            while (curr && curr.parent) {{
+                if (curr.userData && curr.userData.tag) return curr;
+                curr = curr.parent;
+            }}
+            return obj;
+        }}
+
+        function pickBestHit(intersects, includeSpaces) {{
+            for (let i = 0; i < intersects.length; i++) {{
+                const obj = intersects[i].object;
+                if (obj.isLineSegments || obj.isLine) continue;
+                if (!isObjectEffectivelyVisible(obj)) continue;
+                const root = getRootPickableObject(obj);
+                if (!root.userData || !root.userData.tag) continue;
+                if (!includeSpaces && root.userData.class === "IfcSpace") continue;
+                return {{ hit: intersects[i], root }};
+            }}
+            return null;
+        }}
+
+        window.copyTagToClipboard = function(btn) {{
+            const tag = window._currentInspectedTag || (selectedMesh && selectedMesh.userData && selectedMesh.userData.tag) || '';
+            if (!tag) return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {{
+                navigator.clipboard.writeText(tag).then(() => {{
+                    if (btn) {{
+                        const orig = btn.textContent;
+                        btn.textContent = '✓ Copied';
+                        setTimeout(() => {{ btn.textContent = orig; }}, 1200);
+                    }}
+                }});
+            }}
+        }};
+
+        window.hideSelectedElement = function() {{
+            if (!selectedMesh) return;
+            if (originalColor && selectedMesh.material && selectedMesh.material.color) {{
+                selectedMesh.material.color.copy(originalColor);
+            }}
+            selectedMesh.visible = false;
+            hiddenObjects.push(selectedMesh);
+            selectedMesh = null;
+            originalColor = null;
+            showInspector(null);
+        }};
+
+        window.unhideAllElements = function() {{
+            while (hiddenObjects.length > 0) {{
+                const obj = hiddenObjects.pop();
+                if (obj) obj.visible = true;
+            }}
+            update3DVisibility();
+            showInspector(selectedMesh ? selectedMesh.userData : null);
+        }};
+
+        let _hoverTimer = null;
+        window.addEventListener('mousemove', (event) => {{
+            if (!hoverTooltip) return;
+            if (event.target.closest('.ui-panel') || isMeasureActive) {{
+                hoverTooltip.style.display = 'none';
+                return;
+            }}
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            let intersects = raycaster.intersectObjects(pickableObjects, true);
+            if (isSectionCutEnabled) {{
+                intersects = intersects.filter(hit => clipPlane.distanceToPoint(hit.point) >= 0);
+            }}
+            const picked = pickBestHit(intersects, event.altKey);
+            if (picked && picked.root && picked.root.userData) {{
+                const ud = picked.root.userData;
+                hoverTooltip.textContent = `[${{ud.class}}] ${{ud.tag}}`;
+                hoverTooltip.style.left = (event.clientX + 14) + 'px';
+                hoverTooltip.style.top = (event.clientY + 14) + 'px';
+                hoverTooltip.style.display = 'block';
+            }} else {{
+                hoverTooltip.style.display = 'none';
+            }}
+        }});
 
         window.addEventListener('click', (event) => {{
             if (event.target.closest('.ui-panel')) return;
@@ -5163,7 +5258,7 @@ def generate_viewer_html(
             mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
             raycaster.setFromCamera(mouse, camera);
-            let intersects = raycaster.intersectObjects(pickableObjects);
+            let intersects = raycaster.intersectObjects(pickableObjects, true);
 
             if (isSectionCutEnabled) {{
                 intersects = intersects.filter(hit => clipPlane.distanceToPoint(hit.point) >= 0);
@@ -5171,6 +5266,7 @@ def generate_viewer_html(
 
             // Measurement Mode Click Handler
             if (isMeasureActive) {{
+                intersects = intersects.filter(hit => !hit.object.isLineSegments && !hit.object.isLine && isObjectEffectivelyVisible(hit.object));
                 if (intersects.length === 0) return;
                 const snap = getSnappedPoint(intersects[0]);
 
@@ -5230,16 +5326,19 @@ def generate_viewer_html(
                 return;
             }}
 
-            if (selectedMesh && originalColor) {{
+            if (selectedMesh && originalColor && selectedMesh.material && selectedMesh.material.color) {{
                 selectedMesh.material.color.copy(originalColor);
-                selectedMesh = null;
             }}
+            selectedMesh = null;
+            originalColor = null;
 
-            if (intersects.length > 0) {{
-                selectedMesh = intersects[0].object;
-                originalColor = selectedMesh.material.color.clone();
-                selectedMesh.material.color.setHex(0xffaa00);
-
+            const picked = pickBestHit(intersects, event.altKey);
+            if (picked) {{
+                selectedMesh = picked.root;
+                if (selectedMesh.material && selectedMesh.material.color) {{
+                    originalColor = selectedMesh.material.color.clone();
+                    selectedMesh.material.color.setHex(0xffaa00);
+                }}
                 showInspector(selectedMesh.userData);
             }} else {{
                 showInspector(null);
@@ -5248,8 +5347,13 @@ def generate_viewer_html(
 
         function showInspector(data) {{
             const contentEl = document.getElementById('inspector-content');
+            window._currentInspectedTag = (data && data.tag) ? data.tag : '';
+            const _hiddenCount = (typeof hiddenObjects !== 'undefined' && hiddenObjects) ? hiddenObjects.length : 0;
+            const unhideBtnHtml = _hiddenCount > 0
+                ? `<button class="batch-btn" onclick="unhideAllElements()" style="margin-top:6px; width:100%;">👁️ Show Hidden (${{_hiddenCount}})</button>`
+                : '';
             if (!data) {{
-                contentEl.innerHTML = '<p style="color: #888; font-size: 0.85rem; font-style: italic;">No element selected</p>';
+                contentEl.innerHTML = `<p style="color: #888; font-size: 0.85rem; font-style: italic;">No element selected (Hover to preview, Alt+Click for Space)</p>${{unhideBtnHtml}}`;
                 return;
             }}
 
@@ -5418,7 +5522,15 @@ def generate_viewer_html(
                         <span>↗</span>
                     </a>
                 </div>
-                <div class="data-row"><span class="data-label">Tag</span><span class="data-value">${{data.tag}}</span></div>
+                <div class="data-row" style="align-items:center;">
+                    <span class="data-label">Tag</span>
+                    <span class="data-value" style="display:inline-flex; align-items:center; gap:6px;">
+                        <span>${{data.tag}}</span>
+                        <button class="batch-btn" onclick="copyTagToClipboard(this)" title="Copy Tag">📋 Copy</button>
+                        <button class="batch-btn" onclick="hideSelectedElement()" title="Hide this element temporarily">👁️ Hide</button>
+                    </span>
+                </div>
+                ${{unhideBtnHtml}}
                 <div class="data-row"><span class="data-label">Layer</span><span class="data-value">${{data.layer || 'general/other'}}</span></div>
                 ${{memberRow}}
                 ${{profileRow}}
