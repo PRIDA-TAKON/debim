@@ -114,6 +114,18 @@ materials:
     name: "Precast Hexagonal Concrete Pile (0.20m x 6.00m)"
     category: "concrete"
     unit_cost_ref: "MAT-PILE-HEX20"
+  - id: "STEEL_SS400"
+    name: "Structural Steel SS400 (Roof Stub Columns & Steel Beams)"
+    category: "steel"
+    unit_cost_ref: "MAT-STEEL-SS400"
+  - id: "WOOD_DOOR"
+    name: "Solid Wood Door (Single / Double Swing)"
+    category: "wood"
+    unit_cost_ref: "MAT-DOOR-WOOD"
+  - id: "ALUM_GLASS"
+    name: "Aluminum Sliding Glass Door (1 Sliding + 1 Fixed, 2.0x2.0m)"
+    category: "glass"
+    unit_cost_ref: "MAT-DOOR-ALUM-GLASS"
 
 elements:
   # ============================================================================
@@ -559,7 +571,7 @@ elements:
     pitch_deg: 25.0
     placement:
       storey: Roof
-      offset_z: 0.00
+      offset_z: 0.30
       overhang: 1.00
       ridge_orientation: Y
       boundary:
@@ -582,7 +594,7 @@ elements:
     pitch_deg: 25.0
     placement:
       storey: FL2
-      offset_z: 0.00
+      offset_z: 0.30
       overhang: 0.60
       ridge_orientation: Y
       boundary:
@@ -725,6 +737,13 @@ elements:
     thickness: 0.15
     height: 3.00
     placement: { storey: FL1, from_grid: ["X2", "Y8"], to_grid: ["X4_5", "Y8"] }
+    children:
+      - class: IfcDoor
+        tag: D-FL1-PARK-HALL
+        material: WOOD_DOOR
+        operation_type: SINGLE_SWING_LEFT
+        dimensions: { width: 0.90, height: 2.10 }
+        offset_distance: 1.25
 
   - class: IfcWall
     tag: W-FL1-EXT-LIV-LEFT
@@ -741,6 +760,13 @@ elements:
     thickness: 0.15
     height: 3.00
     placement: { storey: FL1, from_grid: ["X4_5", "Y5"], to_grid: ["X8", "Y5"] }
+    children:
+      - class: IfcDoor
+        tag: D-FL1-LIVING
+        material: WOOD_DOOR
+        operation_type: DOUBLE_DOOR_SINGLE_SWING
+        dimensions: { width: 1.60, height: 2.10 }
+        offset_distance: 1.75
 
   - class: IfcWall
     tag: W-FL1-EXT-LIV-RIGHT
@@ -773,6 +799,13 @@ elements:
     thickness: 0.15
     height: 3.00
     placement: { storey: FL1, from_grid: ["X2", "Y14_5"], to_grid: ["X8", "Y14_5"] }
+    children:
+      - class: IfcDoor
+        tag: D-FL1-REAR
+        material: WOOD_DOOR
+        operation_type: SINGLE_SWING_LEFT
+        dimensions: { width: 0.90, height: 2.10 }
+        offset_distance: 3.55
 
   # Interior Partition Walls (0.10m)
   - class: IfcWall
@@ -782,6 +815,19 @@ elements:
     thickness: 0.10
     height: 3.00
     placement: { storey: FL1, from_grid: ["X2", "Y11"], to_grid: ["X6", "Y11"] }
+    children:
+      - class: IfcDoor
+        tag: D-FL1-BATH1
+        material: WOOD_DOOR
+        operation_type: SINGLE_SWING_RIGHT
+        dimensions: { width: 0.80, height: 2.10 }
+        offset_distance: 1.00
+      - class: IfcDoor
+        tag: D-FL1-KITCHEN
+        material: WOOD_DOOR
+        operation_type: SINGLE_SWING_LEFT
+        dimensions: { width: 0.90, height: 2.10 }
+        offset_distance: 3.55
 
   - class: IfcWall
     tag: W-FL1-INT-X4
@@ -826,6 +872,19 @@ elements:
     thickness: 0.15
     height: 3.00
     placement: { storey: FL2, from_grid: ["X2", "Y8"], to_grid: ["X2", "Y17_5"] }
+    children:
+      - class: IfcDoor
+        tag: D-FL2-BALC1
+        material: ALUM_GLASS
+        operation_type: SLIDING_TO_LEFT
+        dimensions: { width: 2.00, height: 2.00 }
+        offset_distance: 1.50
+      - class: IfcDoor
+        tag: D-FL2-BALC3
+        material: ALUM_GLASS
+        operation_type: SLIDING_TO_LEFT
+        dimensions: { width: 2.00, height: 2.00 }
+        offset_distance: 8.00
 
   - class: IfcWall
     tag: W-FL2-EXT-RIGHT
@@ -834,6 +893,19 @@ elements:
     thickness: 0.15
     height: 3.00
     placement: { storey: FL2, from_grid: ["X8", "Y8"], to_grid: ["X8", "Y17_5"] }
+    children:
+      - class: IfcDoor
+        tag: D-FL2-BALC2
+        material: ALUM_GLASS
+        operation_type: SLIDING_TO_LEFT
+        dimensions: { width: 2.00, height: 2.00 }
+        offset_distance: 1.50
+      - class: IfcDoor
+        tag: D-FL2-BALC4
+        material: ALUM_GLASS
+        operation_type: SLIDING_TO_LEFT
+        dimensions: { width: 2.00, height: 2.00 }
+        offset_distance: 8.00
 
   # Interior Partition Walls (0.10m)
   - class: IfcWall
@@ -851,6 +923,19 @@ elements:
     thickness: 0.10
     height: 3.00
     placement: { storey: FL2, from_grid: ["X2", "Y11"], to_grid: ["X8", "Y11"] }
+    children:
+      - class: IfcDoor
+        tag: D-FL2-BED1
+        material: WOOD_DOOR
+        operation_type: SINGLE_SWING_LEFT
+        dimensions: { width: 0.90, height: 2.10 }
+        offset_distance: 2.45
+      - class: IfcDoor
+        tag: D-FL2-BED2
+        material: WOOD_DOOR
+        operation_type: SINGLE_SWING_RIGHT
+        dimensions: { width: 0.90, height: 2.10 }
+        offset_distance: 3.55
 
   - class: IfcWall
     tag: W-FL2-INT-X4
@@ -859,6 +944,13 @@ elements:
     thickness: 0.10
     height: 3.00
     placement: { storey: FL2, from_grid: ["X4", "Y11"], to_grid: ["X4", "Y14_5"] }
+    children:
+      - class: IfcDoor
+        tag: D-FL2-BATH2
+        material: WOOD_DOOR
+        operation_type: SINGLE_SWING_LEFT
+        dimensions: { width: 0.80, height: 2.10 }
+        offset_distance: 1.75
 
   - class: IfcWall
     tag: W-FL2-INT-X6
@@ -875,6 +967,19 @@ elements:
     thickness: 0.10
     height: 3.00
     placement: { storey: FL2, from_grid: ["X2", "Y14_5"], to_grid: ["X8", "Y14_5"] }
+    children:
+      - class: IfcDoor
+        tag: D-FL2-BED3
+        material: WOOD_DOOR
+        operation_type: SINGLE_SWING_LEFT
+        dimensions: { width: 0.90, height: 2.10 }
+        offset_distance: 2.45
+      - class: IfcDoor
+        tag: D-FL2-BED4
+        material: WOOD_DOOR
+        operation_type: SINGLE_SWING_RIGHT
+        dimensions: { width: 0.90, height: 2.10 }
+        offset_distance: 3.55
 
   - class: IfcWall
     tag: W-FL2-INT-X5-REAR
@@ -1351,6 +1456,109 @@ elements:
     profile: { shape: BOX, width: 0.20, depth: 0.20 }
     placement: { grid: ["X8", "Y17_5"], base_storey: FL2, top_storey: Roof }
     reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  # --- Steel Stub Columns (0.15x0.15m, height 0.30m) supporting Steel Roof Beams ---
+  - class: IfcColumn
+    tag: SC-FRONT-X2-Y2_7
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X2", "Y2_7"], base_storey: FL2, height: 0.48 }
+
+  - class: IfcColumn
+    tag: SC-FRONT-X5-Y2_7
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X5", "Y2_7"], base_storey: FL2, height: 0.48 }
+
+  - class: IfcColumn
+    tag: SC-FRONT-X8-Y2_7
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X8", "Y2_7"], base_storey: FL2, height: 0.48 }
+
+  - class: IfcColumn
+    tag: SC-FRONT-X5-Y5
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X5", "Y5"], base_storey: FL2, height: 0.48 }
+
+  - class: IfcColumn
+    tag: SC-FRONT-X8-Y5
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X8", "Y5"], base_storey: FL2, height: 0.48 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X2-Y8
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X2", "Y8"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X5-Y8
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X5", "Y8"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X8-Y8
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X8", "Y8"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X2-Y11
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X2", "Y11"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X5-Y11
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X5", "Y11"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X8-Y11
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X8", "Y11"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X2-Y14_5
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X2", "Y14_5"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X5-Y14_5
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X5", "Y14_5"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X8-Y14_5
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X8", "Y14_5"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X2-Y17_5
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X2", "Y17_5"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X5-Y17_5
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X5", "Y17_5"], base_storey: Roof, height: 0.67 }
+
+  - class: IfcColumn
+    tag: SC-ROOF-X8-Y17_5
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { grid: ["X8", "Y17_5"], base_storey: Roof, height: 0.67 }
 
   # ============================================================================
   # 14. PHASE 2 STEP 5: REINFORCED CONCRETE BEAMS (0.20x0.40m, 5-DB12, RB9@0.15)
@@ -1833,6 +2041,146 @@ elements:
     profile: { shape: BOX, width: 0.20, depth: 0.40 }
     placement: { storey: Roof, from_grid: ["X8", "Y14_5"], to_grid: ["X8", "Y17_5"] }
     reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  # --- Front Roof Steel Beams (storey: FL2, offset_z: +0.30m -> top at +3.80m) ---
+  - class: IfcBeam
+    tag: SB-FRONT-Y2_7-A
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: FL2, from_grid: ["X2", "Y2_7"], to_grid: ["X5", "Y2_7"], offset_z: 0.48 }
+
+  - class: IfcBeam
+    tag: SB-FRONT-Y2_7-B
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: FL2, from_grid: ["X5", "Y2_7"], to_grid: ["X8", "Y2_7"], offset_z: 0.48 }
+
+  - class: IfcBeam
+    tag: SB-FRONT-Y5-B
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: FL2, from_grid: ["X5", "Y5"], to_grid: ["X8", "Y5"], offset_z: 0.48 }
+
+  - class: IfcBeam
+    tag: SB-FRONT-X2-1
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: FL2, from_grid: ["X2", "Y2_7"], to_grid: ["X2", "Y8"], offset_z: 0.48 }
+
+  - class: IfcBeam
+    tag: SB-FRONT-X8-0
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: FL2, from_grid: ["X8", "Y2_7"], to_grid: ["X8", "Y5"], offset_z: 0.48 }
+
+  - class: IfcBeam
+    tag: SB-FRONT-X8-1
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: FL2, from_grid: ["X8", "Y5"], to_grid: ["X8", "Y8"], offset_z: 0.48 }
+
+  # --- Main Roof Steel Beams (storey: Roof, offset_z: +0.30m -> top at +6.80m) ---
+  - class: IfcBeam
+    tag: SB-ROOF-Y8-A
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X2", "Y8"], to_grid: ["X5", "Y8"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-Y8-B
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X5", "Y8"], to_grid: ["X8", "Y8"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-Y11-A
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X2", "Y11"], to_grid: ["X5", "Y11"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-Y11-B
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X5", "Y11"], to_grid: ["X8", "Y11"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-Y14_5-A
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X2", "Y14_5"], to_grid: ["X5", "Y14_5"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-Y14_5-B
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X5", "Y14_5"], to_grid: ["X8", "Y14_5"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-Y17_5-A
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X2", "Y17_5"], to_grid: ["X5", "Y17_5"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-Y17_5-B
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X5", "Y17_5"], to_grid: ["X8", "Y17_5"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-X2-2
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X2", "Y8"], to_grid: ["X2", "Y11"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-X2-3
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X2", "Y11"], to_grid: ["X2", "Y14_5"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-X2-4
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X2", "Y14_5"], to_grid: ["X2", "Y17_5"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-X5-2
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X5", "Y8"], to_grid: ["X5", "Y11"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-X5-3
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X5", "Y11"], to_grid: ["X5", "Y14_5"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-X5-4
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X5", "Y14_5"], to_grid: ["X5", "Y17_5"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-X8-2
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X8", "Y8"], to_grid: ["X8", "Y11"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-X8-3
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X8", "Y11"], to_grid: ["X8", "Y14_5"], offset_z: 0.67 }
+
+  - class: IfcBeam
+    tag: SB-ROOF-X8-4
+    material: STEEL_SS400
+    profile: { shape: ISHAPE, section: "H200x100x5.5x8" }
+    placement: { storey: Roof, from_grid: ["X8", "Y14_5"], to_grid: ["X8", "Y17_5"], offset_z: 0.67 }
 
   # ============================================================================
   # 15. PHASE 2 STEP 5: STRUCTURAL CONCRETE SLABS (0.10m thick, -0.05m below finish, RB9@0.15)

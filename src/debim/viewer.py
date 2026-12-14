@@ -613,17 +613,30 @@ def generate_viewer_html(
                 "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
             }
         else:
+            openings = []
+            for ch in wall.children:
+                if isinstance(ch, (ResolvedDoor, ResolvedWindow)):
+                    sill_z = getattr(ch, "sill_height", 0.0) or 0.0
+                    openings.append({
+                        "offset": round(ch.offset_distance, 4),
+                        "width": round(ch.width, 4),
+                        "height": round(ch.height, 4),
+                        "sill": round(sill_z, 4),
+                    })
+            wall_dims = {
+                "length": wall.length,
+                "thickness": wall.thickness,
+                "height": wall.height,
+            }
+            if openings:
+                wall_dims["openings"] = openings
             wall_dict = {
                 "tag": wall.tag,
                 "class": "IfcWall",
                 "material": wall.element.material,
                 "position": [cx, cy, cz],
                 "rotation": [0, 0, angle],
-                "dimensions": {
-                    "length": wall.length,
-                    "thickness": wall.thickness,
-                    "height": wall.height,
-                },
+                "dimensions": wall_dims,
                 "color": "#00FFFF" if is_glass else "#D3D3D3",
                 "layer": wall.layer,
                 "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
@@ -3922,6 +3935,45 @@ def generate_viewer_html(
                     for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
                     shape.closePath();
                     geometry = new THREE.ExtrudeGeometry(shape, {{ depth: dim.height, bevelEnabled: false }});
+                }} else if (dim.openings && dim.openings.length > 0 && dim.length > 0 && dim.height > 0) {{
+                    const L = dim.length, H = dim.height, T = dim.thickness || 0.15;
+                    const doors = [];
+                    const windows = [];
+                    dim.openings.forEach(op => {{
+                        const u0 = Math.max(-L / 2 + 0.01, (op.offset - op.width / 2) - L / 2);
+                        const u1 = Math.min(L / 2 - 0.01, (op.offset + op.width / 2) - L / 2);
+                        const v0 = (op.sill || 0) - H / 2;
+                        const v1 = Math.min(H / 2 - 0.01, (op.sill || 0) + op.height - H / 2);
+                        if (u1 > u0 && v1 > v0) {{
+                            if ((op.sill || 0) <= 0.005) doors.push({{ u0, u1, v1 }});
+                            else windows.push({{ u0, u1, v0, v1 }});
+                        }}
+                    }});
+                    doors.sort((a, b) => a.u0 - b.u0);
+                    const s = new THREE.Shape();
+                    s.moveTo(-L / 2, -H / 2);
+                    doors.forEach(d => {{
+                        s.lineTo(d.u0, -H / 2);
+                        s.lineTo(d.u0, d.v1);
+                        s.lineTo(d.u1, d.v1);
+                        s.lineTo(d.u1, -H / 2);
+                    }});
+                    s.lineTo(L / 2, -H / 2);
+                    s.lineTo(L / 2, H / 2);
+                    s.lineTo(-L / 2, H / 2);
+                    s.closePath();
+                    windows.forEach(w => {{
+                        const hole = new THREE.Path();
+                        hole.moveTo(w.u0, w.v0);
+                        hole.lineTo(w.u1, w.v0);
+                        hole.lineTo(w.u1, w.v1);
+                        hole.lineTo(w.u0, w.v1);
+                        hole.closePath();
+                        s.holes.push(hole);
+                    }});
+                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: T, bevelEnabled: false }});
+                    geometry.translate(0, 0, -T / 2);
+                    geometry.rotateX(Math.PI / 2);
                 }} else {{
                     geometry = new THREE.BoxGeometry(dim.length, dim.thickness, dim.height);
                 }}

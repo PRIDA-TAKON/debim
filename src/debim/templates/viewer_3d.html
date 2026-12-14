@@ -95,6 +95,7 @@
       Columns: new THREE.Group(),
       Beams: new THREE.Group(),
       Walls: new THREE.Group(),
+      Openings: new THREE.Group(),
       Slabs: new THREE.Group(),
       Roofs: new THREE.Group(),
       Spaces: new THREE.Group(),
@@ -159,14 +160,21 @@
       pickables.push(imBeams);
     }
 
-    // 3. InstancedMesh for Straight Walls (1 draw call) + Extruded Curved Walls
+    // 3. InstancedMesh for Straight Walls without openings + Extruded Straight Walls with openings + Curved Walls
+    const openingsByWall = {};
+    (resolved.openings || []).forEach(op => {
+      if (op.host_wall) {
+        (openingsByWall[op.host_wall] = openingsByWall[op.host_wall] || []).push(op);
+      }
+    });
     const allWalls = (resolved.walls || []).filter(w => w.length >= 1e-4 || Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]) >= 1e-4);
-    const straightWalls = allWalls.filter(w => !w.is_curved);
+    const straightSolidWalls = allWalls.filter(w => !w.is_curved && !(openingsByWall[w.tag] && openingsByWall[w.tag].length > 0));
+    const straightOpenWalls = allWalls.filter(w => !w.is_curved && openingsByWall[w.tag] && openingsByWall[w.tag].length > 0);
     const curvedWalls = allWalls.filter(w => w.is_curved && w.arc_center && w.arc_radius);
-    if (straightWalls.length > 0) {
-      const imWalls = new THREE.InstancedMesh(unitBox, matWall, straightWalls.length);
+    if (straightSolidWalls.length > 0) {
+      const imWalls = new THREE.InstancedMesh(unitBox, matWall, straightSolidWalls.length);
       const meta = [];
-      straightWalls.forEach((w, idx) => {
+      straightSolidWalls.forEach((w, idx) => {
         const dx = w.end[0] - w.start[0];
         const dy = w.end[1] - w.start[1];
         const len = Math.hypot(dx, dy);
@@ -183,6 +191,55 @@
       groups.Walls.add(imWalls);
       pickables.push(imWalls);
     }
+    straightOpenWalls.forEach(w => {
+      const dx = w.end[0] - w.start[0], dy = w.end[1] - w.start[1];
+      const len = Math.hypot(dx, dy) || 1e-4;
+      const ux = dx / len, uy = dy / len, H = w.height, T = w.thickness || 0.15;
+      const doors = [], windows = [];
+      openingsByWall[w.tag].forEach(op => {
+        const uCenter = (op.position[0] - w.start[0]) * ux + (op.position[1] - w.start[1]) * uy - len / 2;
+        const u0 = Math.max(-len / 2 + 0.01, uCenter - op.width / 2);
+        const u1 = Math.min(len / 2 - 0.01, uCenter + op.width / 2);
+        const sill = op.sill_height || 0;
+        const v0 = sill - H / 2;
+        const v1 = Math.min(H / 2 - 0.01, sill + op.height - H / 2);
+        if (u1 > u0 && v1 > v0) {
+          if (sill <= 0.005) doors.push({ u0, u1, v1 });
+          else windows.push({ u0, u1, v0, v1 });
+        }
+      });
+      doors.sort((a, b) => a.u0 - b.u0);
+      const s = new THREE.Shape();
+      s.moveTo(-len / 2, -H / 2);
+      doors.forEach(d => {
+        s.lineTo(d.u0, -H / 2); s.lineTo(d.u0, d.v1); s.lineTo(d.u1, d.v1); s.lineTo(d.u1, -H / 2);
+      });
+      s.lineTo(len / 2, -H / 2); s.lineTo(len / 2, H / 2); s.lineTo(-len / 2, H / 2); s.closePath();
+      windows.forEach(win => {
+        const h = new THREE.Path();
+        h.moveTo(win.u0, win.v0); h.lineTo(win.u1, win.v0); h.lineTo(win.u1, win.v1); h.lineTo(win.u0, win.v1); h.closePath();
+        s.holes.push(h);
+      });
+      const geom = new THREE.ExtrudeGeometry(s, { depth: T, bevelEnabled: false });
+      geom.translate(0, 0, -T / 2);
+      const mesh = new THREE.Mesh(geom, matWall);
+      mesh.position.set((w.start[0] + w.end[0]) / 2, w.start[2] + H / 2, -(w.start[1] + w.end[1]) / 2);
+      mesh.rotation.set(0, Math.atan2(dy, dx), 0);
+      mesh.userData = { class: 'IfcWall', tag: w.tag, info: `L=${len.toFixed(2)}m H=${H}m t=${T}m (${w.storey})` };
+      groups.Walls.add(mesh);
+      pickables.push(mesh);
+    });
+    const matDoor = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.55 });
+    const matGlass = new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5, roughness: 0.15 });
+    (resolved.openings || []).forEach(op => {
+      const isWinOrGlass = op.class === 'IfcWindow' || (op.tag && op.tag.toLowerCase().includes('balc'));
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(op.width, op.height, Math.min(0.06, op.thickness || 0.05)), isWinOrGlass ? matGlass : matDoor);
+      mesh.position.set(op.position[0], op.position[2] + op.height / 2, -op.position[1]);
+      mesh.rotation.set(0, (op.rotation_deg || 0) * Math.PI / 180, 0);
+      mesh.userData = { class: op.class, tag: op.tag, info: `${op.width}x${op.height}m (${op.storey})` };
+      groups.Openings.add(mesh);
+      pickables.push(mesh);
+    });
     curvedWalls.forEach(w => {
       const [cx, cy] = w.arc_center;
       const r = w.arc_radius;
