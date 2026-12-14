@@ -230,10 +230,42 @@
       pickables.push(mesh);
     });
     const matDoor = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.55 });
-    const matGlass = new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5, roughness: 0.15 });
+    const matAlumBlack = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35, metalness: 0.45 });
+    const matGlass = new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45, roughness: 0.15 });
     (resolved.openings || []).forEach(op => {
-      const isWinOrGlass = op.class === 'IfcWindow' || (op.tag && op.tag.toLowerCase().includes('balc'));
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(op.width, op.height, Math.min(0.06, op.thickness || 0.05)), isWinOrGlass ? matGlass : matDoor);
+      const isSlidingGlass = op.class === 'IfcDoor' && op.width >= 1.8 && (op.tag && op.tag.toLowerCase().includes('balc'));
+      if (isSlidingGlass) {
+        const og = new THREE.Group();
+        const w = op.width, h = op.height, fd = Math.min(0.15, op.thickness || 0.15), fw = 0.05;
+        // Outer black aluminum frame
+        const fL = new THREE.Mesh(new THREE.BoxGeometry(fw, h, fd), matAlumBlack); fL.position.set(-w/2 + fw/2, 0, 0); og.add(fL);
+        const fR = new THREE.Mesh(new THREE.BoxGeometry(fw, h, fd), matAlumBlack); fR.position.set(w/2 - fw/2, 0, 0); og.add(fR);
+        const fT = new THREE.Mesh(new THREE.BoxGeometry(w, fw, fd), matAlumBlack); fT.position.set(0, h/2 - fw/2, 0); og.add(fT);
+        const fB = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, fd), matAlumBlack); fB.position.set(0, -h/2 + 0.015, 0); og.add(fB);
+        // 2 overlapping 1x2m sashes on dual tracks
+        const pw = w - 2*fw, ph = h - fw - 0.03, ov = 0.045, sw = pw/2 + ov/2, st = 0.045, sd = 0.032;
+        const addSash = (cx, cz) => {
+          const sg = new THREE.Group();
+          const sV = new THREE.BoxGeometry(st, ph, sd), sH = new THREE.BoxGeometry(sw, st, sd);
+          const mL = new THREE.Mesh(sV, matAlumBlack); mL.position.set(-sw/2 + st/2, 0, 0); sg.add(mL);
+          const mR = new THREE.Mesh(sV, matAlumBlack); mR.position.set(sw/2 - st/2, 0, 0); sg.add(mR);
+          const mT = new THREE.Mesh(sH, matAlumBlack); mT.position.set(0, ph/2 - st/2, 0); sg.add(mT);
+          const mB = new THREE.Mesh(sH, matAlumBlack); mB.position.set(0, -ph/2 + st/2, 0); sg.add(mB);
+          sg.add(new THREE.Mesh(new THREE.BoxGeometry(sw - 2*st, ph - 2*st, 0.012), matGlass));
+          sg.position.set(cx, -fw/2 + 0.015, cz);
+          og.add(sg);
+        };
+        addSash(-pw/4 + ov/4, -0.02);
+        addSash(pw/4 - ov/4, 0.02);
+        og.position.set(op.position[0], op.position[2] + op.height / 2, -op.position[1]);
+        og.rotation.set(0, (op.rotation_deg || 0) * Math.PI / 180, 0);
+        og.userData = { class: op.class, tag: op.tag, info: `${op.width}x${op.height}m Sliding Glass (${op.storey})` };
+        groups.Openings.add(og);
+        pickables.push(og);
+        return;
+      }
+      const isWin = op.class === 'IfcWindow';
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(op.width, op.height, Math.min(0.06, op.thickness || 0.05)), isWin ? matGlass : matDoor);
       mesh.position.set(op.position[0], op.position[2] + op.height / 2, -op.position[1]);
       mesh.rotation.set(0, (op.rotation_deg || 0) * Math.PI / 180, 0);
       mesh.userData = { class: op.class, tag: op.tag, info: `${op.width}x${op.height}m (${op.storey})` };

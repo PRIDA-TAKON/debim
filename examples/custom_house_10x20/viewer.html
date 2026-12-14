@@ -14894,20 +14894,24 @@
                 const p_h = Math.max(0.01, h - f_w);
 
                 const doorGroup = new THREE.Group();
-                const doorMat = new THREE.MeshStandardMaterial({
-                    color: new THREE.Color(data.color || "#8B4513"),
-                    roughness: 0.5,
-                    metalness: 0.1
-                });
+                const opType = (dim.operation_type || data.operation_type || "").toUpperCase();
+                const isSliding = opType.includes("SLIDING");
+                const isDouble = opType.includes("DOUBLE");
                 const isGlass = (data.material && data.material.toLowerCase().includes("glass")) || (data.tag && data.tag.toLowerCase().includes("glass"));
+                const isBlackAlum = isSliding || (data.material && data.material.toLowerCase().includes("alum"));
+                const doorMat = new THREE.MeshStandardMaterial({
+                    color: new THREE.Color(isBlackAlum ? "#18181B" : (data.color || "#8B4513")),
+                    roughness: isBlackAlum ? 0.35 : 0.5,
+                    metalness: isBlackAlum ? 0.45 : 0.1
+                });
                 const leafMat = isGlass ? new THREE.MeshStandardMaterial({
                     color: new THREE.Color("#38BDF8"),
                     transparent: true,
-                    opacity: 0.5,
+                    opacity: 0.45,
                     roughness: 0.1
                 }) : doorMat;
 
-                // 1. Frame Jambs & Head
+                // 1. Frame Jambs & Head (and Sill Track for Sliding)
                 const fLeftGeom = new THREE.BoxGeometry(f_w, f_d, h);
                 const fLeftMesh = new THREE.Mesh(fLeftGeom, doorMat);
                 fLeftMesh.position.set(-w/2 + f_w/2, 0, 0);
@@ -14922,6 +14926,12 @@
                 const fTopMesh = new THREE.Mesh(fTopGeom, doorMat);
                 fTopMesh.position.set(0, 0, h/2 - f_w/2);
                 doorGroup.add(fTopMesh);
+
+                if (isSliding) {
+                    const fBotMesh = new THREE.Mesh(new THREE.BoxGeometry(w, f_d, 0.03), doorMat);
+                    fBotMesh.position.set(0, 0, -h/2 + 0.015);
+                    doorGroup.add(fBotMesh);
+                }
 
                 // 2. Trim Casings (Front and Back jamb & head trims)
                 const cSideGeom = new THREE.BoxGeometry(c_w, c_t, h + c_w);
@@ -14953,11 +14963,47 @@
                 cBHead.position.set(0, -f_d/2 - c_t/2, h/2 + c_w/2);
                 doorGroup.add(cBHead);
 
-                // 3. Door Leaf Panel
-                const panelGeom = new THREE.BoxGeometry(p_w, p_t, p_h);
-                const panelMesh = new THREE.Mesh(panelGeom, leafMat);
-                panelMesh.position.set(0, 0, -f_w/2);
-                doorGroup.add(panelMesh);
+                // 3. Door Leaf Panel(s)
+                if (isSliding) {
+                    const overlap = 0.045;
+                    const sashW = p_w / 2 + overlap / 2;
+                    const sashH = Math.max(0.1, p_h - 0.03);
+                    const stile = 0.045;
+                    const sashD = 0.032;
+                    const buildSlidingSash = (cx, cy, cz) => {
+                        const sg = new THREE.Group();
+                        const sV = new THREE.BoxGeometry(stile, sashD, sashH);
+                        const sH = new THREE.BoxGeometry(sashW, sashD, stile);
+                        const mL = new THREE.Mesh(sV, doorMat); mL.position.set(-sashW/2 + stile/2, 0, 0); sg.add(mL);
+                        const mR = new THREE.Mesh(sV, doorMat); mR.position.set(sashW/2 - stile/2, 0, 0); sg.add(mR);
+                        const mT = new THREE.Mesh(sH, doorMat); mT.position.set(0, 0, sashH/2 - stile/2); sg.add(mT);
+                        const mB = new THREE.Mesh(sH, doorMat); mB.position.set(0, 0, -sashH/2 + stile/2); sg.add(mB);
+                        const glassPane = new THREE.Mesh(
+                            new THREE.BoxGeometry(Math.max(0.05, sashW - 2*stile), 0.012, Math.max(0.05, sashH - 2*stile)),
+                            leafMat
+                        );
+                        sg.add(glassPane);
+                        sg.position.set(cx, cy, cz);
+                        doorGroup.add(sg);
+                    };
+                    // Fixed sash (rear track) + Sliding sash (front track) overlapping at center
+                    buildSlidingSash(-p_w / 4 + overlap / 4, -0.020, -f_w / 2 + 0.015);
+                    buildSlidingSash(p_w / 4 - overlap / 4, 0.020, -f_w / 2 + 0.015);
+                } else if (isDouble) {
+                    const leafW = p_w / 2 - 0.004;
+                    const leafGeom = new THREE.BoxGeometry(leafW, p_t, p_h);
+                    const leftLeaf = new THREE.Mesh(leafGeom, leafMat);
+                    leftLeaf.position.set(-p_w / 4 - 0.002, 0, -f_w / 2);
+                    doorGroup.add(leftLeaf);
+                    const rightLeaf = new THREE.Mesh(leafGeom, leafMat);
+                    rightLeaf.position.set(p_w / 4 + 0.002, 0, -f_w / 2);
+                    doorGroup.add(rightLeaf);
+                } else {
+                    const panelGeom = new THREE.BoxGeometry(p_w, p_t, p_h);
+                    const panelMesh = new THREE.Mesh(panelGeom, leafMat);
+                    panelMesh.position.set(0, 0, -f_w/2);
+                    doorGroup.add(panelMesh);
+                }
 
                 if (data.position) doorGroup.position.set(...data.position);
                 if (data.rotation) doorGroup.rotation.set(data.rotation[0], data.rotation[1], data.rotation[2]);
