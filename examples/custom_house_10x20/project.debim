@@ -1,0 +1,1970 @@
+# yaml-language-server: $schema=../../debim.schema.json
+schema: "IFC4-Minimal"
+
+project:
+  id: "PRJ-CUSTOM-10X20"
+  name: "Custom Design Residence (10m x 20m)"
+  description: "Interactive step-by-step architectural design on a 10x20m vertical (portrait) plot at ground level +0.00m"
+  units:
+    length: "METER"
+    area: "SQUARE_METER"
+    volume: "CUBIC_METER"
+
+site:
+  boundary:
+    - [0.00, 0.00]
+    - [10.00, 0.00]
+    - [10.00, 20.00]
+    - [0.00, 20.00]
+  bounding_box: [0.00, 0.00, 10.00, 20.00]
+  front_road_width: 6.00
+  front_axis: "Y0"
+
+spatial_structure:
+  storeys:
+    - id: "Ground"
+      name: "Ground Level (+0.00)"
+      elevation: 0.00
+      height: 0.50
+    - id: "FL1"
+      name: "First Floor (+0.50)"
+      elevation: 0.50
+      height: 3.00
+    - id: "FL2"
+      name: "Second Floor (+3.50)"
+      elevation: 3.50
+      height: 3.00
+    - id: "Roof"
+      name: "Roof Level (+6.50)"
+      elevation: 6.50
+      height: 2.50
+
+grids:
+  axes_x:
+    "X0": 0.00
+    "X2": 2.00
+    "X8": 8.00
+    "X10": 10.00
+  axes_y:
+    "Y0": 0.00
+    "Y2_7": 2.70
+    "Y8": 8.00
+    "Y17_5": 17.50
+    "Y20": 20.00
+  sub_grids:
+    axes_x:
+      "X1": "X2 - 1.00"
+      "X4": "X2 + 2.00"
+      "X4_5": "X2 + 2.50"
+      "X5": "X2 + 3.00"
+      "X6": "X8 - 2.00"
+      "X9": "X8 + 1.00"
+    axes_y:
+      "Y5": "Y2_7 + 2.30"
+      "Y7_32": "Y8 - 0.68"
+      "Y11": "Y8 + 3.00"
+      "Y14_5": "Y17_5 - 3.00"
+
+materials:
+  - id: "CONCRETE_ROAD"
+    name: "Concrete Pavement 280 ksc"
+    category: "concrete"
+    unit_cost_ref: "MAT-CONC-ROAD"
+  - id: "CONCRETE_PIPE"
+    name: "Reinforced Concrete Drainage Pipe"
+    category: "concrete"
+    unit_cost_ref: "MAT-RC-PIPE-600"
+  - id: "PVC_PIPE"
+    name: "PVC Water Pipe Class 13.5"
+    category: "plumbing"
+    unit_cost_ref: "MAT-PVC-PIPE"
+  - id: "BRASS_BRONZE"
+    name: "Brass / Bronze Valve & Meter Body"
+    category: "metal"
+    unit_cost_ref: "MAT-BRASS-FIT"
+  - id: "ELEC_CABLE_TBD"
+    name: "Main Electrical Cable (Size TBD)"
+    category: "electrical"
+    unit_cost_ref: "MAT-ELEC-TBD"
+  - id: "ROOF_TILE"
+    name: "Concrete Roof Tile (CPAC Monier)"
+    category: "finish"
+    unit_cost_ref: "MAT-ROOF-TILE"
+  - id: "CONC_SLAB"
+    name: "Reinforced Concrete Slab 240 ksc"
+    category: "concrete"
+    unit_cost_ref: "MAT-CONC-240"
+  - id: "WALL_EXT_BRICK"
+    name: "Exterior Masonry Wall 15cm (Plastered)"
+    category: "masonry"
+    unit_cost_ref: "MAT-WALL-EXT"
+  - id: "WALL_INT_BLOCK"
+    name: "Interior AAC Block Wall 10cm (Plastered)"
+    category: "masonry"
+    unit_cost_ref: "MAT-WALL-INT"
+  - id: "FLOOR_FINISH"
+    name: "Floor Finish & Screed Topping (5cm)"
+    category: "finish"
+    unit_cost_ref: "MAT-FLOOR-FIN"
+  - id: "CONC_STR_240"
+    name: "Structural Concrete 240 ksc (Footing/Column/Beam/Slab)"
+    category: "concrete"
+    unit_cost_ref: "MAT-CONC-STR-240"
+  - id: "CONC_PILE"
+    name: "Precast Hexagonal Concrete Pile (0.20m x 6.00m)"
+    category: "concrete"
+    unit_cost_ref: "MAT-PILE-HEX20"
+
+elements:
+  # ============================================================================
+  # 1. FRONT PUBLIC CONCRETE ROAD (6.00m wide, south of Y0: Y = -6.00 to 0.00)
+  # ============================================================================
+  - class: IfcRoad
+    tag: ROAD-FRONT-6M
+    name: "Front Concrete Road (6.00m)"
+    material: CONCRETE_ROAD
+    predefined_type: CARRIAGEWAY
+    road_width: 6.00
+    lanes_count: 2
+    pavement_surface_thickness: 0.15
+    pavement_base_thickness: 0.15
+    pavement_subbase_thickness: 0.15
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X10", "Y0"]
+      offset_y: -3.00
+      offset_z: 0.00
+      camber_slope: 0.02
+
+  # ============================================================================
+  # 2. PUBLIC CONCRETE DRAINAGE PIPE (Ø 0.60m running along front of plot)
+  # ============================================================================
+  - class: IfcPipeSegment
+    tag: DRAIN-PUB-600
+    name: "Public Concrete Drain Pipe Ø 0.60m"
+    system_type: DRAINAGE
+    material: CONCRETE_PIPE
+    nominal_diameter: 0.60
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X10", "Y0"]
+      from_offset: [0.0, -0.60, -0.60]
+      to_offset: [0.0, -0.60, -0.60]
+      routing: DIRECT
+      slope: 0.005
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcDistributionChamberElement
+    tag: DRAIN-MH-01
+    name: "Public Drainage Manhole / Catch Basin (Bottom-Left Tie-In)"
+    material: CONCRETE_PIPE
+    dimensions: { width: 0.80, depth: 0.80, height: 1.00 }
+    placement:
+      storey: Ground
+      grid: ["X0", "Y0"]
+      offset_x: 0.60
+      offset_y: -0.60
+      offset_z: -1.00
+    properties:
+      Pset_DistributionChamberElement:
+        chamber_type: MANHOLE_CATCH_BASIN
+        purpose: "House wastewater & stormwater tie-in"
+        invert_elevation_m: -0.90
+        top_elevation_m: 0.00
+
+  # ============================================================================
+  # 3. WATER SUPPLY MAIN (4") -> TEE (4"x2") -> VALVE -> METER -> 2" HOUSE STUB
+  # ============================================================================
+  - class: IfcPipeSegment
+    tag: WTR-MAIN-4IN
+    name: "Public Water Main 4-inch (DN100)"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.10
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X10", "Y0"]
+      from_offset: [0.0, -1.50, -0.40]
+      to_offset: [0.0, -1.50, -0.40]
+      routing: DIRECT
+      slope: 0.0
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcPipeFitting
+    tag: WTR-TEE-4X2
+    name: "Reducing Tee 4-inch to 2-inch"
+    material: PVC_PIPE
+    dimensions: { width: 0.16, depth: 0.16, height: 0.16 }
+    placement:
+      storey: Ground
+      grid: ["X0", "Y0"]
+      offset_x: 1.50
+      offset_y: -1.50
+      offset_z: -0.40
+    properties:
+      Pset_PipeFitting:
+        fitting_type: REDUCING_TEE
+        main_size_in: 4
+        branch_size_in: 2
+
+  - class: IfcPipeSegment
+    tag: WTR-BR-2IN-01
+    name: "Water Service Branch 2-inch (Tee to Valve)"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.05
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.50, -1.50, -0.40]
+      to_offset: [1.50, -0.50, 0.15]
+      routing: DIRECT
+      slope: 0.0
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcValve
+    tag: WTR-VALVE-2IN
+    name: "Isolation Valve 2-inch (Before Meter)"
+    material: BRASS_BRONZE
+    dimensions: { width: 0.12, depth: 0.12, height: 0.12 }
+    placement:
+      storey: Ground
+      grid: ["X0", "Y0"]
+      offset_x: 1.50
+      offset_y: -0.50
+      offset_z: 0.15
+    properties:
+      Pset_Valve:
+        valve_type: GATE_VALVE
+        nominal_size_in: 2
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcFlowMeter
+    tag: WTR-METER-01
+    name: "Water Meter (2-inch)"
+    material: BRASS_BRONZE
+    dimensions: { width: 0.15, depth: 0.25, height: 0.15 }
+    placement:
+      storey: Ground
+      grid: ["X0", "Y0"]
+      offset_x: 1.50
+      offset_y: -0.25
+      offset_z: 0.15
+    properties:
+      Pset_FlowMeter:
+        meter_type: WATER_METER
+        nominal_size_in: 2
+
+  - class: IfcPipeSegment
+    tag: WTR-STUB-2IN
+    name: "2-inch Water Stub-Out (Ready for House Connection)"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.05
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.50, -0.10, 0.15]
+      to_offset: [1.50, 1.50, -0.20]
+      routing: DIRECT
+      slope: 0.0
+    properties:
+      status: STUB_OUT_CAPPED
+
+  # ============================================================================
+  # 4. ELECTRICAL METER & MAIN CABLE STUB (Size Unknown -> needs_review: true)
+  # ============================================================================
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcFlowMeter
+    tag: ELEC-METER-01
+    name: "Front Electrical Meter"
+    material: ELEC_CABLE_TBD
+    dimensions: { width: 0.20, depth: 0.15, height: 0.30 }
+    placement:
+      storey: Ground
+      grid: ["X0", "Y0"]
+      offset_x: 8.50
+      offset_y: 0.00
+      offset_z: 1.50
+    properties:
+      Pset_FlowMeter:
+        meter_type: ELECTRIC_METER
+
+  - class: IfcCableCarrierSegment
+    tag: ELEC-MAIN-STUB
+    name: "Main Electrical Feeder Cable Stub (To Consumer Unit)"
+    system_type: POWER
+    material: ELEC_CABLE_TBD
+    nominal_diameter: 0.03
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.50, 0.00, 1.50]
+      to_offset: [8.50, 1.50, 1.50]
+      routing: DIRECT
+      slope: 0.0
+    properties:
+      needs_review: true
+      cable_size: "UNKNOWN"
+      review_note: "Main cable size unspecified — confirm ampacity/conductor size before connecting to consumer unit and final BOQ"
+
+  # ============================================================================
+  # 5. PHASE 2 STEP 2: 3D VOLUMETRIC SPACES (IfcSpace) - STOREY 1 (FL1: +0.50m)
+  # ============================================================================
+  - class: IfcSpace
+    tag: SPACE-PARK
+    name: "Carport (จอดรถ 2.5x5.3)"
+    height: 3.00
+    placement:
+      storey: FL1
+      boundary_points:
+        - [2.00, 2.70]
+        - [4.50, 2.70]
+        - [4.50, 8.00]
+        - [2.00, 8.00]
+
+  - class: IfcSpace
+    tag: SPACE-PORCH
+    name: "Porch (เฉลียง 3.5x2.3)"
+    height: 3.00
+    placement:
+      storey: FL1
+      boundary_points:
+        - [4.50, 2.70]
+        - [8.00, 2.70]
+        - [8.00, 5.00]
+        - [4.50, 5.00]
+
+  - class: IfcSpace
+    tag: SPACE-LIVING
+    name: "Living Room (รับแขก 3.5x3.0)"
+    height: 3.00
+    placement:
+      storey: FL1
+      boundary_points:
+        - [4.50, 5.00]
+        - [8.00, 5.00]
+        - [8.00, 8.00]
+        - [4.50, 8.00]
+
+  - class: IfcSpace
+    tag: SPACE-HALL-1
+    name: "Ground Hall (โถงชั้น 1: 4.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL1
+      boundary_points:
+        - [2.00, 8.00]
+        - [6.00, 8.00]
+        - [6.00, 11.00]
+        - [2.00, 11.00]
+
+  - class: IfcSpace
+    tag: SPACE-DINING
+    name: "Dining Room (อาหาร 2.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL1
+      boundary_points:
+        - [6.00, 8.00]
+        - [8.00, 8.00]
+        - [8.00, 11.00]
+        - [6.00, 11.00]
+
+  - class: IfcSpace
+    tag: SPACE-BATH-1
+    name: "Bathroom 1 (ห้องน้ำชั้น 1: 2.0x3.5)"
+    height: 3.00
+    placement:
+      storey: FL1
+      boundary_points:
+        - [2.00, 11.00]
+        - [4.00, 11.00]
+        - [4.00, 14.50]
+        - [2.00, 14.50]
+
+  - class: IfcSpace
+    tag: SPACE-KITCHEN
+    name: "Kitchen (ครัว 2.0x3.5)"
+    height: 3.00
+    placement:
+      storey: FL1
+      boundary_points:
+        - [4.00, 11.00]
+        - [6.00, 11.00]
+        - [6.00, 14.50]
+        - [4.00, 14.50]
+
+  - class: IfcSpace
+    tag: SPACE-STAIR-1
+    name: "Staircase 1 (บันไดชั้น 1: 2.0x3.5)"
+    height: 3.00
+    placement:
+      storey: FL1
+      boundary_points:
+        - [6.00, 11.00]
+        - [8.00, 11.00]
+        - [8.00, 14.50]
+        - [6.00, 14.50]
+
+  # ============================================================================
+  # 6. PHASE 2 STEP 2: 3D VOLUMETRIC SPACES (IfcSpace) - STOREY 2 (FL2: +3.50m)
+  # ============================================================================
+  - class: IfcSpace
+    tag: SPACE-BALC-1
+    name: "Balcony 1 - Left (ระเบียงห้องนอน 1: 1.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [1.00, 8.00]
+        - [2.00, 8.00]
+        - [2.00, 11.00]
+        - [1.00, 11.00]
+
+  - class: IfcSpace
+    tag: SPACE-BALC-2
+    name: "Balcony 2 - Right (ระเบียงห้องนอน 2: 1.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [8.00, 8.00]
+        - [9.00, 8.00]
+        - [9.00, 11.00]
+        - [8.00, 11.00]
+
+  - class: IfcSpace
+    tag: SPACE-BALC-3
+    name: "Balcony 3 - Left (ระเบียงห้องนอน 3: 1.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [1.00, 14.50]
+        - [2.00, 14.50]
+        - [2.00, 17.50]
+        - [1.00, 17.50]
+
+  - class: IfcSpace
+    tag: SPACE-BALC-4
+    name: "Balcony 4 - Right (ระเบียงห้องนอน 4: 1.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [8.00, 14.50]
+        - [9.00, 14.50]
+        - [9.00, 17.50]
+        - [8.00, 17.50]
+
+  - class: IfcSpace
+    tag: SPACE-BED-1
+    name: "Bedroom 1 (ห้องนอน 1: 3.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [2.00, 8.00]
+        - [5.00, 8.00]
+        - [5.00, 11.00]
+        - [2.00, 11.00]
+
+  - class: IfcSpace
+    tag: SPACE-BED-2
+    name: "Bedroom 2 (ห้องนอน 2: 3.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [5.00, 8.00]
+        - [8.00, 8.00]
+        - [8.00, 11.00]
+        - [5.00, 11.00]
+
+  - class: IfcSpace
+    tag: SPACE-BATH-2
+    name: "Bathroom 2 (ห้องน้ำชั้น 2: 2.0x3.5)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [2.00, 11.00]
+        - [4.00, 11.00]
+        - [4.00, 14.50]
+        - [2.00, 14.50]
+
+  - class: IfcSpace
+    tag: SPACE-HALL-2
+    name: "Upper Hall (โถงชั้น 2: 2.0x3.5)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [4.00, 11.00]
+        - [6.00, 11.00]
+        - [6.00, 14.50]
+        - [4.00, 14.50]
+
+  - class: IfcSpace
+    tag: SPACE-STAIR-2
+    name: "Staircase 2 (บันไดชั้น 2: 2.0x3.5)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [6.00, 11.00]
+        - [8.00, 11.00]
+        - [8.00, 14.50]
+        - [6.00, 14.50]
+
+  - class: IfcSpace
+    tag: SPACE-BED-3
+    name: "Bedroom 3 (ห้องนอน 3: 3.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [2.00, 14.50]
+        - [5.00, 14.50]
+        - [5.00, 17.50]
+        - [2.00, 17.50]
+
+  - class: IfcSpace
+    tag: SPACE-BED-4
+    name: "Bedroom 4 (ห้องนอน 4: 3.0x3.0)"
+    height: 3.00
+    placement:
+      storey: FL2
+      boundary_points:
+        - [5.00, 14.50]
+        - [8.00, 14.50]
+        - [8.00, 17.50]
+        - [5.00, 17.50]
+
+  # ============================================================================
+  # 7. ROOF MASSING BLOCK (Main Hip on Roof +6.50m, Front Gable on FL2 +3.50m)
+  # ============================================================================
+  - class: IfcRoof
+    tag: ROOF-MAIN-HIP
+    name: "Main Hip Roof (หลังคาปั้นหยา ชั้นหลังคา)"
+    material: ROOF_TILE
+    roof_type: HIP
+    pitch_deg: 25.0
+    placement:
+      storey: Roof
+      offset_z: 0.00
+      overhang: 1.00
+      ridge_orientation: Y
+      boundary:
+        - ["X2", "Y8"]
+        - ["X8", "Y8"]
+        - ["X8", "Y17_5"]
+        - ["X2", "Y17_5"]
+    covering:
+      tile_type: CONCRETE_TILE
+      pitch: 25.0
+      insulation: true
+      fascia_board: true
+      ridge_cap: true
+
+  - class: IfcRoof
+    tag: ROOF-FRONT-GABLE
+    name: "Front Gable Roof (หลังคาจั่วหน้าบ้าน: จอดรถ-เฉลียง-รับแขก)"
+    material: ROOF_TILE
+    roof_type: GABLE
+    pitch_deg: 25.0
+    placement:
+      storey: FL2
+      offset_z: 0.00
+      overhang: 0.60
+      ridge_orientation: Y
+      boundary:
+        - ["X2", "Y2_7"]
+        - ["X8", "Y2_7"]
+        - ["X8", "Y7_32"]
+        - ["X2", "Y7_32"]
+    covering:
+      tile_type: CONCRETE_TILE
+      pitch: 25.0
+      insulation: true
+      fascia_board: true
+      ridge_cap: true
+
+  # ============================================================================
+  # 8. PHASE 2 STEP 3: FLOOR FINISH SLABS (IfcSlab TOPPING 5cm) - STOREY 1 (FL1: +0.50m)
+  # ============================================================================
+  - class: IfcSlab
+    tag: SLAB-FL1-PARK
+    name: "Floor Finish - Carport (ผิวพื้นโรงจอดรถ 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL1
+      boundary: [["X2", "Y2_7"], ["X4_5", "Y2_7"], ["X4_5", "Y8"], ["X2", "Y8"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL1-PORCH
+    name: "Floor Finish - Porch (ผิวพื้นเฉลียง 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL1
+      boundary: [["X4_5", "Y2_7"], ["X8", "Y2_7"], ["X8", "Y5"], ["X4_5", "Y5"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL1-LIVING
+    name: "Floor Finish - Living Room (ผิวพื้นห้องรับแขก 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL1
+      boundary: [["X4_5", "Y5"], ["X8", "Y5"], ["X8", "Y8"], ["X4_5", "Y8"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL1-MAIN
+    name: "Floor Finish - FL1 Main Rear Block (ผิวพื้นโถง-อาหาร-ห้องน้ำ-ครัว-บันได 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL1
+      boundary: [["X2", "Y8"], ["X8", "Y8"], ["X8", "Y14_5"], ["X2", "Y14_5"]]
+
+  # ============================================================================
+  # 9. PHASE 2 STEP 3: FLOOR FINISH SLABS (IfcSlab TOPPING 5cm) - STOREY 2 (FL2: +3.50m)
+  #    (Leaves stairwell void at X6..X8, Y11..Y14_5 open for Staircase 2)
+  # ============================================================================
+  - class: IfcSlab
+    tag: SLAB-FL2-FRONT
+    name: "Floor Finish - FL2 Front (ผิวพื้นห้องนอน 1-2 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL2
+      boundary: [["X2", "Y8"], ["X8", "Y8"], ["X8", "Y11"], ["X2", "Y11"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL2-MID
+    name: "Floor Finish - FL2 Mid (ผิวพื้นห้องน้ำ 2 - โถงชั้น 2 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL2
+      boundary: [["X2", "Y11"], ["X6", "Y11"], ["X6", "Y14_5"], ["X2", "Y14_5"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL2-REAR
+    name: "Floor Finish - FL2 Rear (ผิวพื้นห้องนอน 3-4 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL2
+      boundary: [["X2", "Y14_5"], ["X8", "Y14_5"], ["X8", "Y17_5"], ["X2", "Y17_5"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL2-BALC-1
+    name: "Floor Finish - Balcony 1 Left (ผิวพื้นระเบียงห้องนอน 1 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL2
+      boundary: [["X1", "Y8"], ["X2", "Y8"], ["X2", "Y11"], ["X1", "Y11"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL2-BALC-2
+    name: "Floor Finish - Balcony 2 Right (ผิวพื้นระเบียงห้องนอน 2 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL2
+      boundary: [["X8", "Y8"], ["X9", "Y8"], ["X9", "Y11"], ["X8", "Y11"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL2-BALC-3
+    name: "Floor Finish - Balcony 3 Left (ผิวพื้นระเบียงห้องนอน 3 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL2
+      boundary: [["X1", "Y14_5"], ["X2", "Y14_5"], ["X2", "Y17_5"], ["X1", "Y17_5"]]
+
+  - class: IfcSlab
+    tag: SLAB-FL2-BALC-4
+    name: "Floor Finish - Balcony 4 Right (ผิวพื้นระเบียงห้องนอน 4 5 ซม.)"
+    material: FLOOR_FINISH
+    slab_type: TOPPING
+    thickness: 0.05
+    placement:
+      storey: FL2
+      boundary: [["X8", "Y14_5"], ["X9", "Y14_5"], ["X9", "Y17_5"], ["X8", "Y17_5"]]
+
+  # ============================================================================
+  # 10. PHASE 2 STEP 3: WALLS (IfcWall) - STOREY 1 (FL1: +0.50m)
+  # ============================================================================
+  # Exterior Walls (0.15m)
+  - class: IfcWall
+    tag: W-FL1-EXT-HALL-FRONT
+    name: "FL1 Exterior Wall - Hall Front (Facing Carport)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X2", "Y8"], to_grid: ["X4_5", "Y8"] }
+
+  - class: IfcWall
+    tag: W-FL1-EXT-LIV-LEFT
+    name: "FL1 Exterior Wall - Living Left (Facing Carport)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X4_5", "Y5"], to_grid: ["X4_5", "Y8"] }
+
+  - class: IfcWall
+    tag: W-FL1-EXT-LIV-FRONT
+    name: "FL1 Exterior Wall - Living Front (Facing Porch)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X4_5", "Y5"], to_grid: ["X8", "Y5"] }
+
+  - class: IfcWall
+    tag: W-FL1-EXT-LIV-RIGHT
+    name: "FL1 Exterior Wall - Living Right"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X8", "Y5"], to_grid: ["X8", "Y8"] }
+
+  - class: IfcWall
+    tag: W-FL1-EXT-LEFT
+    name: "FL1 Exterior Wall - Left (Hall 1 & Bath 1)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X2", "Y8"], to_grid: ["X2", "Y14_5"] }
+
+  - class: IfcWall
+    tag: W-FL1-EXT-RIGHT
+    name: "FL1 Exterior Wall - Right (Dining & Stair 1)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X8", "Y8"], to_grid: ["X8", "Y14_5"] }
+
+  - class: IfcWall
+    tag: W-FL1-EXT-REAR
+    name: "FL1 Exterior Wall - Rear (Bath 1, Kitchen, Stair 1)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X2", "Y14_5"], to_grid: ["X8", "Y14_5"] }
+
+  # Interior Partition Walls (0.10m)
+  - class: IfcWall
+    tag: W-FL1-INT-Y11
+    name: "FL1 Interior Wall - Hall 1 / Bath 1 & Kitchen"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X2", "Y11"], to_grid: ["X6", "Y11"] }
+
+  - class: IfcWall
+    tag: W-FL1-INT-X4
+    name: "FL1 Interior Wall - Bath 1 / Kitchen"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X4", "Y11"], to_grid: ["X4", "Y14_5"] }
+
+  - class: IfcWall
+    tag: W-FL1-INT-X6
+    name: "FL1 Interior Wall - Kitchen / Stair 1"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL1, from_grid: ["X6", "Y11"], to_grid: ["X6", "Y14_5"] }
+
+  # ============================================================================
+  # 11. PHASE 2 STEP 3: WALLS (IfcWall) - STOREY 2 (FL2: +3.50m)
+  # ============================================================================
+  # Exterior Walls (0.15m)
+  - class: IfcWall
+    tag: W-FL2-EXT-FRONT
+    name: "FL2 Exterior Wall - Front (Bed 1 & Bed 2)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X2", "Y8"], to_grid: ["X8", "Y8"] }
+
+  - class: IfcWall
+    tag: W-FL2-EXT-REAR
+    name: "FL2 Exterior Wall - Rear (Bed 3 & Bed 4)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X2", "Y17_5"], to_grid: ["X8", "Y17_5"] }
+
+  - class: IfcWall
+    tag: W-FL2-EXT-LEFT
+    name: "FL2 Exterior Wall - Left (Bed 1, Bath 2, Bed 3)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X2", "Y8"], to_grid: ["X2", "Y17_5"] }
+
+  - class: IfcWall
+    tag: W-FL2-EXT-RIGHT
+    name: "FL2 Exterior Wall - Right (Bed 2, Stair 2, Bed 4)"
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X8", "Y8"], to_grid: ["X8", "Y17_5"] }
+
+  # Interior Partition Walls (0.10m)
+  - class: IfcWall
+    tag: W-FL2-INT-X5-FRONT
+    name: "FL2 Interior Wall - Bed 1 / Bed 2"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X5", "Y8"], to_grid: ["X5", "Y11"] }
+
+  - class: IfcWall
+    tag: W-FL2-INT-Y11
+    name: "FL2 Interior Wall - Front Bedrooms / Mid Zone"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X2", "Y11"], to_grid: ["X8", "Y11"] }
+
+  - class: IfcWall
+    tag: W-FL2-INT-X4
+    name: "FL2 Interior Wall - Bath 2 / Hall 2"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X4", "Y11"], to_grid: ["X4", "Y14_5"] }
+
+  - class: IfcWall
+    tag: W-FL2-INT-X6
+    name: "FL2 Interior Wall - Hall 2 / Stair 2"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X6", "Y11"], to_grid: ["X6", "Y14_5"] }
+
+  - class: IfcWall
+    tag: W-FL2-INT-Y14_5
+    name: "FL2 Interior Wall - Mid Zone / Rear Bedrooms"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X2", "Y14_5"], to_grid: ["X8", "Y14_5"] }
+
+  - class: IfcWall
+    tag: W-FL2-INT-X5-REAR
+    name: "FL2 Interior Wall - Bed 3 / Bed 4"
+    material: WALL_INT_BLOCK
+    thickness: 0.10
+    height: 3.00
+    placement: { storey: FL2, from_grid: ["X5", "Y14_5"], to_grid: ["X5", "Y17_5"] }
+
+  # ============================================================================
+  # 12. PHASE 2 STEP 5: FOOTINGS & HEXAGONAL PILES (1.0x1.0x0.5m, Hex Pile 0.20x6.0m)
+  #     Rebar: DB12@0.15m mesh + DB12 perimeter tie
+  # ============================================================================
+  - class: IfcFooting
+    tag: F1-X2-Y2_7
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.60, depth: 0.60, thickness: 0.40 }
+    placement: { grid: ["X2", "Y2_7"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15", mesh_y: "DB12@0.15" }
+    piles: { count: 1, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X4_5-Y2_7
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.60, depth: 0.60, thickness: 0.40 }
+    placement: { grid: ["X5", "Y2_7"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15", mesh_y: "DB12@0.15" }
+    piles: { count: 1, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X8-Y2_7
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.60, depth: 0.60, thickness: 0.40 }
+    placement: { grid: ["X8", "Y2_7"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15", mesh_y: "DB12@0.15" }
+    piles: { count: 1, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X4_5-Y5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X5", "Y5"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X8-Y5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.60, depth: 0.60, thickness: 0.40 }
+    placement: { grid: ["X8", "Y5"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15", mesh_y: "DB12@0.15" }
+    piles: { count: 1, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X2-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X2", "Y8"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X5-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X5", "Y8"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X8-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X8", "Y8"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X2-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X2", "Y11"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X5-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X5", "Y11"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X8-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X8", "Y11"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X2-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X2", "Y14_5"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X5-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X5", "Y14_5"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X8-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X8", "Y14_5"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X2-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X2", "Y17_5"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X5-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X5", "Y17_5"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  - class: IfcFooting
+    tag: F1-X8-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
+    placement: { grid: ["X8", "Y17_5"], storey: Ground, offset_z: 0.00 }
+    reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
+    piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
+
+  # ============================================================================
+  # 13. PHASE 2 STEP 5: REINFORCED CONCRETE COLUMNS (0.10x0.10m, 4-DB12, RB9@0.15)
+  # ============================================================================
+  # --- Ground Pedestal Columns (ตอม่อ 0.00m -> +0.50m) ---
+  - class: IfcColumn
+    tag: C-GND-X2-Y2_7
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y2_7"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X4_5-Y2_7
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y2_7"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X8-Y2_7
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y2_7"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X4_5-Y5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y5"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X8-Y5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y5"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X2-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y8"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X5-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y8"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X8-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y8"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X2-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y11"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X5-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y11"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X8-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y11"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X2-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y14_5"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X5-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y14_5"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X8-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y14_5"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X2-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y17_5"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X5-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y17_5"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-GND-X8-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y17_5"], base_storey: Ground, top_storey: Ground }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  # --- FL1 Columns (+0.50m -> +3.50m) ---
+  - class: IfcColumn
+    tag: C-FL1-X2-Y2_7
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y2_7"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X4_5-Y2_7
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y2_7"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X8-Y2_7
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y2_7"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X4_5-Y5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y5"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X8-Y5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y5"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X2-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y8"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X5-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y8"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X8-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y8"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X2-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y11"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X5-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y11"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X8-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y11"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X2-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y14_5"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X5-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y14_5"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X8-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y14_5"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X2-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y17_5"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X5-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y17_5"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL1-X8-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y17_5"], base_storey: FL1, top_storey: FL1 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  # --- FL2 Columns (+3.50m -> +6.50m, Main 2-Storey Zone) ---
+  - class: IfcColumn
+    tag: C-FL2-X2-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y8"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X5-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y8"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X8-Y8
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y8"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X2-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y11"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X5-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y11"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X8-Y11
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y11"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X2-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y14_5"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X5-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y14_5"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X8-Y14_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y14_5"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X2-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X2", "Y17_5"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X5-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X5", "Y17_5"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcColumn
+    tag: C-FL2-X8-Y17_5
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.20 }
+    placement: { grid: ["X8", "Y17_5"], base_storey: FL2, top_storey: FL2 }
+    reinforcement: { main: "4-DB12", stirrups: "RB9@0.15" }
+
+  # ============================================================================
+  # 14. PHASE 2 STEP 5: REINFORCED CONCRETE BEAMS (0.20x0.40m, 5-DB12, RB9@0.15)
+  # ============================================================================
+  # --- FL1 Grade Beams (offset_z: -0.05m -> top flush with structural slab at +0.45m) ---
+  - class: IfcBeam
+    tag: B-FL1-Y2_7-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X2", "Y2_7"], to_grid: ["X5", "Y2_7"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y2_7-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y2_7"], to_grid: ["X8", "Y2_7"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y5-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y5"], to_grid: ["X8", "Y5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y8-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X2", "Y8"], to_grid: ["X5", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y8-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y8"], to_grid: ["X8", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y11-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X2", "Y11"], to_grid: ["X5", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y11-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y11"], to_grid: ["X8", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y14_5-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X2", "Y14_5"], to_grid: ["X5", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y14_5-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y14_5"], to_grid: ["X8", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y17_5-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X2", "Y17_5"], to_grid: ["X5", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-Y17_5-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y17_5"], to_grid: ["X8", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X2-1
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.45 }
+    placement: { storey: FL1, from_grid: ["X2", "Y2_7"], to_grid: ["X2", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB16", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X2-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X2", "Y8"], to_grid: ["X2", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X2-3
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X2", "Y11"], to_grid: ["X2", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X2-4
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X2", "Y14_5"], to_grid: ["X2", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X4_5-1
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y2_7"], to_grid: ["X5", "Y5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X4_5-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y5"], to_grid: ["X5", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X5-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y8"], to_grid: ["X5", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X5-3
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y11"], to_grid: ["X5", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X5-4
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X5", "Y14_5"], to_grid: ["X5", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X8-0
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X8", "Y2_7"], to_grid: ["X8", "Y5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X8-1
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X8", "Y5"], to_grid: ["X8", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X8-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X8", "Y8"], to_grid: ["X8", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X8-3
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X8", "Y11"], to_grid: ["X8", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL1-X8-4
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL1, from_grid: ["X8", "Y14_5"], to_grid: ["X8", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  # --- FL2 Floor & Front-Roof Beams (offset_z: -0.05m -> top at +3.45m) ---
+  - class: IfcBeam
+    tag: B-FL2-Y2_7-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X2", "Y2_7"], to_grid: ["X5", "Y2_7"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y2_7-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y2_7"], to_grid: ["X8", "Y2_7"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y5-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y5"], to_grid: ["X8", "Y5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X2-1
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.45 }
+    placement: { storey: FL2, from_grid: ["X2", "Y2_7"], to_grid: ["X2", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB16", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X4_5-1
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y2_7"], to_grid: ["X5", "Y5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X4_5-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y5"], to_grid: ["X5", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X8-0
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X8", "Y2_7"], to_grid: ["X8", "Y5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X8-1
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X8", "Y5"], to_grid: ["X8", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y8-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X2", "Y8"], to_grid: ["X5", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y8-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y8"], to_grid: ["X8", "Y8"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y11-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X2", "Y11"], to_grid: ["X5", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y11-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y11"], to_grid: ["X8", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y14_5-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X2", "Y14_5"], to_grid: ["X5", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y14_5-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y14_5"], to_grid: ["X8", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y17_5-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X2", "Y17_5"], to_grid: ["X5", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-Y17_5-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y17_5"], to_grid: ["X8", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X2-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X2", "Y8"], to_grid: ["X2", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X2-3
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X2", "Y11"], to_grid: ["X2", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X2-4
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X2", "Y14_5"], to_grid: ["X2", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X5-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y8"], to_grid: ["X5", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X5-3
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y11"], to_grid: ["X5", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X5-4
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X5", "Y14_5"], to_grid: ["X5", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X6-3-VOID
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X6", "Y11"], to_grid: ["X6", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X8-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X8", "Y8"], to_grid: ["X8", "Y11"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X8-3
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X8", "Y11"], to_grid: ["X8", "Y14_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-FL2-X8-4
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: FL2, from_grid: ["X8", "Y14_5"], to_grid: ["X8", "Y17_5"], offset_z: -0.05 }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  # --- Roof Tie Beams (storey: Roof, +6.50m) ---
+  - class: IfcBeam
+    tag: B-ROOF-Y8-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X2", "Y8"], to_grid: ["X5", "Y8"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-Y8-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X5", "Y8"], to_grid: ["X8", "Y8"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-Y11-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X2", "Y11"], to_grid: ["X5", "Y11"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-Y11-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X5", "Y11"], to_grid: ["X8", "Y11"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-Y14_5-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X2", "Y14_5"], to_grid: ["X5", "Y14_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-Y14_5-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X5", "Y14_5"], to_grid: ["X8", "Y14_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-Y17_5-A
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X2", "Y17_5"], to_grid: ["X5", "Y17_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-Y17_5-B
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X5", "Y17_5"], to_grid: ["X8", "Y17_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-X2-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X2", "Y8"], to_grid: ["X2", "Y11"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-X2-3
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X2", "Y11"], to_grid: ["X2", "Y14_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-X2-4
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X2", "Y14_5"], to_grid: ["X2", "Y17_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-X5-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X5", "Y8"], to_grid: ["X5", "Y11"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-X5-3
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X5", "Y11"], to_grid: ["X5", "Y14_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-X5-4
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X5", "Y14_5"], to_grid: ["X5", "Y17_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-X8-2
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X8", "Y8"], to_grid: ["X8", "Y11"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-X8-3
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X8", "Y11"], to_grid: ["X8", "Y14_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  - class: IfcBeam
+    tag: B-ROOF-X8-4
+    material: CONC_STR_240
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { storey: Roof, from_grid: ["X8", "Y14_5"], to_grid: ["X8", "Y17_5"] }
+    reinforcement: { main_top: "2-DB12", main_bottom: "3-DB12", stirrups: "RB9@0.15" }
+
+  # ============================================================================
+  # 15. PHASE 2 STEP 5: STRUCTURAL CONCRETE SLABS (0.10m thick, -0.05m below finish, RB9@0.15)
+  # ============================================================================
+  - class: IfcSlab
+    tag: STR-SLAB-FL1-PARK
+    name: "Structural Concrete Slab - FL1 Carport (12cm, -0.05m, Vehicle Load)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.12
+    placement:
+      storey: FL1
+      offset_z: -0.05
+      boundary: [["X2", "Y2_7"], ["X4_5", "Y2_7"], ["X4_5", "Y8"], ["X2", "Y8"]]
+    reinforcement: { mesh: "DB12@0.15", main_bottom: "DB12@0.15", main_top: "RB9@0.20" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL1-PORCH
+    name: "Structural Concrete Slab - FL1 Porch (10cm, -0.05m)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.10
+    placement:
+      storey: FL1
+      offset_z: -0.05
+      boundary: [["X4_5", "Y2_7"], ["X8", "Y2_7"], ["X8", "Y5"], ["X4_5", "Y5"]]
+    reinforcement: { mesh: "RB9@0.15", main_bottom: "RB9@0.15", main_top: "RB9@0.15" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL1-LIVING
+    name: "Structural Concrete Slab - FL1 Living (10cm, -0.05m)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.10
+    placement:
+      storey: FL1
+      offset_z: -0.05
+      boundary: [["X4_5", "Y5"], ["X8", "Y5"], ["X8", "Y8"], ["X4_5", "Y8"]]
+    reinforcement: { mesh: "RB9@0.15", main_bottom: "RB9@0.15", main_top: "RB9@0.15" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL1-MAIN
+    name: "Structural Concrete Slab - FL1 Main Rear Block (10cm, -0.05m)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.10
+    placement:
+      storey: FL1
+      offset_z: -0.05
+      boundary: [["X2", "Y8"], ["X8", "Y8"], ["X8", "Y14_5"], ["X2", "Y14_5"]]
+    reinforcement: { mesh: "RB9@0.15", main_bottom: "RB9@0.15", main_top: "RB9@0.15" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL2-FRONT
+    name: "Structural Concrete Slab - FL2 Front (10cm, -0.05m)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.10
+    placement:
+      storey: FL2
+      offset_z: -0.05
+      boundary: [["X2", "Y8"], ["X8", "Y8"], ["X8", "Y11"], ["X2", "Y11"]]
+    reinforcement: { mesh: "RB9@0.15", main_bottom: "RB9@0.15", main_top: "RB9@0.15" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL2-MID
+    name: "Structural Concrete Slab - FL2 Mid (10cm, -0.05m)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.10
+    placement:
+      storey: FL2
+      offset_z: -0.05
+      boundary: [["X2", "Y11"], ["X6", "Y11"], ["X6", "Y14_5"], ["X2", "Y14_5"]]
+    reinforcement: { mesh: "RB9@0.15", main_bottom: "RB9@0.15", main_top: "RB9@0.15" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL2-REAR
+    name: "Structural Concrete Slab - FL2 Rear (10cm, -0.05m)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.10
+    placement:
+      storey: FL2
+      offset_z: -0.05
+      boundary: [["X2", "Y14_5"], ["X8", "Y14_5"], ["X8", "Y17_5"], ["X2", "Y17_5"]]
+    reinforcement: { mesh: "RB9@0.15", main_bottom: "RB9@0.15", main_top: "RB9@0.15" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL2-BALC-1
+    name: "Structural Concrete Slab - Balcony 1 (12cm, -0.05m, Cantilever)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.12
+    placement:
+      storey: FL2
+      offset_z: -0.05
+      boundary: [["X1", "Y8"], ["X2", "Y8"], ["X2", "Y11"], ["X1", "Y11"]]
+    reinforcement: { mesh: "DB12@0.15", main_bottom: "RB9@0.20", main_top: "DB12@0.15" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL2-BALC-2
+    name: "Structural Concrete Slab - Balcony 2 (12cm, -0.05m, Cantilever)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.12
+    placement:
+      storey: FL2
+      offset_z: -0.05
+      boundary: [["X8", "Y8"], ["X9", "Y8"], ["X9", "Y11"], ["X8", "Y11"]]
+    reinforcement: { mesh: "DB12@0.15", main_bottom: "RB9@0.20", main_top: "DB12@0.15" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL2-BALC-3
+    name: "Structural Concrete Slab - Balcony 3 (12cm, -0.05m, Cantilever)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.12
+    placement:
+      storey: FL2
+      offset_z: -0.05
+      boundary: [["X1", "Y14_5"], ["X2", "Y14_5"], ["X2", "Y17_5"], ["X1", "Y17_5"]]
+    reinforcement: { mesh: "DB12@0.15", main_bottom: "RB9@0.20", main_top: "DB12@0.15" }
+
+  - class: IfcSlab
+    tag: STR-SLAB-FL2-BALC-4
+    name: "Structural Concrete Slab - Balcony 4 (12cm, -0.05m, Cantilever)"
+    material: CONC_STR_240
+    slab_type: SOLID
+    thickness: 0.12
+    placement:
+      storey: FL2
+      offset_z: -0.05
+      boundary: [["X8", "Y14_5"], ["X9", "Y14_5"], ["X9", "Y17_5"], ["X8", "Y17_5"]]
+    reinforcement: { mesh: "DB12@0.15", main_bottom: "RB9@0.20", main_top: "DB12@0.15" }
