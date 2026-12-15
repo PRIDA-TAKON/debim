@@ -21,11 +21,11 @@
   <a href="https://technical.buildingsmart.org/"><img src="https://img.shields.io/badge/BIM-IFC4--Minimal-brightgreen.svg" alt="BIM: IFC4" /></a>
   <a href="tests/"><img src="https://img.shields.io/badge/tests-988%20passed-success.svg" alt="Tests: 988 Passed" /></a>
   <a href="https://www.kaggle.com/code/pridatakon/debim-3d-visual-regression"><img src="https://img.shields.io/badge/visual%20match-92.90%25%20median-brightgreen.svg" alt="Visual Match: 92.90% Median" /></a>
-  <a href="https://prida-takon.github.io/debim/"><img src="https://img.shields.io/badge/Live%203D%20Demo-Interactive%20Viewer-2ea44f.svg?logo=three.js" alt="Live 3D Demo" /></a>
+  <a href="https://prida-takon.github.io/debim/demo.html"><img src="https://img.shields.io/badge/Live%203D%20Demo-Interactive%20Viewer-2ea44f.svg?logo=three.js" alt="Live 3D Demo" /></a>
 </p>
 
 <p align="center">
-  <a href="https://prida-takon.github.io/debim/">
+  <a href="https://prida-takon.github.io/debim/demo.html">
     <img src="https://img.shields.io/badge/🔴%20Click%20Here-Open%20Live%203D%20Viewer%20(No%20Install)-2ea44f?style=for-the-badge&logo=three.js" alt="Open Live 3D Demo" />
   </a>
 </p>
@@ -40,8 +40,8 @@
         <img src="docs/assets/terminal_preview.png" alt="debim Terminal CLI - Farnsworth House" width="100%" />
       </td>
       <td width="50%" align="center" valign="top">
-        <b>🌐 Zero-Install 3D Web Viewer (<a href="https://prida-takon.github.io/debim/">Try Live Demo</a>)</b><br>
-        <a href="https://prida-takon.github.io/debim/"><img src="docs/assets/custom_house_10x20_preview.png" alt="debim 3D HTML Viewer - Custom Design Residence (10m x 20m)" width="100%" /></a>
+        <b>🌐 Zero-Install 3D Web Viewer (<a href="https://prida-takon.github.io/debim/demo.html">Try Live Demo</a>)</b><br>
+        <a href="https://prida-takon.github.io/debim/demo.html"><img src="docs/assets/custom_house_10x20_preview.png" alt="debim 3D HTML Viewer - Custom Design Residence (10m x 20m)" width="100%" /></a>
       </td>
     </tr>
   </table>
@@ -131,6 +131,35 @@ Traditional BIM tools (like Revit or Archicad) were conceived over 25 years ago 
 > [!NOTE]
 > **🔒 The "Mermaid.js" Philosophy for Isolated VMs & Sandboxes:**  
 > Just as **Markdown** freed documentation from MS Word and **Mermaid.js** freed diagramming from Visio, **debim** frees building design from 20GB closed CAD suites. An AI agent in an offline, air-gapped VM without internet access can analyze requirements and generate an exact `.debim` file in 0.01 seconds. Downstream systems and community compilers outside the sandbox then turn that file into IFC4, AutoCAD DXF, or full bills of quantities!
+
+### 🧪 Buildings as Unit Tests: Law, Engineering & Golden Ratio ($\varphi$)
+
+When a building is expressed as deterministic code (`.debim`), **`pytest` becomes your universal design reviewer**. You can write automated unit tests not only for **building laws** and **structural engineering**, but even for **architectural aesthetics** like the **Golden Ratio ($\varphi \approx 1.618$)**:
+
+```python
+import math
+from debim import SpatialResolver, load_manifest
+
+PHI = (1 + math.sqrt(5)) / 2  # ≈ 1.618034
+
+def test_building_law_engineering_and_golden_ratio():
+    resolved = SpatialResolver(load_manifest("examples/custom_house_10x20/project.debim")).resolve()
+
+    # 1. Legal Compliance: Wet rooms require >= 2.4m clear height
+    for space in resolved.spaces:
+        assert space.clear_height >= 2.40, f"{space.tag} violates minimum ceiling height"
+
+    # 2. Engineering: Verify structural column height & continuity
+    for col in resolved.columns:
+        assert col.height >= 2.50, f"{col.tag} column too short"
+
+    # 3. Aesthetics: Check primary living room plan against Golden Ratio (φ ≈ 1.618)
+    living = next(s for s in resolved.spaces if s.tag == "SPACE-LIVING")
+    w = living.bounding_box["width"]
+    d = living.bounding_box["depth"]
+    aspect = max(w, d) / min(w, d)
+    assert abs(aspect - PHI) / PHI <= 0.30, f"Living room ratio {aspect:.2f} deviates from φ={PHI:.2f}"
+```
 
 ---
 

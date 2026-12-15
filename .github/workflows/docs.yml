@@ -10,6 +10,7 @@ on:
       - 'src/debim/schema.py'
       - 'src/debim/cli.py'
       - 'src/debim/docs/**'
+      - 'examples/custom_house_10x20/viewer.html'
       - '.github/workflows/docs.yml'
   pull_request:
     branches:
@@ -20,6 +21,7 @@ on:
       - 'src/debim/schema.py'
       - 'src/debim/cli.py'
       - 'src/debim/docs/**'
+      - 'examples/custom_house_10x20/viewer.html'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
@@ -53,9 +55,10 @@ jobs:
         run: |
           uv pip install --system -e ".[all]"
 
-      - name: Build Interactive Class Directory
+      - name: Build Interactive Class Directory & Live 3D Demo
         run: |
           debim docs build --output-dir dist/docs
+          cp examples/custom_house_10x20/viewer.html dist/docs/demo.html
 
       - name: Upload artifact for GitHub Pages
         uses: actions/upload-pages-artifact@v3
