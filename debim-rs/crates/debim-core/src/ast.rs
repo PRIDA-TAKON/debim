@@ -183,6 +183,15 @@ pub struct Placement {
     pub overhang: Option<f64>,
     #[serde(default)]
     pub ridge_orientation: Option<String>,
+    // Optional stair / railing placement parameters
+    #[serde(default)]
+    pub orientation: Option<String>,
+    #[serde(default)]
+    pub path: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    pub from_offset: Option<[f64; 3]>,
+    #[serde(default)]
+    pub to_offset: Option<[f64; 3]>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

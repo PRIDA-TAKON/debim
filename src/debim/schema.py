@@ -1581,6 +1581,9 @@ class StairRailingConfig(BaseModel):
     type: str = "STEEL_HANDRAIL"  # ประเภทราวบันได
     side: Literal["INNER", "OUTER", "BOTH"] = "INNER"
     layout: Literal["SINGLE", "DOUBLE"] = "SINGLE"  # ราวเดี่ยว (SINGLE) หรือราวคู่ (DOUBLE)
+    post_asset: Optional[str] = None  # Path/URL to custom 3D post model (.glb/.gltf)
+    post_scale: Optional[Tuple[float, float, float]] = None  # Optional [sx, sy, sz] scale for custom post
+    infill_type: Optional[Literal["MID_RAIL", "BALUSTER", "GLASS", "CABLE", "NONE"]] = None
 
 
 
@@ -1814,6 +1817,9 @@ class IfcRailing(BaseModel):
     height: float = 1.00           # Railing height (m), e.g. 0.90m - 1.10m
     post_spacing: float = 1.50     # Spacing between posts (m)
     handrail_profile: Optional[Union[CircularProfile, BoxProfile, CircleHollowProfile, RectangleHollowProfile, Profile]] = None
+    post_asset: Optional[str] = None  # Path/URL to custom 3D post model (.glb/.gltf)
+    post_scale: Optional[Tuple[float, float, float]] = None  # Optional [sx, sy, sz] scale for custom post
+    infill_type: Optional[Literal["MID_RAIL", "BALUSTER", "GLASS", "CABLE", "NONE"]] = None
     placement: RailingPlacement
     layer: Optional[str] = None
 

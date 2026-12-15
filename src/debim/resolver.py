@@ -816,6 +816,9 @@ class ResolvedStairRailing(BaseModel):
     height: float = 0.90
     railing_type: str = "STEEL_HANDRAIL"
     layout: str = "SINGLE"
+    post_asset: Optional[str] = None
+    post_scale: Optional[Tuple[float, float, float]] = None
+    infill_type: Optional[str] = None
 
 
 
@@ -875,6 +878,9 @@ class ResolvedRailing(BaseModel):
     rails: List[Tuple[Tuple[float, float, float], Tuple[float, float, float]]] = []
     total_length: float = 0.0
     post_count: int = 0
+    post_asset: Optional[str] = None
+    post_scale: Optional[Tuple[float, float, float]] = None
+    infill_type: Optional[str] = None
     layer: str = "architecture/railings"
 
 
@@ -3805,6 +3811,9 @@ class SpatialResolver:
             rails=rails,
             total_length=total_path_len,
             post_count=len(posts),
+            post_asset=railing.post_asset,
+            post_scale=railing.post_scale,
+            infill_type=railing.infill_type,
             layer=derive_default_layer(railing),
         )
 
@@ -4486,6 +4495,9 @@ class SpatialResolver:
                     height=rh,
                     railing_type=stair.railing.type,
                     layout=stair.railing.layout,
+                    post_asset=stair.railing.post_asset,
+                    post_scale=stair.railing.post_scale,
+                    infill_type=stair.railing.infill_type,
                 )
 
             # Material & QTO calculations
@@ -4667,6 +4679,9 @@ class SpatialResolver:
                 height=stair.railing.height,
                 railing_type=stair.railing.type,
                 layout=rlayout,
+                post_asset=stair.railing.post_asset,
+                post_scale=stair.railing.post_scale,
+                infill_type=stair.railing.infill_type,
             )
 
         return ResolvedStair(

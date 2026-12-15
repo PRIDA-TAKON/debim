@@ -241,4 +241,4 @@ def test_multiflight_stair_compiler_and_viewer(multiflight_stair_manifest, tmp_p
     # Render to WebGL HTML viewer
     html_str = generate_viewer_html(resolved)
     assert "ST-MULTI-COMPILE" in html_str
-    assert "IfcStairStep" in html_str
+    assert "IfcStairFlight" in html_str

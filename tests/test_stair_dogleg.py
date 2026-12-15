@@ -197,4 +197,4 @@ def test_dogleg_stair_compiler_and_viewer(dogleg_stair_manifest, tmp_path):
     # Render to 3D WebGL HTML viewer
     html_str = generate_viewer_html(resolved)
     assert "ST-DOGLEG-01" in html_str
-    assert "IfcStairStep" in html_str
+    assert "IfcStairFlight" in html_str

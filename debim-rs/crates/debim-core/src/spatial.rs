@@ -283,6 +283,32 @@ pub struct ResolvedRoof {
     pub ridge_orientation: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ResolvedStairFlight {
+    pub tag: String,
+    pub start_point: [f64; 3],
+    pub end_point: [f64; 3],
+    pub width: f64,
+    pub waist_thickness: f64,
+    pub n_risers: usize,
+    pub tread: f64,
+    pub riser: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ResolvedRailing {
+    pub tag: String,
+    pub predefined_type: String,
+    pub height: f64,
+    pub posts: Vec<([f64; 3], [f64; 3])>,
+    pub rails: Vec<([f64; 3], [f64; 3])>,
+    pub layout: String,
+    pub post_asset: Option<String>,
+    pub post_scale: Option<[f64; 3]>,
+    pub infill_type: Option<String>,
+    pub material: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedStair {
     pub tag: String,
@@ -297,6 +323,14 @@ pub struct ResolvedStair {
     pub position: [f64; 3],
     #[serde(default)]
     pub height: f64,
+    #[serde(default)]
+    pub flights: Vec<ResolvedStairFlight>,
+    #[serde(default)]
+    pub landing_polygon: Option<Vec<[f64; 3]>>,
+    #[serde(default)]
+    pub landing_thickness: f64,
+    #[serde(default)]
+    pub railing: Option<ResolvedRailing>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -394,6 +428,8 @@ pub struct ResolvedManifest {
     pub spaces: Vec<ResolvedSpace>,
     pub roofs: Vec<ResolvedRoof>,
     pub stairs: Vec<ResolvedStair>,
+    #[serde(default)]
+    pub railings: Vec<ResolvedRailing>,
     #[serde(default)]
     pub furniture: Vec<ResolvedFurniture>,
     #[serde(default)]
@@ -763,6 +799,38 @@ pub fn expand_manifest(manifest: &ProjectManifest) -> ProjectManifest {
     out
 }
 
+fn resolve_railing_posts_and_rails(
+    waypoints: &[[f64; 3]],
+    height: f64,
+    post_spacing: f64,
+) -> (Vec<([f64; 3], [f64; 3])>, Vec<([f64; 3], [f64; 3])>) {
+    let mut posts = Vec::new();
+    let mut rails = Vec::new();
+    if waypoints.len() < 2 {
+        return (posts, rails);
+    }
+    let sp = if post_spacing > 0.0 { post_spacing } else { 1.50 };
+    for i in 0..(waypoints.len() - 1) {
+        let wp1 = waypoints[i];
+        let wp2 = waypoints[i + 1];
+        let dx = wp2[0] - wp1[0];
+        let dy = wp2[1] - wp1[1];
+        let dz = wp2[2] - wp1[2];
+        let seg_len = (dx * dx + dy * dy + dz * dz).sqrt();
+        rails.push(([wp1[0], wp1[1], wp1[2] + height], [wp2[0], wp2[1], wp2[2] + height]));
+        let n_posts = ((seg_len / sp).round() as usize).max(1);
+        let end_k = if i + 1 == waypoints.len() - 1 { n_posts + 1 } else { n_posts };
+        for k in 0..end_k {
+            let t = k as f64 / n_posts as f64;
+            let px = wp1[0] + t * dx;
+            let py = wp1[1] + t * dy;
+            let pz = wp1[2] + t * dz;
+            posts.push(([px, py, pz], [px, py, pz + height]));
+        }
+    }
+    (posts, rails)
+}
+
 pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
     let expanded_owned;
     let manifest = if !manifest.components.is_empty() || !manifest.repeat_storeys.is_empty() {
@@ -1114,15 +1182,27 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     .unwrap_or("L1");
                 let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
                 let storey_h = storey_map.get(storey_id).map(|s| s.height).unwrap_or(3.5);
+                let to_elev = elem
+                    .placement
+                    .as_ref()
+                    .and_then(|p| p.to_storey.as_deref())
+                    .and_then(|ts| storey_map.get(ts).map(|s| s.elevation))
+                    .unwrap_or(storey_elev + storey_h);
                 let width = elem.width.unwrap_or(1.10);
                 let waist = elem.waist_thickness.unwrap_or(0.15);
-                let steps = elem.flight_steps.clone().unwrap_or_else(|| vec![18]);
-                let total_risers: usize = steps.iter().sum();
+                let tread = elem.extra.get("tread_depth").and_then(|v| v.as_f64()).unwrap_or(0.25);
+                let target_riser = elem.extra.get("riser_height").and_then(|v| v.as_f64()).unwrap_or(0.1875);
+                let landing_depth = elem.extra.get("landing_depth").and_then(|v| v.as_f64()).unwrap_or(width);
+                let stair_type = elem.stair_type.clone().unwrap_or_else(|| "DOG_LEG".to_string());
 
                 let mut pos_xy = [0.0, 0.0];
                 let mut offset_z = 0.0;
+                let mut orient = "+Y".to_string();
                 if let Some(p) = &elem.placement {
                     offset_z = p.offset_z;
+                    if let Some(o) = &p.orientation {
+                        orient = o.clone();
+                    }
                     if let Some(pos) = &p.position {
                         pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
                     } else if let Some(g) = p.grid.as_ref().or(p.grid_anchor.as_ref()) {
@@ -1134,6 +1214,159 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     pos_xy[1] += p.offset_y;
                 }
 
+                let z_bottom = storey_elev + offset_z;
+                let total_rise = (to_elev - z_bottom).max(0.2);
+                let default_n = ((total_rise / target_riser).round() as usize).max(2);
+                let steps = elem.flight_steps.clone().unwrap_or_else(|| {
+                    if stair_type == "DOG_LEG" {
+                        let n1 = default_n / 2;
+                        vec![n1.max(1), (default_n - n1).max(1)]
+                    } else {
+                        vec![default_n]
+                    }
+                });
+                let total_risers: usize = steps.iter().sum();
+
+                let mut flights = Vec::new();
+                let mut landing_polygon = None;
+                let rail_waypoints: Vec<[f64; 3]>;
+
+                if stair_type == "DOG_LEG" && steps.len() >= 2 {
+                    let n1 = steps[0].max(1);
+                    let n2 = steps[1].max(1);
+                    let z_mid = elem.landing_elevation.map(|le| z_bottom + le).unwrap_or(z_bottom + total_rise * (n1 as f64 / (n1 + n2) as f64));
+                    let r1 = (z_mid - z_bottom) / n1 as f64;
+                    let r2 = (z_bottom + total_rise - z_mid) / n2 as f64;
+                    let run1 = n1 as f64 * tread;
+                    let run2 = n2 as f64 * tread;
+                    let (bx, by) = (pos_xy[0], pos_xy[1]);
+
+                    let (p1s, p1e, p2s, p2e, lpoly, rw) = match orient.as_str() {
+                        "-Y" => (
+                            [bx + width * 0.5, by, z_bottom],
+                            [bx + width * 0.5, by - run1, z_mid],
+                            [bx + width * 1.5, by - run1, z_mid],
+                            [bx + width * 1.5, by - run1 + run2, z_bottom + total_rise],
+                            vec![
+                                [bx, by - run1, z_mid],
+                                [bx + 2.0 * width, by - run1, z_mid],
+                                [bx + 2.0 * width, by - run1 - landing_depth, z_mid],
+                                [bx, by - run1 - landing_depth, z_mid],
+                            ],
+                            vec![[bx + width, by, z_bottom], [bx + width, by - run1, z_mid], [bx + width, by - run1 + run2, z_bottom + total_rise]],
+                        ),
+                        "+X" => (
+                            [bx, by + width * 0.5, z_bottom],
+                            [bx + run1, by + width * 0.5, z_mid],
+                            [bx + run1, by + width * 1.5, z_mid],
+                            [bx + run1 - run2, by + width * 1.5, z_bottom + total_rise],
+                            vec![
+                                [bx + run1, by, z_mid],
+                                [bx + run1 + landing_depth, by, z_mid],
+                                [bx + run1 + landing_depth, by + 2.0 * width, z_mid],
+                                [bx + run1, by + 2.0 * width, z_mid],
+                            ],
+                            vec![[bx, by + width, z_bottom], [bx + run1, by + width, z_mid], [bx + run1 - run2, by + width, z_bottom + total_rise]],
+                        ),
+                        "-X" => (
+                            [bx, by + width * 0.5, z_bottom],
+                            [bx - run1, by + width * 0.5, z_mid],
+                            [bx - run1, by + width * 1.5, z_mid],
+                            [bx - run1 + run2, by + width * 1.5, z_bottom + total_rise],
+                            vec![
+                                [bx - run1, by, z_mid],
+                                [bx - run1 - landing_depth, by, z_mid],
+                                [bx - run1 - landing_depth, by + 2.0 * width, z_mid],
+                                [bx - run1, by + 2.0 * width, z_mid],
+                            ],
+                            vec![[bx, by + width, z_bottom], [bx - run1, by + width, z_mid], [bx - run1 + run2, by + width, z_bottom + total_rise]],
+                        ),
+                        _ => ( // "+Y"
+                            [bx + width * 0.5, by, z_bottom],
+                            [bx + width * 0.5, by + run1, z_mid],
+                            [bx + width * 1.5, by + run1, z_mid],
+                            [bx + width * 1.5, by + run1 - run2, z_bottom + total_rise],
+                            vec![
+                                [bx, by + run1, z_mid],
+                                [bx + 2.0 * width, by + run1, z_mid],
+                                [bx + 2.0 * width, by + run1 + landing_depth, z_mid],
+                                [bx, by + run1 + landing_depth, z_mid],
+                            ],
+                            vec![[bx + width, by, z_bottom], [bx + width, by + run1, z_mid], [bx + width, by + run1 - run2, z_bottom + total_rise]],
+                        ),
+                    };
+                    flights.push(ResolvedStairFlight {
+                        tag: format!("{}-F1", tag),
+                        start_point: p1s,
+                        end_point: p1e,
+                        width,
+                        waist_thickness: waist,
+                        n_risers: n1,
+                        tread,
+                        riser: r1,
+                    });
+                    flights.push(ResolvedStairFlight {
+                        tag: format!("{}-F2", tag),
+                        start_point: p2s,
+                        end_point: p2e,
+                        width,
+                        waist_thickness: waist,
+                        n_risers: n2,
+                        tread,
+                        riser: r2,
+                    });
+                    landing_polygon = Some(lpoly);
+                    rail_waypoints = rw;
+                } else {
+                    let n = total_risers.max(1);
+                    let run = n as f64 * tread;
+                    let r = total_rise / n as f64;
+                    let (bx, by) = (pos_xy[0], pos_xy[1]);
+                    let (ps, pe) = match orient.as_str() {
+                        "-Y" => ([bx + width * 0.5, by, z_bottom], [bx + width * 0.5, by - run, z_bottom + total_rise]),
+                        "+X" => ([bx, by + width * 0.5, z_bottom], [bx + run, by + width * 0.5, z_bottom + total_rise]),
+                        "-X" => ([bx, by + width * 0.5, z_bottom], [bx - run, by + width * 0.5, z_bottom + total_rise]),
+                        _ => ([bx + width * 0.5, by, z_bottom], [bx + width * 0.5, by + run, z_bottom + total_rise]),
+                    };
+                    flights.push(ResolvedStairFlight {
+                        tag: format!("{}-F1", tag),
+                        start_point: ps,
+                        end_point: pe,
+                        width,
+                        waist_thickness: waist,
+                        n_risers: n,
+                        tread,
+                        riser: r,
+                    });
+                    rail_waypoints = vec![ps, pe];
+                }
+
+                let resolved_railing = elem.extra.get("railing").and_then(|rv| {
+                    let rh = rv.get("height").and_then(|v| v.as_f64()).unwrap_or(0.90);
+                    let rtype = rv.get("type").and_then(|v| v.as_str()).unwrap_or("STEEL_HANDRAIL").to_string();
+                    let layout = rv.get("layout").and_then(|v| v.as_str()).unwrap_or("SINGLE").to_string();
+                    let post_asset = rv.get("post_asset").and_then(|v| v.as_str()).map(|s| s.to_string());
+                    let infill_type = rv.get("infill_type").and_then(|v| v.as_str()).map(|s| s.to_string());
+                    let post_scale = rv.get("post_scale").and_then(|v| v.as_array()).and_then(|arr| {
+                        if arr.len() == 3 {
+                            Some([arr[0].as_f64().unwrap_or(1.0), arr[1].as_f64().unwrap_or(1.0), arr[2].as_f64().unwrap_or(1.0)])
+                        } else { None }
+                    });
+                    let (posts, rails) = resolve_railing_posts_and_rails(&rail_waypoints, rh, 1.20);
+                    Some(ResolvedRailing {
+                        tag: format!("{}-Railing", tag),
+                        predefined_type: rtype,
+                        height: rh,
+                        posts,
+                        rails,
+                        layout,
+                        post_asset,
+                        post_scale,
+                        infill_type,
+                        material: material.clone(),
+                    })
+                });
+
                 // Approximate stair concrete volume: waist slab + step triangles
                 let run_length = (total_risers as f64) * 0.25;
                 let slope_length = (run_length * run_length + storey_h * storey_h).sqrt();
@@ -1144,15 +1377,74 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 resolved.stairs.push(ResolvedStair {
                     tag,
                     storey: storey_id.to_string(),
-                    stair_type: elem.stair_type.clone().unwrap_or_else(|| "DOG_LEG".to_string()),
+                    stair_type,
                     width,
                     total_risers,
                     waist_thickness: waist,
                     concrete_volume: concrete_vol,
                     material,
-                    position: [pos_xy[0], pos_xy[1], storey_elev + offset_z],
+                    position: [pos_xy[0], pos_xy[1], z_bottom],
                     height: elem.height.unwrap_or(storey_h),
+                    flights,
+                    landing_polygon,
+                    landing_thickness: waist,
+                    railing: resolved_railing,
                 });
+            }
+            "IfcRailing" => {
+                let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
+                let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                let rh = elem.height.unwrap_or(1.00);
+                let post_sp = elem.extra.get("post_spacing").and_then(|v| v.as_f64()).unwrap_or(1.50);
+                let predefined = elem.predefined_type.clone().unwrap_or_else(|| "HANDRAIL".to_string());
+                let post_asset = elem.extra.get("post_asset").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let infill_type = elem.extra.get("infill_type").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let post_scale = elem.extra.get("post_scale").and_then(|v| v.as_array()).and_then(|arr| {
+                    if arr.len() == 3 {
+                        Some([arr[0].as_f64().unwrap_or(1.0), arr[1].as_f64().unwrap_or(1.0), arr[2].as_f64().unwrap_or(1.0)])
+                    } else { None }
+                });
+
+                let mut waypoints: Vec<[f64; 3]> = Vec::new();
+                if let Some(p) = &elem.placement {
+                    if let Some(path) = &p.path {
+                        for pt in path {
+                            if let (Some(x), Some(y)) = (pt.get("x").and_then(|v| v.as_f64()), pt.get("y").and_then(|v| v.as_f64())) {
+                                let z = pt.get("z").and_then(|v| v.as_f64()).unwrap_or_else(|| storey_elev + pt.get("offset_z").and_then(|v| v.as_f64()).unwrap_or(0.0));
+                                waypoints.push([x, y, z]);
+                            } else if let Some(g) = pt.get("grid") {
+                                let xy = resolve_point2d(g, &manifest.grids);
+                                let ox = pt.get("offset_x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                let oy = pt.get("offset_y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                let oz = pt.get("offset_z").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                waypoints.push([xy[0] + ox, xy[1] + oy, storey_elev + oz]);
+                            }
+                        }
+                    } else if let (Some(fg), Some(tg)) = (&p.from_grid, &p.to_grid) {
+                        let p1 = resolve_point2d(fg, &manifest.grids);
+                        let p2 = resolve_point2d(tg, &manifest.grids);
+                        let fo = p.from_offset.unwrap_or([0.0, 0.0, 0.0]);
+                        let to = p.to_offset.unwrap_or([0.0, 0.0, 0.0]);
+                        waypoints.push([p1[0] + fo[0], p1[1] + fo[1], storey_elev + fo[2]]);
+                        waypoints.push([p2[0] + to[0], p2[1] + to[1], storey_elev + to[2]]);
+                    }
+                }
+
+                if waypoints.len() >= 2 {
+                    let (posts, rails) = resolve_railing_posts_and_rails(&waypoints, rh, post_sp);
+                    resolved.railings.push(ResolvedRailing {
+                        tag,
+                        predefined_type: predefined,
+                        height: rh,
+                        posts,
+                        rails,
+                        layout: "SINGLE".to_string(),
+                        post_asset,
+                        post_scale,
+                        infill_type,
+                        material,
+                    });
+                }
             }
             "IfcFurniture" | "IfcFurnishingElement" => {
                 let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
@@ -1724,5 +2016,55 @@ elements:
         let bad_manifest: ProjectManifest = serde_yaml::from_str(bad_yaml).expect("parse bad yaml");
         let bad_report = crate::diagnostics::validate_manifest(&bad_manifest);
         assert!(bad_report.diagnostics.iter().any(|d| d.code == "E108_INVALID_DIMENSION"));
+    }
+
+    #[test]
+    fn test_stair_flights_and_railing_ir() {
+        let yaml = r#"
+project: { id: P-STAIR, name: "Stair & Railing IR" }
+spatial_structure:
+  storeys:
+    - { id: FL1, name: Floor 1, elevation: 0.0, height: 3.0 }
+    - { id: FL2, name: Floor 2, elevation: 3.0, height: 3.0 }
+grids:
+  axes_x: { "1": 0.0, "2": 5.0 }
+  axes_y: { "A": 0.0, "B": 5.0 }
+materials:
+  - { id: MAT_CONC, name: "Concrete C28", category: concrete }
+  - { id: STEEL_SS400, name: "Steel SS400", category: steel }
+elements:
+  - class: IfcStair
+    tag: ST-1
+    material: MAT_CONC
+    stair_type: DOG_LEG
+    width: 1.2
+    waist_thickness: 0.15
+    flight_steps: [8, 8]
+    placement: { grid_anchor: ["1", "A"], from_storey: FL1, to_storey: FL2, orientation: "+Y" }
+    railing: { height: 0.95, type: STEEL_HANDRAIL, layout: DOUBLE }
+  - class: IfcRailing
+    tag: GR-1
+    material: STEEL_SS400
+    predefined_type: GUARDRAIL
+    height: 1.1
+    post_spacing: 1.5
+    post_asset: assets/post.glb
+    placement: { storey: FL2, from_grid: ["1", "A"], to_grid: ["2", "A"] }
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).expect("parse yaml");
+        let resolved = resolve_manifest(&manifest);
+        assert_eq!(resolved.stairs.len(), 1);
+        let st = &resolved.stairs[0];
+        assert_eq!(st.flights.len(), 2);
+        assert!(st.landing_polygon.is_some());
+        let st_rail = st.railing.as_ref().expect("stair railing");
+        assert_eq!(st_rail.rails.len(), 2);
+        assert!(!st_rail.posts.is_empty());
+
+        assert_eq!(resolved.railings.len(), 1);
+        let gr = &resolved.railings[0];
+        assert_eq!(gr.predefined_type, "GUARDRAIL");
+        assert_eq!(gr.post_asset.as_deref(), Some("assets/post.glb"));
+        assert!(gr.posts.len() >= 2);
     }
 }

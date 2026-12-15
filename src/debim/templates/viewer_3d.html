@@ -49,6 +49,7 @@
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     const IR = __IR_JSON__;
     const resolved = IR.resolved || IR;
@@ -98,9 +99,12 @@
       Openings: new THREE.Group(),
       Slabs: new THREE.Group(),
       Roofs: new THREE.Group(),
+      Stairs: new THREE.Group(),
+      Railings: new THREE.Group(),
       Spaces: new THREE.Group(),
     };
     Object.values(groups).forEach(g => scene.add(g));
+    const gltfLoader = new GLTFLoader();
 
     const matCol = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 });
     const matBeam = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 });
@@ -518,6 +522,179 @@
       extrudePoly(sp.boundary, storeyElev[sp.storey] || 0, sp.height, matSpace,
         { class: 'IfcSpace', tag: sp.tag, info: `${sp.name} Area=${(sp.area || 0).toFixed(2)}m² H=${sp.height}m` }, groups.Spaces);
     });
+
+    // 7. Stairs (Monolithic concrete steps+waist slab vs Steel/Wood steps+stringers) & 8. Railings
+    function isConcreteMat(mat) {
+      const m = (mat || 'MAT_CONC').toUpperCase();
+      if (['STEEL', 'SS400', 'SM400', 'A36', 'METAL', 'WOOD', 'TIMBER', 'TEAK', 'OAK'].some(k => m.includes(k))) return false;
+      return true;
+    }
+
+    function addCylSegment(p1, p2, r, mat, info, grp) {
+      const v1 = toThree(p1), v2 = toThree(p2);
+      const dir = new THREE.Vector3().subVectors(v2, v1);
+      const len = dir.length();
+      if (len < 1e-4) return;
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), mat);
+      mesh.position.copy(v1).addScaledVector(dir, 0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      mesh.userData = info;
+      grp.add(mesh);
+      pickables.push(mesh);
+    }
+
+    function renderRailing3D(rlg, grp) {
+      if (!rlg) return;
+      const matPost = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.55 });
+      const matRail = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.55 });
+      const matGlass = new THREE.MeshStandardMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.35, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false });
+      const info = { class: 'IfcRailing', tag: rlg.tag, info: `${rlg.predefined_type} H=${(rlg.height || 0.9).toFixed(2)}m` };
+
+      const rails = rlg.rails || [];
+      let yaw = 0;
+      if (rails.length > 0) {
+        yaw = Math.atan2(rails[0][1][1] - rails[0][0][1], rails[0][1][0] - rails[0][0][0]);
+      }
+
+      (rlg.posts || []).forEach(([pb, pt]) => {
+        if (rlg.post_asset) {
+          gltfLoader.load(rlg.post_asset, (gltf) => {
+            const m = gltf.scene;
+            m.position.copy(toThree(pb));
+            m.rotation.y = yaw;
+            if (rlg.post_scale) m.scale.set(rlg.post_scale[0], rlg.post_scale[2], rlg.post_scale[1]);
+            m.userData = info;
+            grp.add(m);
+            pickables.push(m);
+          }, undefined, () => {
+            addCylSegment(pb, pt, 0.02, matPost, info, grp);
+          });
+        } else {
+          addCylSegment(pb, pt, 0.02, matPost, info, grp);
+          const bp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.01, 0.08), matPost);
+          bp.position.copy(toThree([pb[0], pb[1], pb[2] + 0.005]));
+          bp.rotation.y = yaw;
+          bp.userData = info;
+          grp.add(bp);
+        }
+      });
+
+      const rt = (rlg.infill_type || rlg.predefined_type || 'HANDRAIL').toUpperCase();
+      const infill = rt.includes('GLASS') || rt.includes('BALUSTRADE') ? 'GLASS' : rt.includes('GUARDRAIL') ? 'BALUSTER' : rt.includes('CABLE') ? 'CABLE' : 'MID_RAIL';
+      const h = Math.max(0.3, rlg.height || 0.9);
+      const joints = new Set();
+
+      rails.forEach(([rs, re]) => {
+        addCylSegment(rs, re, 0.022, matRail, info, grp);
+        [rs, re].forEach(pt => {
+          const k = pt.map(v => v.toFixed(3)).join(',');
+          if (!joints.has(k)) {
+            joints.add(k);
+            const sp = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), matRail);
+            sp.position.copy(toThree(pt));
+            grp.add(sp);
+          }
+        });
+        const bs = [rs[0], rs[1], rs[2] - h], be = [re[0], re[1], re[2] - h];
+        if (rlg.layout === 'DOUBLE') {
+          const drop = Math.min(0.25, h * 0.3);
+          addCylSegment([rs[0], rs[1], rs[2] - drop], [re[0], re[1], re[2] - drop], 0.016, matRail, info, grp);
+        }
+        if (infill === 'GLASS') {
+          const v0 = toThree([bs[0], bs[1], bs[2] + 0.06]), v1 = toThree([be[0], be[1], be[2] + 0.06]);
+          const v2 = toThree([re[0], re[1], re[2] - 0.04]), v3 = toThree([rs[0], rs[1], rs[2] - 0.04]);
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute([
+            v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z,
+            v0.x, v0.y, v0.z, v2.x, v2.y, v2.z, v3.x, v3.y, v3.z,
+          ], 3));
+          g.computeVertexNormals();
+          const gm = new THREE.Mesh(g, matGlass);
+          gm.userData = info;
+          grp.add(gm);
+        } else if (infill === 'BALUSTER') {
+          addCylSegment([bs[0], bs[1], bs[2] + 0.06], [be[0], be[1], be[2] + 0.06], 0.012, matRail, info, grp);
+          const nBal = Math.max(1, Math.floor(Math.hypot(re[0] - rs[0], re[1] - rs[1]) / 0.12));
+          for (let k = 1; k < nBal; k++) {
+            const t = k / nBal;
+            const bx = bs[0] + t * (be[0] - bs[0]), by = bs[1] + t * (be[1] - bs[1]);
+            const bz0 = bs[2] + t * (be[2] - bs[2]) + 0.06, bz1 = rs[2] + t * (re[2] - rs[2]) - 0.03;
+            addCylSegment([bx, by, bz0], [bx, by, bz1], 0.008, matPost, info, grp);
+          }
+        } else if (infill === 'CABLE') {
+          [0.2, 0.4, 0.6, 0.8].forEach(f => addCylSegment([bs[0], bs[1], bs[2] + h * f], [be[0], be[1], be[2] + h * f], 0.004, matRail, info, grp));
+        } else {
+          [0.4, 0.7].forEach(f => addCylSegment([bs[0], bs[1], bs[2] + h * f], [be[0], be[1], be[2] + h * f], 0.011, matRail, info, grp));
+        }
+      });
+    }
+
+    const matStairConc = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65, side: THREE.DoubleSide });
+    const matStairStep = new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.6 });
+    (resolved.stairs || []).forEach(st => {
+      const isConc = isConcreteMat(st.material);
+      const info = { class: 'IfcStair', tag: st.tag, info: `${st.stair_type} W=${st.width}m Risers=${st.total_risers}` };
+      (st.flights || []).forEach(fl => {
+        const dx = fl.end_point[0] - fl.start_point[0], dy = fl.end_point[1] - fl.start_point[1];
+        const horiz = Math.hypot(dx, dy) || 1.0;
+        const ux = dx / horiz, uy = dy / horiz, nx = -uy, ny = ux;
+        const hw = fl.width / 2, z0 = fl.start_point[2], n = fl.n_risers || 1;
+        const tread = fl.tread || 0.25, riser = fl.riser || 0.18, wt = fl.waist_thickness || 0.15;
+
+        if (isConc) {
+          const run = n * tread, rise = n * riser, slope = Math.hypot(run, rise);
+          const zDrop = wt * (slope / run);
+          const zSoffit = (s) => z0 + s * (rise / run) - zDrop;
+          const verts = [];
+          const pushTri = (a, b, c) => {
+            const va = toThree(a), vb = toThree(b), vc = toThree(c);
+            verts.push(va.x, va.y, va.z, vb.x, vb.y, vb.z, vc.x, vc.y, vc.z);
+          };
+          const pushQuad = (a, b, c, d) => { pushTri(a, b, c); pushTri(a, c, d); };
+          const pt = (s, z, lat) => [fl.start_point[0] + s * ux + lat * nx, fl.start_point[1] + s * uy + lat * ny, z];
+
+          pushQuad(pt(0, zSoffit(0), -hw), pt(0, zSoffit(0), hw), pt(0, z0 + riser, hw), pt(0, z0 + riser, -hw));
+          pushQuad(pt(run, zSoffit(run), hw), pt(run, zSoffit(run), -hw), pt(run, z0 + rise, -hw), pt(run, z0 + rise, hw));
+          for (let i = 0; i < n; i++) {
+            const s0 = i * tread, s1 = (i + 1) * tread, zi = z0 + i * riser, zj = z0 + (i + 1) * riser;
+            const zs0 = zSoffit(s0), zs1 = zSoffit(s1);
+            const bl0 = pt(s0, zs0, -hw), bl1 = pt(s1, zs1, -hw), il0 = pt(s0, zi, -hw), tl0 = pt(s0, zj, -hw), tl1 = pt(s1, zj, -hw);
+            const br0 = pt(s0, zs0, hw), br1 = pt(s1, zs1, hw), ir0 = pt(s0, zi, hw), tr0 = pt(s0, zj, hw), tr1 = pt(s1, zj, hw);
+            pushTri(il0, tl0, tl1); pushQuad(bl0, il0, tl1, bl1);
+            pushTri(ir0, tr1, tr0); pushQuad(br0, tr1, ir0, br1);
+            if (i > 0) pushQuad(il0, ir0, tr0, tl0);
+            pushQuad(tl0, tr0, tr1, tl1);
+            pushQuad(bl0, bl1, br1, br0);
+          }
+          const geom = new THREE.BufferGeometry();
+          geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+          geom.computeVertexNormals();
+          const mesh = new THREE.Mesh(geom, matStairConc);
+          mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom, 20), new THREE.LineBasicMaterial({ color: 0x111111 })));
+          mesh.userData = { class: 'IfcStairFlight', tag: fl.tag, info: info.info };
+          groups.Stairs.add(mesh);
+          pickables.push(mesh);
+        } else {
+          for (let i = 0; i < n; i++) {
+            const sc = [fl.start_point[0] + (i + 0.5) * tread * ux, fl.start_point[1] + (i + 0.5) * tread * uy, z0 + (i + 0.5) * riser];
+            const sm = new THREE.Mesh(new THREE.BoxGeometry(tread, riser, fl.width), matStairStep);
+            sm.position.copy(toThree(sc));
+            sm.rotation.y = Math.atan2(uy, ux);
+            sm.userData = info;
+            groups.Stairs.add(sm);
+          }
+        }
+      });
+
+      if (st.landing_polygon && st.landing_polygon.length >= 3) {
+        const lt = st.landing_thickness || st.waist_thickness || 0.15;
+        extrudePoly(st.landing_polygon.map(p => [p[0], p[1]]), st.landing_polygon[0][2] - lt, lt, isConc ? matStairConc : matStairStep,
+          { class: 'IfcStairLanding', tag: `${st.tag}-Landing`, info: info.info }, groups.Stairs);
+      }
+      if (st.railing) renderRailing3D(st.railing, groups.Railings);
+    });
+
+    (resolved.railings || []).forEach(r => renderRailing3D(r, groups.Railings));
 
     // Layer toggles
     const togglesEl = document.getElementById('layer-toggles');

@@ -148,6 +148,447 @@ def extract_profile_viewer_dim(prof: Any, length_or_height: float, is_column: bo
     return dim
 
 
+def _is_concrete_stair(material: Optional[str]) -> bool:
+    """Return True if the stair material represents cast-in-place or precast concrete."""
+    if not material:
+        return True
+    m = material.strip().upper()
+    if any(kw in m for kw in (
+        "STEEL", "SS400", "SM400", "A36", "METAL", "IRON", "ALUM",
+        "WOOD", "TIMBER", "TEAK", "OAK", "PINE", "PLYWOOD", "BAMBOO",
+    )):
+        return False
+    return (
+        any(kw in m for kw in ("CONC", "RC", "CEMENT", "PRECAST"))
+        or m.startswith("MAT_CONC")
+        or bool(re.match(r"^C\d{2}$", m))
+    )
+
+
+def _build_monolithic_concrete_flight_mesh(flight: Any) -> Optional[Tuple[List[List[float]], List[List[int]]]]:
+    """Build a watertight 3D triangulated mesh combining steps and sloped waist slab."""
+    steps = getattr(flight, "steps", None) or []
+    n_risers = int(getattr(flight, "n_risers", 0) or len(steps))
+    if n_risers <= 0 or not steps:
+        return None
+
+    w = float(getattr(flight, "width", 1.0) or 1.0)
+    waist_t = float(getattr(flight, "waist_thickness", 0.12) or 0.12)
+    tread = float(getattr(flight, "tread", 0.25) or 0.25)
+    riser = float(getattr(flight, "riser", 0.18) or 0.18)
+    if w <= 0 or tread <= 0 or riser <= 0 or waist_t <= 0:
+        return None
+
+    p_start = flight.start_point
+    p_end = flight.end_point
+    dx = p_end[0] - p_start[0]
+    dy = p_end[1] - p_start[1]
+    horiz = math.hypot(dx, dy)
+    if horiz < 1e-6:
+        ux, uy = 1.0, 0.0
+    else:
+        ux, uy = dx / horiz, dy / horiz
+    nx, ny = -uy, ux
+
+    # Align transverse center to the resolved steps so it never drifts from start_point conventions
+    s0_pos = steps[0].position
+    lat_offset = (s0_pos[0] - p_start[0]) * nx + (s0_pos[1] - p_start[1]) * ny
+    cx0 = p_start[0] + lat_offset * nx
+    cy0 = p_start[1] + lat_offset * ny
+    z_start = float(p_start[2])
+
+    run = n_risers * tread
+    rise = n_risers * riser
+    slope = math.hypot(run, rise)
+    z_drop = waist_t * (slope / run)
+
+    def soffit_z(s_val: float) -> float:
+        return z_start + s_val * (rise / run) - z_drop
+
+    vertices: List[List[float]] = []
+    faces: List[List[int]] = []
+
+    def add_pt(s_val: float, z_val: float, lat: float) -> int:
+        vertices.append([
+            round(cx0 + s_val * ux + lat * nx, 5),
+            round(cy0 + s_val * uy + lat * ny, 5),
+            round(z_val, 5),
+        ])
+        return len(vertices)  # 1-based index for Three.js triangulated_mesh
+
+    def add_quad(v1: int, v2: int, v3: int, v4: int) -> None:
+        faces.append([v1, v2, v3])
+        faces.append([v1, v3, v4])
+
+    half_w = w / 2.0
+
+    # Bottom toe cap at s = 0 and top head cap at s = run
+    b_toe_l = add_pt(0.0, soffit_z(0.0), -half_w)
+    b_toe_r = add_pt(0.0, soffit_z(0.0), half_w)
+    t_toe_l = add_pt(0.0, z_start + riser, -half_w)
+    t_toe_r = add_pt(0.0, z_start + riser, half_w)
+    add_quad(b_toe_l, b_toe_r, t_toe_r, t_toe_l)
+
+    b_head_l = add_pt(run, soffit_z(run), -half_w)
+    b_head_r = add_pt(run, soffit_z(run), half_w)
+    t_head_l = add_pt(run, z_start + rise, -half_w)
+    t_head_r = add_pt(run, z_start + rise, half_w)
+    add_quad(b_head_r, b_head_l, t_head_l, t_head_r)
+
+    for i in range(n_risers):
+        s0 = i * tread
+        s1 = (i + 1) * tread
+        z0 = z_start + i * riser
+        z1 = z_start + (i + 1) * riser
+        zs0 = soffit_z(s0)
+        zs1 = soffit_z(s1)
+
+        # Left (-half_w) and Right (+half_w) vertices for step i + waist quad below it
+        bl0 = add_pt(s0, zs0, -half_w)
+        bl1 = add_pt(s1, zs1, -half_w)
+        il0 = add_pt(s0, z0, -half_w)
+        tl0 = add_pt(s0, z1, -half_w)
+        tl1 = add_pt(s1, z1, -half_w)
+
+        br0 = add_pt(s0, zs0, half_w)
+        br1 = add_pt(s1, zs1, half_w)
+        ir0 = add_pt(s0, z0, half_w)
+        tr0 = add_pt(s0, z1, half_w)
+        tr1 = add_pt(s1, z1, half_w)
+
+        # Side cheeks (Left & Right)
+        faces.append([il0, tl0, tl1])
+        add_quad(bl0, il0, tl1, bl1)
+        faces.append([ir0, tr1, tr0])
+        add_quad(br0, tr1, ir0, br1)
+
+        # Riser face (skip i=0 since toe cap already closes s=0 from zs0 to z_start+riser)
+        if i > 0:
+            add_quad(il0, ir0, tr0, tl0)
+
+        # Tread face
+        add_quad(tl0, tr0, tr1, tl1)
+
+        # Sloped soffit (ท้องบันได) face
+        add_quad(bl0, bl1, br1, br0)
+
+    return vertices, faces
+
+
+def _build_spiral_waist_mesh(stair: Any) -> Optional[Tuple[List[List[float]], List[List[int]]]]:
+    """Build a continuous helical waist slab mesh under spiral concrete steps."""
+    steps = getattr(stair, "steps", None) or []
+    poly_steps = [s for s in steps if getattr(s, "polygon", None) and len(s.polygon) >= 4]
+    if len(poly_steps) < 2:
+        return None
+
+    waist_t = float(getattr(stair.element, "waist_thickness", 0.12) or 0.12)
+    if waist_t <= 0:
+        return None
+
+    vertices: List[List[float]] = []
+    faces: List[List[int]] = []
+
+    def add_v(pt: Tuple[float, float, float]) -> int:
+        vertices.append([round(pt[0], 5), round(pt[1], 5), round(pt[2], 5)])
+        return len(vertices)
+
+    def add_quad(v1: int, v2: int, v3: int, v4: int) -> None:
+        faces.append([v1, v2, v3])
+        faces.append([v1, v3, v4])
+
+    # Polygon order in resolver: [p_in_front, p_out_front, p_out_back, p_in_back]
+    for s in poly_steps:
+        p0, p1, p2, p3 = s.polygon[0], s.polygon[1], s.polygon[2], s.polygon[3]
+        riser = float(getattr(s, "riser", 0.18) or 0.18)
+        z_top = float(p0[2])
+        z_bot = z_top - riser
+        # Approximate perpendicular waist drop using mid-radius chord slope
+        mid_front = ((p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0)
+        mid_back = ((p3[0] + p2[0]) / 2.0, (p3[1] + p2[1]) / 2.0)
+        run_mid = max(0.05, math.hypot(mid_back[0] - mid_front[0], mid_back[1] - mid_front[1]))
+        slope_mid = math.hypot(run_mid, riser)
+        waist_z = waist_t * (slope_mid / run_mid)
+
+        # Top of waist slab (underside of step wedge) and bottom of waist slab
+        ti0 = add_v((p0[0], p0[1], z_bot))
+        to0 = add_v((p1[0], p1[1], z_bot))
+        to1 = add_v((p2[0], p2[1], z_top))
+        ti1 = add_v((p3[0], p3[1], z_top))
+
+        bi0 = add_v((p0[0], p0[1], z_bot - waist_z))
+        bo0 = add_v((p1[0], p1[1], z_bot - waist_z))
+        bo1 = add_v((p2[0], p2[1], z_top - waist_z))
+        bi1 = add_v((p3[0], p3[1], z_top - waist_z))
+
+        add_quad(ti0, to0, to1, ti1)  # top
+        add_quad(bi0, bi1, bo1, bo0)  # bottom
+        add_quad(ti0, ti1, bi1, bi0)  # inner face
+        add_quad(to0, bo0, bo1, to1)  # outer face
+        add_quad(ti0, bi0, bo0, to0)  # front cap
+        add_quad(ti1, to1, bo1, bi1)  # back cap
+
+    return vertices, faces
+
+
+def _build_prism_beam_mesh(
+    start_corners: List[Tuple[float, float, float]],
+    end_corners: List[Tuple[float, float, float]],
+) -> Optional[Tuple[List[List[float]], List[List[int]]]]:
+    """Build a closed 6-face triangulated mesh from 4 start and 4 end profile corners."""
+    if not start_corners or not end_corners or len(start_corners) != 4 or len(end_corners) != 4:
+        return None
+    vertices = [[round(p[0], 5), round(p[1], 5), round(p[2], 5)] for p in (*start_corners, *end_corners)]
+    faces = [
+        [1, 3, 2], [1, 4, 3],  # start cap
+        [5, 6, 7], [5, 7, 8],  # end cap
+        [1, 2, 6], [1, 6, 5],  # side 0-1
+        [2, 3, 7], [2, 7, 6],  # side 1-2
+        [3, 4, 8], [3, 8, 7],  # side 2-3
+        [4, 1, 5], [4, 5, 8],  # side 3-0
+    ]
+    return vertices, faces
+
+
+def _resolve_railing_infill(railing_type: str, infill_type: Optional[str]) -> str:
+    """Determine 3D railing infill style from explicit infill_type or predefined/railing type."""
+    if infill_type:
+        return infill_type.strip().upper()
+    rt = (railing_type or "").strip().upper()
+    if "GLASS" in rt or "BALUSTRADE" in rt:
+        return "GLASS"
+    if "GUARDRAIL" in rt:
+        return "BALUSTER"
+    if "CABLE" in rt:
+        return "CABLE"
+    return "MID_RAIL"
+
+
+def _emit_railing_elements(
+    tag: str,
+    posts: List[Tuple[Tuple[float, float, float], Tuple[float, float, float]]],
+    rails: List[Tuple[Tuple[float, float, float], Tuple[float, float, float]]],
+    height: float,
+    railing_type: str,
+    layer: str,
+    material: Optional[str] = None,
+    layout: str = "SINGLE",
+    post_asset: Optional[str] = None,
+    post_scale: Optional[Tuple[float, float, float]] = None,
+    infill_type: Optional[str] = None,
+    handrail_profile: Any = None,
+) -> List[Dict[str, Any]]:
+    """Emit 3D railing elements (posts, custom GLB posts, top rails, joints, and infill)."""
+    out: List[Dict[str, Any]] = []
+    mat_name = material or "STEEL_SS400"
+    post_color = "#1E293B"
+    rail_color = "#475569"
+    if handrail_profile and getattr(handrail_profile, "shape", "") in ("BOX", "RHS", "RECTANGLE_HOLLOW", "BOX_HOLLOW"):
+        rail_shape = "box"
+        rail_w = float(getattr(handrail_profile, "width", 0.05) or 0.05)
+        rail_d = float(getattr(handrail_profile, "depth", 0.04) or 0.04)
+    else:
+        rail_shape = "cylinder"
+        rail_r = float(getattr(handrail_profile, "radius", 0.022) or 0.022) if handrail_profile else 0.022
+
+    # Compute yaw angle for custom 3D post orientation from first rail segment if available
+    default_yaw = 0.0
+    if rails:
+        dx0 = rails[0][1][0] - rails[0][0][0]
+        dy0 = rails[0][1][1] - rails[0][0][1]
+        if math.hypot(dx0, dy0) > 1e-6:
+            default_yaw = math.atan2(dy0, dx0)
+
+    # 1. Posts (custom 3D GLB/GLTF asset or procedural 3D cylinder + base plate)
+    for p_idx, (p_base, p_top) in enumerate(posts):
+        post_len = max(0.05, math.dist(p_base, p_top))
+        if post_asset:
+            post_entry: Dict[str, Any] = {
+                "tag": f"{tag}-Post-{p_idx + 1}",
+                "class": "IfcRailing",
+                "material": mat_name,
+                "source": post_asset,
+                "position": [p_base[0], p_base[1], p_base[2]],
+                "rotation": [0.0, 0.0, default_yaw],
+                "dimensions": {"width": 0.05, "depth": 0.05, "height": post_len},
+                "color": post_color,
+                "layer": f"{layer}/posts",
+            }
+            if post_scale:
+                post_entry["scale"] = list(post_scale)
+            out.append(post_entry)
+        else:
+            out.append({
+                "tag": f"{tag}-Post-{p_idx + 1}",
+                "class": "IfcRailing",
+                "material": mat_name,
+                "geometry_type": "cylinder_segment",
+                "points": [list(p_base), list(p_top)],
+                "radius": 0.020,
+                "color": post_color,
+                "layer": f"{layer}/posts",
+            })
+            # Base plate at post foot
+            out.append({
+                "tag": f"{tag}-BasePlate-{p_idx + 1}",
+                "class": "IfcRailing",
+                "material": mat_name,
+                "position": [p_base[0], p_base[1], p_base[2] + 0.005],
+                "rotation": [0.0, 0.0, default_yaw],
+                "dimensions": {"width": 0.08, "depth": 0.08, "height": 0.01},
+                "color": post_color,
+                "layer": f"{layer}/posts",
+            })
+
+    # 2. Top Handrails + Corner Joint Spheres + Infill (Mid-rail / Baluster / Glass / Cable)
+    infill = _resolve_railing_infill(railing_type, infill_type)
+    joint_points = set()
+
+    for r_idx, (r_start, r_end) in enumerate(rails):
+        seg_len = math.dist(r_start, r_end)
+        if seg_len < 1e-4:
+            continue
+
+        rail_elem: Dict[str, Any] = {
+            "tag": f"{tag}-Rail-{r_idx + 1}",
+            "class": "IfcRailing",
+            "material": mat_name,
+            "points": [list(r_start), list(r_end)],
+            "color": rail_color,
+            "layer": f"{layer}/rails",
+        }
+        if rail_shape == "box":
+            rail_elem["geometry_type"] = "box_segment"
+            rail_elem["width"] = rail_w
+            rail_elem["depth"] = rail_d
+        else:
+            rail_elem["geometry_type"] = "cylinder_segment"
+            rail_elem["radius"] = rail_r
+        out.append(rail_elem)
+
+        for pt in (r_start, r_end):
+            key = (round(pt[0], 4), round(pt[1], 4), round(pt[2], 4))
+            if key not in joint_points:
+                joint_points.add(key)
+                out.append({
+                    "tag": f"{tag}-Joint-{len(joint_points)}",
+                    "class": "IfcRailing",
+                    "material": mat_name,
+                    "geometry_type": "sphere",
+                    "position": list(pt),
+                    "radius": 0.024 if rail_shape == "cylinder" else max(rail_w, rail_d) * 0.55,
+                    "color": rail_color,
+                    "layer": f"{layer}/rails",
+                })
+
+        h = max(0.30, float(height or 0.90))
+        b_start = (r_start[0], r_start[1], r_start[2] - h)
+        b_end = (r_end[0], r_end[1], r_end[2] - h)
+
+        # Double-height child handrail if requested
+        if layout == "DOUBLE":
+            drop = min(0.25, h * 0.30)
+            out.append({
+                "tag": f"{tag}-ChildRail-{r_idx + 1}",
+                "class": "IfcRailing",
+                "material": mat_name,
+                "geometry_type": "cylinder_segment",
+                "points": [
+                    [r_start[0], r_start[1], r_start[2] - drop],
+                    [r_end[0], r_end[1], r_end[2] - drop],
+                ],
+                "radius": 0.016,
+                "color": rail_color,
+                "layer": f"{layer}/rails",
+            })
+
+        if infill == "GLASS":
+            # Tempered glass balustrade panel between base+0.06 and top-0.04
+            p_bl = [b_start[0], b_start[1], b_start[2] + 0.06]
+            p_br = [b_end[0], b_end[1], b_end[2] + 0.06]
+            p_tr = [r_end[0], r_end[1], r_end[2] - 0.04]
+            p_tl = [r_start[0], r_start[1], r_start[2] - 0.04]
+            out.append({
+                "tag": f"{tag}-Glass-{r_idx + 1}",
+                "class": "IfcRailing",
+                "material": "GLASS_TEMPERED",
+                "geometry_type": "polygon",
+                "points": [p_bl, p_br, p_tr, p_tl],
+                "color": "#93C5FD",
+                "layer": f"{layer}/glass",
+            })
+        elif infill == "BALUSTER":
+            # Bottom rail + vertical balusters spaced ~0.12m apart (guardrail standard)
+            bot_z_off = 0.06
+            top_z_off = 0.03
+            out.append({
+                "tag": f"{tag}-BottomRail-{r_idx + 1}",
+                "class": "IfcRailing",
+                "material": mat_name,
+                "geometry_type": "cylinder_segment",
+                "points": [
+                    [b_start[0], b_start[1], b_start[2] + bot_z_off],
+                    [b_end[0], b_end[1], b_end[2] + bot_z_off],
+                ],
+                "radius": 0.012,
+                "color": rail_color,
+                "layer": f"{layer}/infill",
+            })
+            horiz_len = math.hypot(r_end[0] - r_start[0], r_end[1] - r_start[1])
+            n_bal = max(1, int(horiz_len / 0.12))
+            for k in range(1, n_bal):
+                t_val = k / float(n_bal)
+                bx = b_start[0] + t_val * (b_end[0] - b_start[0])
+                by = b_start[1] + t_val * (b_end[1] - b_start[1])
+                bz_bot = b_start[2] + t_val * (b_end[2] - b_start[2]) + bot_z_off
+                bz_top = r_start[2] + t_val * (r_end[2] - r_start[2]) - top_z_off
+                out.append({
+                    "tag": f"{tag}-Baluster-{r_idx + 1}-{k}",
+                    "class": "IfcRailing",
+                    "material": mat_name,
+                    "geometry_type": "cylinder_segment",
+                    "points": [[bx, by, bz_bot], [bx, by, bz_top]],
+                    "radius": 0.008,
+                    "color": post_color,
+                    "layer": f"{layer}/infill",
+                })
+        elif infill == "CABLE":
+            for c_idx, frac in enumerate((0.20, 0.40, 0.60, 0.80), start=1):
+                z_off = h * frac
+                out.append({
+                    "tag": f"{tag}-Cable-{r_idx + 1}-{c_idx}",
+                    "class": "IfcRailing",
+                    "material": mat_name,
+                    "geometry_type": "cylinder_segment",
+                    "points": [
+                        [b_start[0], b_start[1], b_start[2] + z_off],
+                        [b_end[0], b_end[1], b_end[2] + z_off],
+                    ],
+                    "radius": 0.004,
+                    "color": "#94A3B8",
+                    "layer": f"{layer}/infill",
+                })
+        elif infill == "MID_RAIL":
+            for m_idx, frac in enumerate((0.40, 0.70), start=1):
+                z_off = h * frac
+                out.append({
+                    "tag": f"{tag}-MidRail-{r_idx + 1}-{m_idx}",
+                    "class": "IfcRailing",
+                    "material": mat_name,
+                    "geometry_type": "cylinder_segment",
+                    "points": [
+                        [b_start[0], b_start[1], b_start[2] + z_off],
+                        [b_end[0], b_end[1], b_end[2] + z_off],
+                    ],
+                    "radius": 0.011,
+                    "color": rail_color,
+                    "layer": f"{layer}/infill",
+                })
+
+    return out
+
+
+
 def generate_viewer_html(
     manifest: Union[ProjectManifest, ResolvedManifest, Path, str],
     live_reload: bool = False,
@@ -365,68 +806,118 @@ def generate_viewer_html(
 
     # Stairs Assembly
     for stair in resolved.stairs:
-        for step in stair.steps:
-            if getattr(step, "polygon", None) and len(step.polygon) >= 3:
-                elements_data.append({
-                    "tag": f"{stair.tag}-Step-{step.step_index}",
-                    "class": "IfcStairStep",
-                    "material": stair.element.finishes.tread_finish if (stair.element.finishes and stair.element.finishes.tread_finish) else stair.element.material,
-                    "geometry_type": "polygon",
-                    "points": step.polygon,
-                    "color": "#D4A373",
-                    "layer": f"{stair.layer}/steps",
-                })
-            else:
-                elements_data.append({
-                    "tag": f"{stair.tag}-Step-{step.step_index}",
-                    "class": "IfcStairStep",
-                    "material": stair.element.finishes.tread_finish if (stair.element.finishes and stair.element.finishes.tread_finish) else stair.element.material,
-                    "position": [step.position[0], step.position[1], step.position[2]],
-                    "rotation": [0, 0, getattr(step, "rotation", 0.0)],
-                    "dimensions": {
-                        "width": step.width,
-                        "depth": step.tread,
-                        "height": step.riser,
-                    },
-                    "color": "#D4A373",
-                    "layer": f"{stair.layer}/steps",
-                })
+        is_conc = _is_concrete_stair(stair.element.material)
+        rendered_monolithic = False
 
-        for stringer in stair.stringers:
-            st_points = stringer.curve_points if (getattr(stringer, "curve_points", None) and len(stringer.curve_points) >= 2) else [stringer.start_point, stringer.end_point]
-            elements_data.append({
-                "tag": f"{stringer.tag}-Centerline",
-                "class": "IfcStairStringer",
-                "geometry_type": "line",
-                "points": st_points,
-                "color": "#3B82F6",
-                "linewidth": 3,
-                "layer": f"{stair.layer}/stringers",
-            })
+        if is_conc:
+            # Straight / Dog-leg / L-shape flights: monolithic concrete flight (steps + sloped waist slab)
+            if stair.flights:
+                all_flights_built = True
+                for flight in stair.flights:
+                    mesh = _build_monolithic_concrete_flight_mesh(flight)
+                    if mesh:
+                        verts, faces = mesh
+                        elements_data.append({
+                            "tag": flight.tag,
+                            "class": "IfcStairFlight",
+                            "material": stair.element.material,
+                            "geometry_type": "triangulated_mesh",
+                            "vertices": verts,
+                            "faces": faces,
+                            "color": "#94A3B8",
+                            "layer": f"{stair.layer}/structure",
+                        })
+                    else:
+                        all_flights_built = False
+                rendered_monolithic = all_flights_built
+            elif stair.steps and any(getattr(s, "polygon", None) for s in stair.steps):
+                # Spiral / Helical concrete stair: keep wedge steps + add continuous helical waist slab
+                waist_mesh = _build_spiral_waist_mesh(stair)
+                if waist_mesh:
+                    verts, faces = waist_mesh
+                    elements_data.append({
+                        "tag": f"{stair.tag}-WaistSlab",
+                        "class": "IfcStairFlight",
+                        "material": stair.element.material,
+                        "geometry_type": "triangulated_mesh",
+                        "vertices": verts,
+                        "faces": faces,
+                        "color": "#94A3B8",
+                        "layer": f"{stair.layer}/structure",
+                    })
 
-            if stringer.start_profile_corners and len(stringer.start_profile_corners) == 4:
-                sc = stringer.start_profile_corners
-                elements_data.append({
-                    "tag": f"{stringer.tag}-ProfileStart",
-                    "class": "IfcStairStringer",
-                    "geometry_type": "line_loop",
-                    "points": [sc[0], sc[1], sc[2], sc[3], sc[0]],
-                    "color": "#2563EB",
-                    "linewidth": 2,
-                    "layer": f"{stair.layer}/stringers",
-                })
+        if not rendered_monolithic:
+            for step in stair.steps:
+                if getattr(step, "polygon", None) and len(step.polygon) >= 3:
+                    elements_data.append({
+                        "tag": f"{stair.tag}-Step-{step.step_index}",
+                        "class": "IfcStairStep",
+                        "material": stair.element.finishes.tread_finish if (stair.element.finishes and stair.element.finishes.tread_finish) else stair.element.material,
+                        "geometry_type": "polygon",
+                        "points": step.polygon,
+                        "color": "#D4A373",
+                        "layer": f"{stair.layer}/steps",
+                    })
+                else:
+                    elements_data.append({
+                        "tag": f"{stair.tag}-Step-{step.step_index}",
+                        "class": "IfcStairStep",
+                        "material": stair.element.finishes.tread_finish if (stair.element.finishes and stair.element.finishes.tread_finish) else stair.element.material,
+                        "position": [step.position[0], step.position[1], step.position[2]],
+                        "rotation": [0, 0, getattr(step, "rotation", 0.0)],
+                        "dimensions": {
+                            "width": step.width,
+                            "depth": step.tread,
+                            "height": step.riser,
+                        },
+                        "color": "#D4A373",
+                        "layer": f"{stair.layer}/steps",
+                    })
+        elif stair.element.finishes and stair.element.finishes.tread_finish:
+            # Optional thin tread finish overlay (15mm) on top of monolithic concrete steps
+            for step in stair.steps:
+                if not getattr(step, "polygon", None):
+                    elements_data.append({
+                        "tag": f"{stair.tag}-TreadFinish-{step.step_index}",
+                        "class": "IfcStairStep",
+                        "material": stair.element.finishes.tread_finish,
+                        "position": [step.position[0], step.position[1], step.position[2] + step.riser / 2.0 + 0.0075],
+                        "rotation": [0, 0, getattr(step, "rotation", 0.0)],
+                        "dimensions": {
+                            "width": step.width,
+                            "depth": step.tread,
+                            "height": 0.015,
+                        },
+                        "color": "#D4A373",
+                        "layer": f"{stair.layer}/finishes",
+                    })
 
-            if stringer.end_profile_corners and len(stringer.end_profile_corners) == 4:
-                ec = stringer.end_profile_corners
-                elements_data.append({
-                    "tag": f"{stringer.tag}-ProfileEnd",
-                    "class": "IfcStairStringer",
-                    "geometry_type": "line_loop",
-                    "points": [ec[0], ec[1], ec[2], ec[3], ec[0]],
-                    "color": "#2563EB",
-                    "linewidth": 2,
-                    "layer": f"{stair.layer}/stringers",
-                })
+        if not (is_conc and rendered_monolithic):
+            for stringer in stair.stringers:
+                beam_mesh = _build_prism_beam_mesh(stringer.start_profile_corners, stringer.end_profile_corners)
+                if beam_mesh and not (getattr(stringer, "curve_points", None) and len(stringer.curve_points) > 2):
+                    verts, faces = beam_mesh
+                    elements_data.append({
+                        "tag": stringer.tag,
+                        "class": "IfcStairStringer",
+                        "material": stringer.material or stair.element.material,
+                        "geometry_type": "triangulated_mesh",
+                        "vertices": verts,
+                        "faces": faces,
+                        "color": "#475569",
+                        "layer": f"{stair.layer}/stringers",
+                    })
+                else:
+                    st_points = stringer.curve_points if (getattr(stringer, "curve_points", None) and len(stringer.curve_points) >= 2) else [stringer.start_point, stringer.end_point]
+                    elements_data.append({
+                        "tag": f"{stringer.tag}-Centerline",
+                        "class": "IfcStairStringer",
+                        "geometry_type": "line",
+                        "points": st_points,
+                        "color": "#3B82F6",
+                        "linewidth": 3,
+                        "layer": f"{stair.layer}/stringers",
+                    })
 
         if stair.landing_polygon and len(stair.landing_polygon) >= 4:
             l_xs = [p[0] for p in stair.landing_polygon]
@@ -449,82 +940,82 @@ def generate_viewer_html(
                     "depth": l_max_y - l_min_y,
                     "height": stair.landing_thickness,
                 },
-                "color": "#BC6C25",
+                "color": "#94A3B8" if is_conc else "#BC6C25",
                 "layer": f"{stair.layer}/landing",
             })
 
             for eb in stair.landing_edge_beams:
-                elements_data.append({
-                    "tag": f"{eb.tag}-Centerline",
-                    "class": "IfcStairLanding",
-                    "geometry_type": "line",
-                    "points": [eb.start_point, eb.end_point],
-                    "color": "#1D4ED8",
-                    "linewidth": 3,
-                    "layer": f"{stair.layer}/landing",
-                })
-                if eb.start_profile_corners and len(eb.start_profile_corners) == 4:
-                    c = eb.start_profile_corners
+                eb_mesh = _build_prism_beam_mesh(eb.start_profile_corners, eb.end_profile_corners)
+                if eb_mesh:
+                    verts, faces = eb_mesh
                     elements_data.append({
-                        "tag": f"{eb.tag}-ProfileStart",
+                        "tag": eb.tag,
                         "class": "IfcStairLanding",
-                        "geometry_type": "line_loop",
-                        "points": [c[0], c[1], c[2], c[3], c[0]],
-                        "color": "#1E40AF",
-                        "linewidth": 2,
+                        "material": stair.element.material,
+                        "geometry_type": "triangulated_mesh",
+                        "vertices": verts,
+                        "faces": faces,
+                        "color": "#64748B",
                         "layer": f"{stair.layer}/landing",
                     })
-                if eb.end_profile_corners and len(eb.end_profile_corners) == 4:
-                    c = eb.end_profile_corners
+                else:
                     elements_data.append({
-                        "tag": f"{eb.tag}-ProfileEnd",
+                        "tag": f"{eb.tag}-Centerline",
                         "class": "IfcStairLanding",
-                        "geometry_type": "line_loop",
-                        "points": [c[0], c[1], c[2], c[3], c[0]],
-                        "color": "#1E40AF",
-                        "linewidth": 2,
+                        "geometry_type": "line",
+                        "points": [eb.start_point, eb.end_point],
+                        "color": "#1D4ED8",
+                        "linewidth": 3,
                         "layer": f"{stair.layer}/landing",
                     })
 
         if stair.railing:
-            for p_idx, (p_base, p_top) in enumerate(stair.railing.posts):
-                elements_data.append({
-                    "tag": f"{stair.tag}-Railing-Post-{p_idx+1}",
-                    "class": "IfcRailing",
-                    "geometry_type": "line",
-                    "points": [p_base, p_top],
-                    "color": "#0F172A",
-                    "linewidth": 3,
-                    "layer": f"{stair.layer}/railing",
-                })
-            for r_idx, (r_start, r_end) in enumerate(stair.railing.rails):
-                elements_data.append({
-                    "tag": f"{stair.tag}-Railing-Rail-{r_idx+1}",
-                    "class": "IfcRailing",
-                    "geometry_type": "line",
-                    "points": [r_start, r_end],
-                    "color": "#E11D48",
-                    "linewidth": 4,
-                    "layer": f"{stair.layer}/railing",
-                })
+            elements_data.extend(_emit_railing_elements(
+                tag=f"{stair.tag}-Railing",
+                posts=stair.railing.posts,
+                rails=stair.railing.rails,
+                height=stair.railing.height,
+                railing_type=stair.railing.railing_type,
+                layer=f"{stair.layer}/railing",
+                material=stair.element.material,
+                layout=stair.railing.layout,
+                post_asset=getattr(stair.railing, "post_asset", None),
+                post_scale=getattr(stair.railing, "post_scale", None),
+                infill_type=getattr(stair.railing, "infill_type", None),
+            ))
 
     # Standalone Stair Flights
     for flight in resolved.stair_flights:
-        for step in flight.steps:
+        flight_mat = flight.element.material if flight.element else "MAT_CONC"
+        mesh = _build_monolithic_concrete_flight_mesh(flight) if _is_concrete_stair(flight_mat) else None
+        if mesh:
+            verts, faces = mesh
             elements_data.append({
-                "tag": f"{flight.tag}-Step-{step.step_index}",
-                "class": "IfcStairStep",
-                "material": flight.element.material if flight.element else "MAT_CONC",
-                "position": [step.position[0], step.position[1], step.position[2]],
-                "rotation": [0, 0, getattr(step, "rotation", 0.0)],
-                "dimensions": {
-                    "width": step.width,
-                    "depth": step.tread,
-                    "height": step.riser,
-                },
-                "color": "#D4A373",
-                "layer": f"{flight.layer}/steps",
+                "tag": flight.tag,
+                "class": "IfcStairFlight",
+                "material": flight_mat,
+                "geometry_type": "triangulated_mesh",
+                "vertices": verts,
+                "faces": faces,
+                "color": "#94A3B8",
+                "layer": f"{flight.layer}/structure",
             })
+        else:
+            for step in flight.steps:
+                elements_data.append({
+                    "tag": f"{flight.tag}-Step-{step.step_index}",
+                    "class": "IfcStairStep",
+                    "material": flight_mat,
+                    "position": [step.position[0], step.position[1], step.position[2]],
+                    "rotation": [0, 0, getattr(step, "rotation", 0.0)],
+                    "dimensions": {
+                        "width": step.width,
+                        "depth": step.tread,
+                        "height": step.riser,
+                    },
+                    "color": "#D4A373",
+                    "layer": f"{flight.layer}/steps",
+                })
 
     # Ramps
     for ramp in resolved.ramps:
@@ -547,28 +1038,21 @@ def generate_viewer_html(
             "layer": ramp.layer,
         })
 
-    # Railings
+    # Railings (Handrails & Guardrails)
     for railing in resolved.railings:
-        for p_idx, (p_base, p_top) in enumerate(railing.posts):
-            elements_data.append({
-                "tag": f"{railing.tag}-Post-{p_idx+1}",
-                "class": "IfcRailing",
-                "geometry_type": "line",
-                "points": [p_base, p_top],
-                "color": "#0F172A",
-                "linewidth": 3,
-                "layer": f"{railing.layer}/posts",
-            })
-        for r_idx, (r_start, r_end) in enumerate(railing.rails):
-            elements_data.append({
-                "tag": f"{railing.tag}-Rail-{r_idx+1}",
-                "class": "IfcRailing",
-                "geometry_type": "line",
-                "points": [r_start, r_end],
-                "color": "#E11D48",
-                "linewidth": 4,
-                "layer": f"{railing.layer}/rails",
-            })
+        elements_data.extend(_emit_railing_elements(
+            tag=railing.tag,
+            posts=railing.posts,
+            rails=railing.rails,
+            height=railing.height,
+            railing_type=railing.predefined_type,
+            layer=railing.layer,
+            material=railing.element.material,
+            post_asset=getattr(railing, "post_asset", None),
+            post_scale=getattr(railing, "post_scale", None),
+            infill_type=getattr(railing, "infill_type", None),
+            handrail_profile=railing.element.handrail_profile,
+        ))
 
     # Walls & Children
     for wall in resolved.walls:
@@ -4297,13 +4781,15 @@ def generate_viewer_html(
         sceneData.elements.forEach(data => {{
             let object3D;
 
-            if (data.source && (data.source.endsWith(".glb") || data.source.endsWith(".gltf"))) {{
+            const cleanSrc = data.source ? data.source.split("?")[0].toLowerCase() : "";
+            if (cleanSrc.endsWith(".glb") || cleanSrc.endsWith(".gltf")) {{
                 gltfLoader.load(
                     data.source,
                     function (gltf) {{
                         const model = gltf.scene;
                         if (data.position) model.position.set(...data.position);
                         if (data.rotation) model.rotation.set(...data.rotation);
+                        if (data.scale) model.scale.set(...data.scale);
                         model.userData = data;
                         let layerPath = data.layer || "general/other";
                         if (!layerPath.includes("/")) layerPath = "general/" + layerPath;
@@ -4339,11 +4825,62 @@ def generate_viewer_html(
 
                 const mat = new THREE.MeshStandardMaterial({{
                     color: new THREE.Color(data.color || "#F59E0B"),
-                    roughness: 0.5,
+                    roughness: 0.55,
                     metalness: 0.1,
                     side: THREE.DoubleSide
                 }});
-                object3D = new THREE.Mesh(geom, mat);
+                const mesh = new THREE.Mesh(geom, mat);
+                const edges = new THREE.EdgesGeometry(geom, 20);
+                mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({{ color: 0x111111 }})));
+                object3D = mesh;
+            }} else if (data.geometry_type === "cylinder_segment") {{
+                const p1 = new THREE.Vector3(...data.points[0]);
+                const p2 = new THREE.Vector3(...data.points[1]);
+                const dir = new THREE.Vector3().subVectors(p2, p1);
+                const len = dir.length();
+                if (len < 1e-4) return;
+                const r = data.radius || 0.02;
+                const geom = new THREE.CylinderGeometry(r, r, len, 12);
+                const mat = new THREE.MeshStandardMaterial({{
+                    color: new THREE.Color(data.color || "#475569"),
+                    roughness: 0.35,
+                    metalness: 0.55
+                }});
+                const mesh = new THREE.Mesh(geom, mat);
+                mesh.position.copy(p1).addScaledVector(dir, 0.5);
+                mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+                object3D = mesh;
+            }} else if (data.geometry_type === "box_segment") {{
+                const p1 = new THREE.Vector3(...data.points[0]);
+                const p2 = new THREE.Vector3(...data.points[1]);
+                const dir = new THREE.Vector3().subVectors(p2, p1);
+                const len = dir.length();
+                if (len < 1e-4) return;
+                const w = data.width || 0.05;
+                const d = data.depth || 0.04;
+                const geom = new THREE.BoxGeometry(w, len, d);
+                const mat = new THREE.MeshStandardMaterial({{
+                    color: new THREE.Color(data.color || "#475569"),
+                    roughness: 0.4,
+                    metalness: 0.45
+                }});
+                const mesh = new THREE.Mesh(geom, mat);
+                mesh.position.copy(p1).addScaledVector(dir, 0.5);
+                mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+                const edges = new THREE.EdgesGeometry(geom, 20);
+                mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({{ color: 0x111111 }})));
+                object3D = mesh;
+            }} else if (data.geometry_type === "sphere") {{
+                const r = data.radius || 0.024;
+                const geom = new THREE.SphereGeometry(r, 12, 10);
+                const mat = new THREE.MeshStandardMaterial({{
+                    color: new THREE.Color(data.color || "#475569"),
+                    roughness: 0.35,
+                    metalness: 0.55
+                }});
+                const mesh = new THREE.Mesh(geom, mat);
+                if (data.position) mesh.position.set(...data.position);
+                object3D = mesh;
             }} else if (data.geometry_type === "swept_disk") {{
                 const points = data.points.map(p => new THREE.Vector3(...p));
                 const curve = new THREE.CatmullRomCurve3(points);
@@ -4480,6 +5017,13 @@ def generate_viewer_html(
                     metalness: 0.1,
                     side: THREE.DoubleSide,
                 }};
+                if (data.material === "GLASS_TEMPERED" || (data.opacity !== undefined && data.opacity < 1.0)) {{
+                    matOptions.transparent = true;
+                    matOptions.opacity = data.opacity !== undefined ? data.opacity : 0.35;
+                    matOptions.roughness = 0.15;
+                    matOptions.metalness = 0.1;
+                    matOptions.depthWrite = false;
+                }}
                 const mat = new THREE.MeshStandardMaterial(matOptions);
                 const mesh = new THREE.Mesh(geom, mat);
 
