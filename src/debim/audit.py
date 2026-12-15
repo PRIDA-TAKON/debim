@@ -622,13 +622,22 @@ class AuditMatrixEvaluator:
         items: List[AuditViolation] = []
         layer_name = "MEP Continuity & Gravity"
 
-        # Check 1: Sanitary / Drainage Drain Slope >= 1:100 (0.01)
+        # Check 1: Sanitary / Drainage Drain Slope >= 1:100 (0.01) for horizontal runs
         gravity_systems = ["SOIL", "WASTE", "DRAINAGE", "VENT", "CONDENSATE"]
         for pipe in self.resolved.pipes:
             sys_type = str(pipe.element.system_type).upper()
             if sys_type in gravity_systems:
+                dx = pipe.end_point[0] - pipe.start_point[0]
+                dy = pipe.end_point[1] - pipe.start_point[1]
+                dz = pipe.end_point[2] - pipe.start_point[2]
+                horiz = math.hypot(dx, dy)
+                # Skip vertical stacks, risers, and steep 45-deg offsets
+                if horiz < 0.05 or (abs(dz) / horiz) > 0.5:
+                    continue
                 slope = pipe.element.placement.slope
-                if slope < 0.01 - 1e-4:
+                actual_slope = abs(dz) / horiz
+                if slope < 0.01 - 1e-4 or (abs(dz) > 1e-4 and actual_slope < 0.01 - 1e-4):
+                    effective = slope if slope < 0.01 - 1e-4 else actual_slope
                     items.append(
                         AuditViolation(
                             layer=4,
@@ -638,8 +647,8 @@ class AuditMatrixEvaluator:
                             severity="ERROR",
                             element_tag=pipe.tag,
                             element_class="IfcPipeSegment",
-                            message=f"Gravity drainage pipe '{pipe.tag}' ({sys_type}) slope ({slope:.4f}) is less than minimum required slope 1:100 (0.0100).",
-                            details={"system_type": sys_type, "slope": slope, "min_required_slope": 0.01},
+                            message=f"Gravity drainage pipe '{pipe.tag}' ({sys_type}) slope ({effective:.4f}) is less than minimum required slope 1:100 (0.0100).",
+                            details={"system_type": sys_type, "slope": effective, "min_required_slope": 0.01},
                             remediation=RemediationAction(
                                 fix_action="INCREASE_PIPE_SLOPE",
                                 target_tag=pipe.tag,
@@ -756,7 +765,55 @@ class AuditMatrixEvaluator:
                 )
             )
 
-        checks_count = len(self.resolved.ducts) + len(self.resolved.pipes) + len(self.resolved.beams)
+        # Check 2: Pipe/Conduit vs Footing Hard Clashes (segment-AABB)
+        def _seg_aabb(p1, p2, r, bb):
+            mn = (bb[0] - r, bb[1] - r, bb[2] - r)
+            mx = (bb[3] + r, bb[4] + r, bb[5] + r)
+            tmin, tmax = 0.0, 1.0
+            for i in range(3):
+                d = p2[i] - p1[i]
+                if abs(d) < 1e-9:
+                    if p1[i] < mn[i] or p1[i] > mx[i]:
+                        return False
+                else:
+                    t1 = (mn[i] - p1[i]) / d
+                    t2 = (mx[i] - p1[i]) / d
+                    if t1 > t2:
+                        t1, t2 = t2, t1
+                    tmin = max(tmin, t1)
+                    tmax = min(tmax, t2)
+                    if tmin > tmax:
+                        return False
+            return True
+
+        for seg in list(self.resolved.pipes) + list(self.resolved.conduits):
+            r = (getattr(seg.element, "nominal_diameter", 0.05) or 0.05) * 0.5
+            m_cls = seg.element.__class__.__name__
+            for ft in self.resolved.footings:
+                bb = get_element_aabb(ft)
+                if _seg_aabb(seg.start_point, seg.end_point, r, bb):
+                    items.append(
+                        AuditViolation(
+                            layer=5,
+                            layer_name=layer_name,
+                            rule_code="LAYER5_PIPE_FOOTING_CLASH",
+                            passed=False,
+                            severity="ERROR",
+                            element_tag=seg.tag,
+                            element_class=m_cls,
+                            message=f"{m_cls} '{seg.tag}' intersects structural footing '{ft.tag}'.",
+                            details={"mep_tag": seg.tag, "struct_tag": ft.tag},
+                            remediation=RemediationAction(
+                                fix_action="RE_ROUTE_PIPE",
+                                target_tag=seg.tag,
+                                target_class=m_cls,
+                                description=f"Re-route '{seg.tag}' clear of footing '{ft.tag}'",
+                                parameters={"mep_tag": seg.tag, "struct_tag": ft.tag},
+                            ),
+                        )
+                    )
+
+        checks_count = len(self.resolved.ducts) + len(self.resolved.pipes) + len(self.resolved.conduits) + len(self.resolved.beams) + len(self.resolved.footings)
         passed = len(items) == 0
 
         return AuditLayerResult(

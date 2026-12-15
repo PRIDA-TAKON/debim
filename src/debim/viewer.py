@@ -1628,29 +1628,44 @@ def generate_viewer_html(
                 },
             })
 
-    # Civil Infrastructure Roads (IFC4.3)
+    # Civil Infrastructure Roads (IFC4.3) - Render as full-width 3D pavement surface
     for road in resolved.roads:
         pts = road.centerline_points
         if pts and len(pts) >= 2:
-            elements_data.append({
-                "tag": road.tag,
-                "class": "IfcRoad",
-                "predefined_type": road.predefined_type,
-                "material": road.element.material or "Asphalt Concrete",
-                "geometry_type": "line",
-                "points": pts,
-                "color": "#334155",
-                "linewidth": 6,
-                "layer": road.layer,
-                "dimensions": {
-                    "road_width": road.road_width,
-                    "corridor_length": road.corridor_length,
-                    "surface_area": road.surface_area,
-                    "asphalt_volume": road.asphalt_volume,
-                    "base_volume": road.base_volume,
-                    "subbase_volume": road.subbase_volume,
-                },
-            })
+            rw = float(getattr(road, "road_width", 6.0) or 6.0)
+            thick = float(getattr(road.element, "pavement_surface_thickness", 0.15) or 0.15)
+            for idx in range(len(pts) - 1):
+                p1, p2 = pts[idx], pts[idx + 1]
+                dx, dy, dz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
+                seg_len = math.hypot(dx, dy)
+                if seg_len < 1e-4:
+                    continue
+                ang = math.atan2(dy, dx)
+                elements_data.append({
+                    "tag": road.tag if len(pts) == 2 else f"{road.tag}-{idx + 1}",
+                    "class": "IfcRoad",
+                    "predefined_type": road.predefined_type,
+                    "material": road.element.material or "Asphalt Concrete",
+                    "position": [
+                        (p1[0] + p2[0]) * 0.5,
+                        (p1[1] + p2[1]) * 0.5,
+                        (p1[2] + p2[2]) * 0.5 - thick * 0.5,
+                    ],
+                    "rotation": [0, 0, ang],
+                    "color": "#334155",
+                    "layer": road.layer,
+                    "dimensions": {
+                        "width": seg_len,
+                        "depth": rw,
+                        "height": thick,
+                        "road_width": road.road_width,
+                        "corridor_length": road.corridor_length,
+                        "surface_area": road.surface_area,
+                        "asphalt_volume": road.asphalt_volume,
+                        "base_volume": road.base_volume,
+                        "subbase_volume": road.subbase_volume,
+                    },
+                })
 
     # Civil Infrastructure Railways & Track Infrastructure (IFC4.3)
     for rw in resolved.railways:

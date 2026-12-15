@@ -56,9 +56,9 @@ debim/
 │           ├── scalability.py # IFC generation speed & RAM scaling
 │           └── cognitive.py   # Round-trip AI Vision cognitive regression benchmark
 ├── examples/
-│   └── farnsworth_house/
-│       ├── project.yaml       # Sample project manifest (Ludwig Mies van der Rohe, 1951)
-│       ├── prices.yaml        # Sample price catalog
+│   └── custom_house_10x20/
+│       ├── project.debim      # Official single example (2-storey residence 10x20m + full MEP)
+│       ├── function_diagram.md
 │       └── viewer.html        # Lightweight 3D HTML viewer
 ├── tests/                     # 325+ deterministic unit & compliance tests
 ├── pyproject.toml
@@ -168,7 +168,11 @@ The CLI tool exposes the binary command `debim`:
 | `debim audit -m <file> [--physics]` | Structural continuity, AABB clash, building code compliance & optional physics audit |
 | `debim qto -m <file>` | Deterministic raw QTO (concrete, formwork, rebar, slab, wall) |
 | `debim boq -m <file>` | Cost estimation & Bill of Quantities with Thai Factor F (ว480) |
-| `debim calc -m <file>` | Physical engineering calculations (Civil, Structural, Electrical, Mechanical) |
+| `debim calc -m <file> --config <yaml>` | Physical engineering calculations (use `src/debim/templates/calc_electrical.yaml` or `calc_structural.yaml`) |
+
+> **Schema Notes for AI Authors:**
+> - `IfcSlab` uses `placement.boundary:` (while `IfcSpace`, `IfcSoil`, and `IfcCovering` use `placement.boundary_points:`).
+> - `IfcWall` does not use `from_offset` / `to_offset`; use inline grid-offset arithmetic on `from_grid` / `to_grid` (e.g. `["X0 + 0.075", "Y0"]`).
 | `debim spec ...` | Material specification management & auditing |
 | `debim compile -m <file> -o model.ifc` | Zero-defect native Rust IFC4 STEP compiler (~2–4 ms) |
 | `debim view -m <file> [-e viewer.html \| --screenshot out.png] [--camera x,y,z] [--target x,y,z] [--view iso\|top\|front\|side] [--no-browser]` | 3D HTML viewer & headless PNG screenshot with camera controls |
