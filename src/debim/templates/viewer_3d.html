@@ -104,6 +104,7 @@
       Coverings: new THREE.Group(),
       Sanitary: new THREE.Group(),
       Furniture: new THREE.Group(),
+      Pipes: new THREE.Group(),
       Proxies: new THREE.Group(),
       Spaces: new THREE.Group(),
     };
@@ -184,19 +185,99 @@
       }
     });
     const allWalls = (resolved.walls || []).filter(w => w.length >= 1e-4 || Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]) >= 1e-4);
-    const straightSolidWalls = allWalls.filter(w => !w.is_curved && !(openingsByWall[w.tag] && openingsByWall[w.tag].length > 0));
-    const straightOpenWalls = allWalls.filter(w => !w.is_curved && openingsByWall[w.tag] && openingsByWall[w.tag].length > 0);
+    function isSlopedWall(w) {
+      const tp = w.top_profile;
+      if (!tp || tp.length < 2 || w.is_curved) return false;
+      const len = w.length || Math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]);
+      if (len <= 1e-6) return false;
+      let minH = Infinity, maxH = -Infinity;
+      for (const pt of tp) {
+        if (pt[1] < minH) minH = pt[1];
+        if (pt[1] > maxH) maxH = pt[1];
+      }
+      return (maxH - minH) > 1e-4;
+    }
+
+    // Precompute clean L-corner & T-junction butt-join extensions/trims for straight non-sloped walls
+    const wallJoins = new Map();
+    const straightInfo = [];
+    allWalls.forEach((w, wIdx) => {
+      if (w.is_curved || isSlopedWall(w)) return;
+      const wdx = w.end[0] - w.start[0];
+      const wdy = w.end[1] - w.start[1];
+      const wlen = Math.hypot(wdx, wdy);
+      if (wlen <= 1e-4) return;
+      wallJoins.set(wIdx, [0.0, 0.0]);
+      straightInfo.push([wIdx, w, wdx / wlen, wdy / wlen, wlen, w.start[2], w.start[2] + w.height, w.thickness || 0.15]);
+    });
+    for (let aPos = 0; aPos < straightInfo.length; aPos++) {
+      const [i, wi, uxi, uyi, lenI, z0I, z1I, ti] = straightInfo[aPos];
+      const [ax1, ay1] = wi.start, [ax2, ay2] = wi.end;
+      for (let bPos = aPos + 1; bPos < straightInfo.length; bPos++) {
+        const [j, wj, uxj, uyj, lenJ, z0J, z1J, tj] = straightInfo[bPos];
+        if (Math.max(z0I, z0J) >= Math.min(z1I, z1J) - 1e-3) continue;
+        if (Math.abs(uxi * uxj + uyi * uyj) > 0.7) continue;
+        const [bx1, by1] = wj.start, [bx2, by2] = wj.end;
+        let lCornerMatched = false;
+        for (const [epI, pxi, pyi] of [[0, ax1, ay1], [1, ax2, ay2]]) {
+          for (const [epJ, pxj, pyj] of [[0, bx1, by1], [1, bx2, by2]]) {
+            if (Math.hypot(pxi - pxj, pyi - pyj) <= 0.02) {
+              const iWins = (ti > tj + 1e-4) || (Math.abs(ti - tj) <= 1e-4 && lenI >= lenJ);
+              const ji = wallJoins.get(i), jj = wallJoins.get(j);
+              if (iWins) {
+                ji[epI] = Math.max(ji[epI], tj / 2.0);
+                jj[epJ] = Math.min(jj[epJ], -ti / 2.0);
+              } else {
+                jj[epJ] = Math.max(jj[epJ], ti / 2.0);
+                ji[epI] = Math.min(ji[epI], -tj / 2.0);
+              }
+              lCornerMatched = true;
+              break;
+            }
+          }
+          if (lCornerMatched) break;
+        }
+        if (lCornerMatched) continue;
+        for (const [epJ, px, py] of [[0, bx1, by1], [1, bx2, by2]]) {
+          const sProj = (px - ax1) * uxi + (py - ay1) * uyi;
+          const perp = Math.abs((px - ax1) * (-uyi) + (py - ay1) * uxi);
+          if (sProj > 0.02 && sProj < lenI - 0.02 && perp <= ti / 2.0 + 0.02) {
+            const jj = wallJoins.get(j);
+            jj[epJ] = Math.min(jj[epJ], -ti / 2.0);
+          }
+        }
+        for (const [epI, px, py] of [[0, ax1, ay1], [1, ax2, ay2]]) {
+          const sProj = (px - bx1) * uxj + (py - by1) * uyj;
+          const perp = Math.abs((px - bx1) * (-uyj) + (py - by1) * uxj);
+          if (sProj > 0.02 && sProj < lenJ - 0.02 && perp <= tj / 2.0 + 0.02) {
+            const ji = wallJoins.get(i);
+            ji[epI] = Math.min(ji[epI], -tj / 2.0);
+          }
+        }
+      }
+    }
+
+    const wallEntries = allWalls.map((w, idx) => ({ w, idx }));
+    const straightSolidWalls = wallEntries.filter(({ w }) => !w.is_curved && !isSlopedWall(w) && !(openingsByWall[w.tag] && openingsByWall[w.tag].length > 0));
+    const straightOpenWalls = wallEntries.filter(({ w }) => !w.is_curved && !isSlopedWall(w) && openingsByWall[w.tag] && openingsByWall[w.tag].length > 0);
+    const slopedWalls = wallEntries.filter(({ w }) => isSlopedWall(w));
     const curvedWalls = allWalls.filter(w => w.is_curved && w.arc_center && w.arc_radius);
     if (straightSolidWalls.length > 0) {
       const imWalls = new THREE.InstancedMesh(unitBox, matWall, straightSolidWalls.length);
       const meta = [];
-      straightSolidWalls.forEach((w, idx) => {
+      straightSolidWalls.forEach(({ w, idx: wIdx }, idx) => {
         const dx = w.end[0] - w.start[0];
         const dy = w.end[1] - w.start[1];
         const len = Math.hypot(dx, dy);
-        dummy.position.set((w.start[0] + w.end[0]) / 2, w.start[2] + w.height / 2, -(w.start[1] + w.end[1]) / 2);
+        let [startExt, endExt] = wallJoins.get(wIdx) || [0.0, 0.0];
+        let effLen = len + startExt + endExt;
+        if (effLen <= 1e-4 || len <= 1e-6) { startExt = 0; endExt = 0; effLen = len; }
+        const ux = len > 1e-6 ? dx / len : 0.0, uy = len > 1e-6 ? dy / len : 0.0;
+        const adjCx = (w.start[0] - ux * startExt + w.end[0] + ux * endExt) / 2;
+        const adjCy = (w.start[1] - uy * startExt + w.end[1] + uy * endExt) / 2;
+        dummy.position.set(adjCx, w.start[2] + w.height / 2, -adjCy);
         dummy.rotation.set(0, Math.atan2(dy, dx), 0);
-        dummy.scale.set(len, w.height, w.thickness);
+        dummy.scale.set(effLen, w.height, w.thickness);
         dummy.updateMatrix();
         imWalls.setMatrixAt(idx, dummy.matrix);
         meta.push({ class: 'IfcWall', tag: w.tag, info: `L=${len.toFixed(2)}m H=${w.height}m t=${w.thickness}m (${w.storey})` });
@@ -207,15 +288,20 @@
       groups.Walls.add(imWalls);
       pickables.push(imWalls);
     }
-    straightOpenWalls.forEach(w => {
+    straightOpenWalls.forEach(({ w, idx: wIdx }) => {
       const dx = w.end[0] - w.start[0], dy = w.end[1] - w.start[1];
       const len = Math.hypot(dx, dy) || 1e-4;
       const ux = dx / len, uy = dy / len, H = w.height, T = w.thickness || 0.15;
+      let [startExt, endExt] = wallJoins.get(wIdx) || [0.0, 0.0];
+      let effLen = len + startExt + endExt;
+      if (effLen <= 1e-4 || len <= 1e-6) { startExt = 0; endExt = 0; effLen = len; }
+      const adjCx = (w.start[0] - ux * startExt + w.end[0] + ux * endExt) / 2;
+      const adjCy = (w.start[1] - uy * startExt + w.end[1] + uy * endExt) / 2;
       const doors = [], windows = [];
       openingsByWall[w.tag].forEach(op => {
-        const uCenter = (op.position[0] - w.start[0]) * ux + (op.position[1] - w.start[1]) * uy - len / 2;
-        const u0 = Math.max(-len / 2 + 0.01, uCenter - op.width / 2);
-        const u1 = Math.min(len / 2 - 0.01, uCenter + op.width / 2);
+        const uCenter = (op.position[0] - adjCx) * ux + (op.position[1] - adjCy) * uy;
+        const u0 = Math.max(-effLen / 2 + 0.01, uCenter - op.width / 2);
+        const u1 = Math.min(effLen / 2 - 0.01, uCenter + op.width / 2);
         const sill = op.sill_height || 0;
         const v0 = sill - H / 2;
         const v1 = Math.min(H / 2 - 0.01, sill + op.height - H / 2);
@@ -226,11 +312,11 @@
       });
       doors.sort((a, b) => a.u0 - b.u0);
       const s = new THREE.Shape();
-      s.moveTo(-len / 2, -H / 2);
+      s.moveTo(-effLen / 2, -H / 2);
       doors.forEach(d => {
         s.lineTo(d.u0, -H / 2); s.lineTo(d.u0, d.v1); s.lineTo(d.u1, d.v1); s.lineTo(d.u1, -H / 2);
       });
-      s.lineTo(len / 2, -H / 2); s.lineTo(len / 2, H / 2); s.lineTo(-len / 2, H / 2); s.closePath();
+      s.lineTo(effLen / 2, -H / 2); s.lineTo(effLen / 2, H / 2); s.lineTo(-effLen / 2, H / 2); s.closePath();
       windows.forEach(win => {
         const h = new THREE.Path();
         h.moveTo(win.u0, win.v0); h.lineTo(win.u1, win.v0); h.lineTo(win.u1, win.v1); h.lineTo(win.u0, win.v1); h.closePath();
@@ -239,11 +325,92 @@
       const geom = new THREE.ExtrudeGeometry(s, { depth: T, bevelEnabled: false });
       geom.translate(0, 0, -T / 2);
       const mesh = new THREE.Mesh(geom, matWall);
-      mesh.position.set((w.start[0] + w.end[0]) / 2, w.start[2] + H / 2, -(w.start[1] + w.end[1]) / 2);
+      mesh.position.set(adjCx, w.start[2] + H / 2, -adjCy);
       mesh.rotation.set(0, Math.atan2(dy, dx), 0);
       mesh.userData = { class: 'IfcWall', tag: w.tag, info: `L=${len.toFixed(2)}m H=${H}m t=${T}m (${w.storey})` };
       groups.Walls.add(mesh);
       pickables.push(mesh);
+    });
+    slopedWalls.forEach(({ w }) => {
+      const dx = w.end[0] - w.start[0], dy = w.end[1] - w.start[1];
+      const len = Math.hypot(dx, dy) || 1e-4;
+      const ux = dx / len, uy = dy / len, H = w.height, T = w.thickness || 0.15;
+      const wallOps = openingsByWall[w.tag] || [];
+      if (wallOps.length > 0) {
+        const cx = (w.start[0] + w.end[0]) / 2, cy = (w.start[1] + w.end[1]) / 2;
+        const doors = [], windows = [];
+        wallOps.forEach(op => {
+          const uCenter = (op.position[0] - cx) * ux + (op.position[1] - cy) * uy;
+          const u0 = Math.max(-len / 2 + 0.01, uCenter - op.width / 2);
+          const u1 = Math.min(len / 2 - 0.01, uCenter + op.width / 2);
+          const sill = op.sill_height || 0;
+          const v0 = sill - H / 2;
+          const v1 = Math.min(H / 2 - 0.01, sill + op.height - H / 2);
+          if (u1 > u0 && v1 > v0) {
+            if (sill <= 0.005) doors.push({ u0, u1, v1 });
+            else windows.push({ u0, u1, v0, v1 });
+          }
+        });
+        doors.sort((a, b) => a.u0 - b.u0);
+        const s = new THREE.Shape();
+        s.moveTo(-len / 2, -H / 2);
+        doors.forEach(d => {
+          s.lineTo(d.u0, -H / 2); s.lineTo(d.u0, d.v1); s.lineTo(d.u1, d.v1); s.lineTo(d.u1, -H / 2);
+        });
+        s.lineTo(len / 2, -H / 2);
+        for (let k = w.top_profile.length - 1; k >= 0; k--) {
+          const [sPt, hPt] = w.top_profile[k];
+          s.lineTo(sPt - len / 2, hPt - H / 2);
+        }
+        s.closePath();
+        windows.forEach(win => {
+          const h = new THREE.Path();
+          h.moveTo(win.u0, win.v0); h.lineTo(win.u1, win.v0); h.lineTo(win.u1, win.v1); h.lineTo(win.u0, win.v1); h.closePath();
+          s.holes.push(h);
+        });
+        const geom = new THREE.ExtrudeGeometry(s, { depth: T, bevelEnabled: false });
+        geom.translate(0, 0, -T / 2);
+        const mesh = new THREE.Mesh(geom, matWall);
+        mesh.position.set(cx, w.start[2] + H / 2, -cy);
+        mesh.rotation.set(0, Math.atan2(dy, dx), 0);
+        mesh.userData = { class: 'IfcWall', tag: w.tag, info: `Sloped L=${len.toFixed(2)}m Hmax=${H.toFixed(2)}m t=${T}m (${w.storey})` };
+        groups.Walls.add(mesh);
+        pickables.push(mesh);
+      } else {
+        const nx = -uy * (T / 2.0), ny = ux * (T / 2.0), z0 = w.start[2];
+        const verts3d = [], faces1 = [];
+        w.top_profile.forEach(([sPt, hPt]) => {
+          const px = w.start[0] + ux * sPt, py = w.start[1] + uy * sPt;
+          verts3d.push([px - nx, py - ny, z0]);
+          verts3d.push([px - nx, py - ny, z0 + hPt]);
+          verts3d.push([px + nx, py + ny, z0 + hPt]);
+          verts3d.push([px + nx, py + ny, z0]);
+        });
+        const nSt = w.top_profile.length;
+        faces1.push([1, 2, 3], [1, 3, 4]);
+        for (let i = 0; i < nSt - 1; i++) {
+          const a = i * 4 + 1, b = (i + 1) * 4 + 1;
+          faces1.push([a, b, b + 1], [a, b + 1, a + 1]);
+          faces1.push([a + 3, a + 2, b + 2], [a + 3, b + 2, b + 3]);
+          faces1.push([a + 1, b + 1, b + 2], [a + 1, b + 2, a + 2]);
+          faces1.push([a, a + 3, b + 3], [a, b + 3, b]);
+        }
+        const e = (nSt - 1) * 4 + 1;
+        faces1.push([e, e + 3, e + 2], [e, e + 2, e + 1]);
+        const posArr = [];
+        faces1.forEach(([i1, i2, i3]) => {
+          [verts3d[i1 - 1], verts3d[i2 - 1], verts3d[i3 - 1]].forEach(p => {
+            posArr.push(p[0], p[2], -p[1]);
+          });
+        });
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+        geom.computeVertexNormals();
+        const mesh = new THREE.Mesh(geom, matWall);
+        mesh.userData = { class: 'IfcWall', tag: w.tag, info: `Sloped L=${len.toFixed(2)}m Hmax=${H.toFixed(2)}m t=${T}m (${w.storey})` };
+        groups.Walls.add(mesh);
+        pickables.push(mesh);
+      }
     });
     const matDoor = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.55 });
     const matAlumBlack = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35, metalness: 0.45 });
@@ -280,8 +447,42 @@
         pickables.push(og);
         return;
       }
-      const isWin = op.class === 'IfcWindow';
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(op.width, op.height, Math.min(0.06, op.thickness || 0.05)), isWin ? matGlass : matDoor);
+      if (op.class === 'IfcWindow') {
+        const fw = op.frame_width || 0.05;
+        const opType = (op.operation_type || '').toUpperCase();
+        const isVoidOpening = opType.includes('VOID') || opType.includes('OPENING');
+        const hasCenterMullion = !isVoidOpening && (opType.includes('DOUBLE') || opType.includes('MULLION'));
+        const winGroup = new THREE.Group();
+        const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.7 });
+        const fDepth = Math.max(0.05, (op.thickness || 0.15) * 1.08);
+        const effFw = isVoidOpening ? 0.02 : fw;
+        const w = op.width, h = op.height;
+        const vFrame = new THREE.BoxGeometry(effFw, h, fDepth);
+        const hFrame = new THREE.BoxGeometry(Math.max(0.05, w - 2 * effFw), effFw, fDepth);
+        const fL = new THREE.Mesh(vFrame, frameMat); fL.position.set(-w / 2 + effFw / 2, 0, 0); winGroup.add(fL);
+        const fR = new THREE.Mesh(vFrame, frameMat); fR.position.set(w / 2 - effFw / 2, 0, 0); winGroup.add(fR);
+        const fT = new THREE.Mesh(hFrame, frameMat); fT.position.set(0, h / 2 - effFw / 2, 0); winGroup.add(fT);
+        const fB = new THREE.Mesh(hFrame, frameMat); fB.position.set(0, -h / 2 + effFw / 2, 0); winGroup.add(fB);
+        if (hasCenterMullion) {
+          const mC = new THREE.Mesh(new THREE.BoxGeometry(effFw, Math.max(0.05, h - 2 * effFw), fDepth * 0.9), frameMat);
+          winGroup.add(mC);
+        }
+        if (!isVoidOpening) {
+          const glass = new THREE.Mesh(
+            new THREE.BoxGeometry(Math.max(0.05, w - 2 * effFw), Math.max(0.05, h - 2 * effFw), 0.015),
+            matGlass
+          );
+          winGroup.add(glass);
+        }
+        winGroup.position.set(op.position[0], op.position[2] + op.height / 2, -op.position[1]);
+        winGroup.rotation.set(0, (op.rotation_deg || 0) * Math.PI / 180, 0);
+        const info = { class: op.class, tag: op.tag, info: `${op.width}x${op.height}m (${op.operation_type || 'WINDOW'}) (${op.storey})` };
+        winGroup.userData = info;
+        winGroup.traverse(ch => { if (ch.isMesh) { ch.userData = info; pickables.push(ch); } });
+        groups.Openings.add(winGroup);
+        return;
+      }
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(op.width, op.height, Math.min(0.06, op.thickness || 0.05)), matDoor);
       mesh.position.set(op.position[0], op.position[2] + op.height / 2, -op.position[1]);
       mesh.rotation.set(0, (op.rotation_deg || 0) * Math.PI / 180, 0);
       mesh.userData = { class: op.class, tag: op.tag, info: `${op.width}x${op.height}m (${op.storey})` };
@@ -755,8 +956,10 @@
       const w = px.width || 0.5, d = px.depth || 0.5, h = px.height || 0.5;
       const info = { class: cls, tag: px.tag, info: `${px.name || px.tag} (${px.material || ''}) (${px.storey})` };
       if (cls === 'IfcSanitaryTerminal') {
-        const g = debimLowPoly ? debimLowPoly.createSanitary(`${px.name} ${px.tag}`, w, d, h) : new THREE.Group();
+        const ft = [px.fixture_type, px.predefined_type, px.tag, px.fixture_name_th, px.name].filter(Boolean).join(' ').trim();
+        const g = debimLowPoly ? debimLowPoly.createSanitary(ft, w, d, h, px) : new THREE.Group();
         g.position.set(px.position[0], px.position[2] + h / 2, -px.position[1]);
+        if (px.rotation_deg) g.rotation.y = THREE.MathUtils.degToRad(px.rotation_deg);
         g.traverse(ch => { if (ch.isMesh) { ch.userData = info; pickables.push(ch); } });
         groups.Sanitary.add(g);
       } else if (px.boundary && px.boundary.length >= 3) {
@@ -775,6 +978,68 @@
         targetGrp.add(mesh);
         pickables.push(mesh);
       }
+    });
+
+    // 11. MEP Pipes & Rain Gutters (with L-corner butt-join extensions/trims)
+    const gutterJoins = {};
+    const gutterInfo = [];
+    (resolved.pipes || []).forEach(p => {
+      if ((p.tag || '').toUpperCase().includes('GUTTER') && p.waypoints && p.waypoints.length >= 2) {
+        const p0 = p.waypoints[0], p1 = p.waypoints[p.waypoints.length - 1];
+        const dxG = p1[0] - p0[0], dyG = p1[1] - p0[1];
+        const glen = Math.hypot(dxG, dyG);
+        if (glen > 1e-4) {
+          const gw = p.nominal_diameter || 0.40;
+          gutterJoins[p.tag] = { start_ext: 0.0, end_ext: 0.0, open_start: false, open_end: false };
+          gutterInfo.push([p, dxG / glen, dyG / glen, glen, gw]);
+        }
+      }
+    });
+    for (let aI = 0; aI < gutterInfo.length; aI++) {
+      const [pa, uxa, uya, , wa] = gutterInfo[aI];
+      const a0 = pa.waypoints[0], a1 = pa.waypoints[pa.waypoints.length - 1];
+      for (let bI = aI + 1; bI < gutterInfo.length; bI++) {
+        const [pb, uxb, uyb, , wb] = gutterInfo[bI];
+        if (Math.abs(a0[2] - pb.waypoints[0][2]) > 0.15) continue;
+        if (Math.abs(uxa * uxb + uya * uyb) > 0.7) continue;
+        const b0 = pb.waypoints[0], b1 = pb.waypoints[pb.waypoints.length - 1];
+        for (const [epA, pta] of [[0, a0], [1, a1]]) {
+          for (const [epB, ptb] of [[0, b0], [1, b1]]) {
+            if (Math.hypot(pta[0] - ptb[0], pta[1] - ptb[1]) <= 0.05) {
+              const keyA = epA === 0 ? 'start_ext' : 'end_ext';
+              const keyB = epB === 0 ? 'start_ext' : 'end_ext';
+              const openB = epB === 0 ? 'open_start' : 'open_end';
+              gutterJoins[pa.tag][keyA] = Math.max(gutterJoins[pa.tag][keyA], wb / 2.0);
+              gutterJoins[pb.tag][keyB] = Math.min(gutterJoins[pb.tag][keyB], -wa / 2.0);
+              gutterJoins[pb.tag][openB] = true;
+            }
+          }
+        }
+      }
+    }
+    (resolved.pipes || []).forEach(pipe => {
+      const pipePts = (pipe.waypoints || []).map(pt => [...pt]);
+      const gj = gutterJoins[pipe.tag];
+      if (gj && pipePts.length >= 2) {
+        const p0 = pipePts[0], p1 = pipePts[pipePts.length - 1];
+        const dxG = p1[0] - p0[0], dyG = p1[1] - p0[1];
+        const glen = Math.hypot(dxG, dyG);
+        if (glen > 1e-4) {
+          const uxG = dxG / glen, uyG = dyG / glen;
+          pipePts[0] = [p0[0] - uxG * gj.start_ext, p0[1] - uyG * gj.start_ext, p0[2]];
+          pipePts[pipePts.length - 1] = [p1[0] + uxG * gj.end_ext, p1[1] + uyG * gj.end_ext, p1[2]];
+        }
+      }
+      const isGutter = (pipe.tag || '').toUpperCase().includes('GUTTER');
+      const diam = pipe.nominal_diameter || 0.05;
+      const obj = debimLowPoly
+        ? (isGutter
+            ? debimLowPoly.createRainGutter(pipePts, { width: diam, color: pipe.color, open_start: Boolean(gj && gj.open_start), open_end: Boolean(gj && gj.open_end) })
+            : debimLowPoly.createPipeRun(pipePts, { diameter: diam, system_type: pipe.system_type, color: pipe.color }))
+        : new THREE.Group();
+      const info = { class: 'IfcPipeSegment', tag: pipe.tag, info: `${pipe.system_type} Ø${diam}m L=${(pipe.length || 0).toFixed(2)}m (${pipe.storey})` };
+      obj.traverse(ch => { if (ch.isMesh) { ch.userData = info; pickables.push(ch); } });
+      groups.Pipes.add(obj);
     });
 
     // Layer toggles

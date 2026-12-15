@@ -293,7 +293,14 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             .map(|op| op.area)
             .sum();
 
-        let net_area = (wall.height * wall.length - opening_area).max(0.0);
+        let gross_area = match &wall.top_profile {
+            Some(tp) if tp.len() >= 2 => tp
+                .windows(2)
+                .map(|w| 0.5 * (w[0][1] + w[1][1]) * (w[1][0] - w[0][0]).max(0.0))
+                .sum(),
+            _ => wall.height * wall.length,
+        };
+        let net_area = (gross_area - opening_area).max(0.0);
         let raw_vol = wall.thickness * net_area;
         let raw_form = 2.0 * net_area;
 
@@ -609,6 +616,24 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             length_m: px.width,
             area_m2: area,
             perimeter_m: perim,
+            concrete_m3: 0.0,
+            formwork_m2: 0.0,
+            rebar_kg: 0.0,
+            steel_kg: 0.0,
+            glazing_area_m2: 0.0,
+        });
+    }
+
+    // 13. Pipe Segments
+    for pipe in &resolved.pipes {
+        summary.items.push(QtoItem {
+            tag: pipe.tag.clone(),
+            class: "IfcPipeSegment".to_string(),
+            storey: pipe.storey.clone(),
+            material: pipe.material.clone(),
+            length_m: pipe.length,
+            area_m2: 0.0,
+            perimeter_m: std::f64::consts::PI * pipe.nominal_diameter,
             concrete_m3: 0.0,
             formwork_m2: 0.0,
             rebar_kg: 0.0,

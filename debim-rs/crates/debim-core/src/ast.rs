@@ -207,6 +207,8 @@ pub struct Placement {
     pub offset_z: f64,
     #[serde(default)]
     pub rotation_deg: f64,
+    #[serde(default)]
+    pub rotation: Option<serde_json::Value>,
     pub inset: Option<f64>,
     // Optional curved-wall (circular arc) parameters
     pub radius: Option<f64>,
@@ -231,6 +233,31 @@ pub struct Placement {
     pub from_offset: Option<[f64; 3]>,
     #[serde(default)]
     pub to_offset: Option<[f64; 3]>,
+    // Optional pipe / MEP placement parameters
+    #[serde(default)]
+    pub slope: Option<f64>,
+    #[serde(default)]
+    pub routing: Option<String>,
+}
+
+impl Placement {
+    /// Returns scalar Z-rotation in degrees from `rotation_deg` or `rotation` (scalar or `[rx, ry, rz]`).
+    pub fn effective_rotation_deg(&self) -> f64 {
+        if self.rotation_deg.abs() > 1e-12 {
+            return self.rotation_deg;
+        }
+        if let Some(rot) = &self.rotation {
+            if let Some(v) = rot.as_f64() {
+                return v;
+            }
+            if let Some(arr) = rot.as_array() {
+                if let Some(rz) = arr.get(2).and_then(|v| v.as_f64()) {
+                    return rz;
+                }
+            }
+        }
+        0.0
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -269,6 +296,14 @@ pub struct Element {
     #[serde(default)]
     pub height: Option<f64>,
     #[serde(default)]
+    pub height_start: Option<f64>,
+    #[serde(default)]
+    pub height_end: Option<f64>,
+    #[serde(default)]
+    pub top_profile: Option<Vec<[f64; 2]>>,
+    #[serde(default)]
+    pub clip_to_roof: Option<String>,
+    #[serde(default)]
     pub thickness: Option<f64>,
     #[serde(default)]
     pub width: Option<f64>,
@@ -302,6 +337,20 @@ pub struct Element {
     pub frame_material: Option<String>,
     #[serde(default)]
     pub predefined_type: Option<String>,
+    #[serde(default)]
+    pub operation_type: Option<String>,
+    #[serde(default)]
+    pub frame_width: Option<f64>,
+    #[serde(default)]
+    pub system_type: Option<String>,
+    #[serde(default)]
+    pub nominal_diameter: Option<f64>,
+    #[serde(default)]
+    pub fixture_type: Option<String>,
+    #[serde(default)]
+    pub terminal_type: Option<String>,
+    #[serde(default)]
+    pub fixture_name_th: Option<String>,
     #[serde(default)]
     pub mullion_spacing_h: Option<f64>,
     #[serde(default)]

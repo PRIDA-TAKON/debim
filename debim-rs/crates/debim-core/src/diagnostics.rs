@@ -683,12 +683,15 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
 
     // Pre-index wall geometry (tag -> (length, height)) for opening host_wall checks
     let mut wall_dims: HashMap<String, (f64, f64)> = HashMap::new();
+    let mut roof_tags: HashSet<String> = HashSet::new();
     for (idx, elem) in manifest.elements.iter().enumerate() {
-        if elem.class == "IfcWall" {
-            let tag = elem
-                .tag
-                .clone()
-                .unwrap_or_else(|| format!("{}-{}", elem.class, idx + 1));
+        let tag = elem
+            .tag
+            .clone()
+            .unwrap_or_else(|| format!("{}-{}", elem.class, idx + 1));
+        if elem.class == "IfcRoof" {
+            roof_tags.insert(tag);
+        } else if elem.class == "IfcWall" {
             if let Some(p) = &elem.placement {
                 let len = match (&p.from_grid, &p.to_grid) {
                     (Some(fg), Some(tg)) => {
@@ -703,7 +706,20 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
                     .as_deref()
                     .and_then(|sid| storey_map.get(sid).copied())
                     .unwrap_or(3.0);
-                let h = elem.height.unwrap_or(st_h);
+                let h = if elem.clip_to_roof.is_some() {
+                    f64::INFINITY
+                } else if let Some(tp) = &elem.top_profile {
+                    if tp.len() >= 2 {
+                        tp.iter().map(|pt| pt[1]).fold(0.0_f64, f64::max)
+                    } else {
+                        elem.height.unwrap_or(st_h)
+                    }
+                } else if elem.height_start.is_some() || elem.height_end.is_some() {
+                    let def_h = elem.height.unwrap_or(st_h);
+                    elem.height_start.unwrap_or(def_h).max(elem.height_end.unwrap_or(def_h))
+                } else {
+                    elem.height.unwrap_or(st_h)
+                };
                 wall_dims.insert(tag, (len, h));
             }
         }
@@ -790,6 +806,42 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
         check_positive_dim(elem.height, &tag, "height", &mut diags);
         check_positive_dim(elem.overall_width, &tag, "overall_width", &mut diags);
         check_positive_dim(elem.overall_height, &tag, "overall_height", &mut diags);
+        for (field, val_opt) in [("height_start", elem.height_start), ("height_end", elem.height_end)] {
+            if let Some(v) = val_opt {
+                if !v.is_finite() || v < 0.0 {
+                    diags.push(Diagnostic::new(
+                        "E108_INVALID_DIMENSION",
+                        DiagnosticLevel::Error,
+                        Some(tag.clone()),
+                        field,
+                        format!("{} must be >= 0, found {:.3}.", field, v),
+                        format!("Set {} to 0.0 or a positive height in meters.", field),
+                    ));
+                }
+            }
+        }
+        if let Some(roof_tag) = &elem.clip_to_roof {
+            if !roof_tags.contains(roof_tag.as_str()) {
+                let mut avail: Vec<&str> = roof_tags.iter().map(|s| s.as_str()).collect();
+                avail.sort();
+                let sug = suggest_closest(roof_tag, avail.iter().copied());
+                let hint = match &sug {
+                    Some(s) => format!("Did you mean '{}'? Available roofs: {:?}", s, avail),
+                    None => format!("Available roofs: {:?}", avail),
+                };
+                diags.push(
+                    Diagnostic::new(
+                        "E114_UNKNOWN_CLIP_ROOF",
+                        DiagnosticLevel::Error,
+                        Some(tag.clone()),
+                        "clip_to_roof",
+                        format!("Wall '{}' references unknown clip_to_roof '{}'.", tag, roof_tag),
+                        hint,
+                    )
+                    .with_suggestion(sug),
+                );
+            }
+        }
         if let Some(sill) = elem.sill_height {
             if !sill.is_finite() || sill < 0.0 {
                 diags.push(Diagnostic::new(

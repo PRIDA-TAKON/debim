@@ -386,16 +386,61 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         let loc = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
 
-        let pt_prof = *id; *id += 1;
-        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},0.));", pt_prof, w.length / 2.0);
-        let ax_prof = *id; *id += 1;
-        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
+        let has_sloped_profile = w.top_profile.as_ref().map_or(false, |tp| {
+            if tp.len() < 2 {
+                return false;
+            }
+            let min_h = tp.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+            let max_h = tp.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+            (max_h - min_h) > 1e-4
+        });
 
-        let prof = *id; *id += 1;
-        let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'WallProfile',#{},{:.3},{:.3});", prof, ax_prof, w.length, w.thickness);
+        let solid = if has_sloped_profile {
+            let tp = w.top_profile.as_ref().unwrap();
+            let mut poly_pts: Vec<[f64; 2]> = vec![[tp[0][0], 0.0], [tp.last().unwrap()[0], 0.0]];
+            for pt in tp.iter().rev() {
+                let prev = *poly_pts.last().unwrap();
+                if (pt[0] - prev[0]).hypot(pt[1] - prev[1]) > 1e-6 {
+                    poly_pts.push(*pt);
+                }
+            }
+            let mut pt_ids: Vec<usize> = Vec::with_capacity(poly_pts.len() + 1);
+            for p in &poly_pts {
+                let pid = *id; *id += 1;
+                let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.4},{:.4}));", pid, p[0], p[1]);
+                pt_ids.push(pid);
+            }
+            if let Some(&first_id) = pt_ids.first() {
+                pt_ids.push(first_id);
+            }
+            let pt_refs: Vec<String> = pt_ids.iter().map(|pid| format!("#{}", pid)).collect();
+            let poly = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCPOLYLINE(({}));", poly, pt_refs.join(","));
+            let prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,'WallProfile',#{});", prof, poly);
 
-        let solid = *id; *id += 1;
-        let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, w.height);
+            let solid_pt = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,{:.4},0.));", solid_pt, w.thickness / 2.0);
+            let dir_neg_y = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCDIRECTION((0.,-1.,0.));", dir_neg_y);
+            let solid_axis = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", solid_axis, solid_pt, dir_neg_y, dir_x);
+            let s_id = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", s_id, prof, solid_axis, dir_z, w.thickness);
+            s_id
+        } else {
+            let pt_prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},0.));", pt_prof, w.length / 2.0);
+            let ax_prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
+
+            let prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'WallProfile',#{},{:.3},{:.3});", prof, ax_prof, w.length, w.thickness);
+
+            let s_id = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", s_id, prof, axis3d, dir_z, w.height);
+            s_id
+        };
 
         let shape_rep = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
@@ -439,6 +484,7 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
             arc_start_angle: None,
             arc_sweep_rad: None,
             arc_segments: 24,
+            top_profile: None,
         };
         if wall_equiv.length >= 1e-4 {
             let dx = wall_equiv.end[0] - wall_equiv.start[0];
@@ -753,6 +799,39 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
             let sid = storey_id_map.get(&px.storey).copied().unwrap_or(default_storey_id);
             storey_elements.entry(sid).or_default().push(px_id);
         }
+    }
+
+    // 5e. Pipe Segments
+    for pipe in &resolved.pipes {
+        let p0 = pipe.start_point;
+        let p1 = pipe.end_point;
+        let dx = p1[0] - p0[0];
+        let dy = p1[1] - p0[1];
+        let rot_deg = dy.atan2(dx).to_degrees();
+        let mid = [
+            (p0[0] + p1[0]) * 0.5,
+            (p0[1] + p1[1]) * 0.5,
+            (p0[2] + p1[2]) * 0.5,
+        ];
+        let (loc, prod_shape) = write_box_product(
+            &mut out,
+            &mut id,
+            mid,
+            pipe.length.max(0.05),
+            pipe.nominal_diameter.max(0.02),
+            pipe.nominal_diameter.max(0.02),
+            rot_deg,
+            "PipeProfile",
+        );
+        let pipe_id = id; id += 1;
+        let tag = escape_step_str(&pipe.tag);
+        let _ = writeln!(
+            out,
+            "#{}=IFCPIPESEGMENT('{}',#{},'{}',$,$,#{},#{},'{}',.RIGIDSEGMENT.);",
+            pipe_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag
+        );
+        let sid = storey_id_map.get(&pipe.storey).copied().unwrap_or(default_storey_id);
+        storey_elements.entry(sid).or_default().push(pipe_id);
     }
 
     // 6. Spaces (aggregated into Storeys per IFC4 schema)

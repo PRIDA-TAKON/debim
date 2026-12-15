@@ -224,6 +224,8 @@ pub struct ResolvedWall {
     pub arc_sweep_rad: Option<f64>,
     #[serde(default = "default_arc_segments")]
     pub arc_segments: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_profile: Option<Vec<[f64; 2]>>,
 }
 
 fn default_arc_segments() -> usize {
@@ -401,6 +403,29 @@ pub struct ResolvedProxy {
     pub elevation: f64,
     pub thickness: f64,
     pub material: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predefined_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixture_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixture_name_th: Option<String>,
+    #[serde(default)]
+    pub rotation_deg: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedPipeSegment {
+    pub tag: String,
+    pub storey: String,
+    pub system_type: String,
+    pub nominal_diameter: f64,
+    pub length: f64,
+    pub slope: f64,
+    pub start_point: [f64; 3],
+    pub end_point: [f64; 3],
+    pub waypoints: Vec<[f64; 3]>,
+    pub color: String,
+    pub material: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -419,6 +444,14 @@ pub struct ResolvedOpening {
     pub thickness: f64,
     #[serde(default)]
     pub rotation_deg: f64,
+    #[serde(default = "default_frame_width")]
+    pub frame_width: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_type: Option<String>,
+}
+
+fn default_frame_width() -> f64 {
+    0.05
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -448,6 +481,8 @@ pub struct ResolvedManifest {
     pub coverings: Vec<ResolvedCovering>,
     #[serde(default)]
     pub proxies: Vec<ResolvedProxy>,
+    #[serde(default)]
+    pub pipes: Vec<ResolvedPipeSegment>,
     pub openings: Vec<ResolvedOpening>,
 }
 
@@ -809,6 +844,372 @@ pub fn expand_manifest(manifest: &ProjectManifest) -> ProjectManifest {
     out
 }
 
+fn compute_roof_planes(roof: &ResolvedRoof) -> Vec<Vec<[f64; 3]>> {
+    let b = &roof.boundary;
+    if b.len() < 3 {
+        return Vec::new();
+    }
+    let min_x = b.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+    let max_x = b.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+    let min_y = b.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    let max_y = b.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+    let [oh_left, oh_right, oh_front, oh_rear] = match &roof.overhang_edges {
+        Some(oe) => [oe.left, oe.right, oe.front, oe.rear],
+        None => [roof.overhang; 4],
+    };
+    let x0 = min_x - oh_left;
+    let x1 = max_x + oh_right;
+    let y0 = min_y - oh_front;
+    let y1 = max_y + oh_rear;
+    let width = x1 - x0;
+    let length = y1 - y0;
+    let z0 = roof.elevation;
+    let pitch_rad = roof.pitch_deg.to_radians();
+    let orient = roof
+        .ridge_orientation
+        .as_deref()
+        .unwrap_or("")
+        .to_uppercase();
+    let rt = roof.roof_type.to_uppercase();
+    let c1 = [x0, y0, z0];
+    let c2 = [x1, y0, z0];
+    let c3 = [x1, y1, z0];
+    let c4 = [x0, y1, z0];
+
+    let mut planes = Vec::new();
+    match rt.as_str() {
+        "GABLE" => {
+            if orient == "Y" || (orient == "ALONG_LENGTH" && length >= width) {
+                let zr = z0 + (width / 2.0) * pitch_rad.tan();
+                let x_mid = (x0 + x1) / 2.0;
+                let r1 = [x_mid, y0, zr];
+                let r2 = [x_mid, y1, zr];
+                planes.push(vec![c1, r1, r2, c4]);
+                planes.push(vec![c2, c3, r2, r1]);
+            } else {
+                let zr = z0 + (length / 2.0) * pitch_rad.tan();
+                let y_mid = (y0 + y1) / 2.0;
+                let r1 = [x0, y_mid, zr];
+                let r2 = [x1, y_mid, zr];
+                planes.push(vec![c1, c2, r2, r1]);
+                planes.push(vec![c4, r1, r2, c3]);
+            }
+        }
+        "GABLE_HIP" => {
+            if orient == "Y" || (orient == "ALONG_LENGTH" && length > width) {
+                let half_span = width / 2.0;
+                let zr = z0 + half_span * pitch_rad.tan();
+                let x_mid = (x0 + x1) / 2.0;
+                let (mut y_a, mut y_b) = (y0 + half_span, y1 - half_span);
+                if y_b < y_a {
+                    y_a = (y0 + y1) / 2.0;
+                    y_b = y_a;
+                }
+                let r1 = [x_mid, y_a, zr];
+                let r2 = [x_mid, y_b, zr];
+                let d_g = half_span / 2.0;
+                let z_g = z0 + d_g * pitch_rad.tan();
+                let gh1_s = [x0 + d_g, y0 + d_g, z_g];
+                let gh1_n = [x1 - d_g, y0 + d_g, z_g];
+                let gh2_s = [x0 + d_g, y1 - d_g, z_g];
+                let gh2_n = [x1 - d_g, y1 - d_g, z_g];
+                planes.push(vec![c1, c2, gh1_n, gh1_s]);
+                planes.push(vec![gh1_s, gh1_n, r1]);
+                planes.push(vec![c3, c4, gh2_s, gh2_n]);
+                planes.push(vec![gh2_n, gh2_s, r2]);
+                planes.push(vec![c2, c3, r2, r1]);
+                planes.push(vec![c4, c1, r1, r2]);
+            } else {
+                let half_span = length / 2.0;
+                let zr = z0 + half_span * pitch_rad.tan();
+                let y_mid = (y0 + y1) / 2.0;
+                let (mut x_a, mut x_b) = (x0 + half_span, x1 - half_span);
+                if x_b < x_a {
+                    x_a = (x0 + x1) / 2.0;
+                    x_b = x_a;
+                }
+                let r1 = [x_a, y_mid, zr];
+                let r2 = [x_b, y_mid, zr];
+                let d_g = half_span / 2.0;
+                let z_g = z0 + d_g * pitch_rad.tan();
+                let gh1_w = [x0 + d_g, y0 + d_g, z_g];
+                let gh1_e = [x0 + d_g, y1 - d_g, z_g];
+                let gh2_w = [x1 - d_g, y0 + d_g, z_g];
+                let gh2_e = [x1 - d_g, y1 - d_g, z_g];
+                planes.push(vec![c1, c4, gh1_e, gh1_w]);
+                planes.push(vec![gh1_w, gh1_e, r1]);
+                planes.push(vec![c2, gh2_w, gh2_e, c3]);
+                planes.push(vec![gh2_w, r2, gh2_e]);
+                planes.push(vec![c1, c2, r2, r1]);
+                planes.push(vec![c4, r1, r2, c3]);
+            }
+        }
+        "HIP" => {
+            if orient == "Y" || (orient == "ALONG_LENGTH" && length > width) {
+                let half_span = width / 2.0;
+                let zr = z0 + half_span * pitch_rad.tan();
+                let x_mid = (x0 + x1) / 2.0;
+                let (mut y_a, mut y_b) = (y0 + half_span, y1 - half_span);
+                if y_b < y_a {
+                    y_a = (y0 + y1) / 2.0;
+                    y_b = y_a;
+                }
+                let r1 = [x_mid, y_a, zr];
+                let r2 = [x_mid, y_b, zr];
+                let ridge_len = y_b - y_a;
+                planes.push(vec![c1, c2, r1]);
+                planes.push(vec![c3, c4, r2]);
+                if ridge_len > 0.01 {
+                    planes.push(vec![c2, c3, r2, r1]);
+                    planes.push(vec![c4, c1, r1, r2]);
+                } else {
+                    planes.push(vec![c2, c3, r1]);
+                    planes.push(vec![c4, c1, r1]);
+                }
+            } else {
+                let half_span = length / 2.0;
+                let zr = z0 + half_span * pitch_rad.tan();
+                let y_mid = (y0 + y1) / 2.0;
+                let (mut x_a, mut x_b) = (x0 + half_span, x1 - half_span);
+                if x_b < x_a {
+                    x_a = (x0 + x1) / 2.0;
+                    x_b = x_a;
+                }
+                let r1 = [x_a, y_mid, zr];
+                let r2 = [x_b, y_mid, zr];
+                let ridge_len = x_b - x_a;
+                planes.push(vec![c1, r1, c4]);
+                planes.push(vec![c2, c3, r2]);
+                if ridge_len > 0.01 {
+                    planes.push(vec![c1, c2, r2, r1]);
+                    planes.push(vec![c4, r1, r2, c3]);
+                } else {
+                    planes.push(vec![c1, c2, r1]);
+                    planes.push(vec![c4, r1, c3]);
+                }
+            }
+        }
+        "SHED" => {
+            let zr = z0 + length * pitch_rad.tan();
+            planes.push(vec![c1, c2, [x1, y1, zr], [x0, y1, zr]]);
+        }
+        _ => {
+            planes.push(vec![c1, c2, c3, c4]);
+        }
+    }
+    planes
+}
+
+fn plane_z_at_xy(poly3d: &[[f64; 3]], x: f64, y: f64) -> Option<f64> {
+    if poly3d.len() < 3 {
+        return None;
+    }
+    let p0 = poly3d[0];
+    let p1 = poly3d[1];
+    for p2 in &poly3d[2..] {
+        let (ux, uy, uz) = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+        let (vx, vy, vz) = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]);
+        let nx = uy * vz - uz * vy;
+        let ny = uz * vx - ux * vz;
+        let nz = ux * vy - uy * vx;
+        if nz.abs() > 1e-8 {
+            let d = -(nx * p0[0] + ny * p0[1] + nz * p0[2]);
+            return Some(-(nx * x + ny * y + d) / nz);
+        }
+    }
+    None
+}
+
+fn point_in_poly2d_tol(x: f64, y: f64, poly2d: &[[f64; 2]], tol: f64) -> bool {
+    let n = poly2d.len();
+    if n < 3 {
+        return false;
+    }
+    for i in 0..n {
+        let [ax, ay] = poly2d[i];
+        let [bx, by] = poly2d[(i + 1) % n];
+        let (abx, aby) = (bx - ax, by - ay);
+        let ab2 = abx * abx + aby * aby;
+        if ab2 > 1e-12 {
+            let t = (((x - ax) * abx + (y - ay) * aby) / ab2).clamp(0.0, 1.0);
+            let (cx, cy) = (ax + t * abx, ay + t * aby);
+            if (x - cx).hypot(y - cy) <= tol {
+                return true;
+            }
+        }
+    }
+    let mut inside = false;
+    let mut j = n - 1;
+    for i in 0..n {
+        let [xi, yi] = poly2d[i];
+        let [xj, yj] = poly2d[j];
+        if ((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi + 1e-15) + xi) {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+fn apply_wall_roof_clipping(resolved: &mut ResolvedManifest, wall_clips: &[(usize, String)]) {
+    if wall_clips.is_empty() {
+        return;
+    }
+    let roof_planes_by_tag: HashMap<&str, Vec<Vec<[f64; 3]>>> = resolved
+        .roofs
+        .iter()
+        .map(|r| (r.tag.as_str(), compute_roof_planes(r)))
+        .collect();
+
+    for (w_idx, roof_tag) in wall_clips {
+        let Some(r_wall) = resolved.walls.get_mut(*w_idx) else {
+            continue;
+        };
+        if r_wall.is_curved || r_wall.length <= 1e-6 {
+            continue;
+        }
+        let Some(planes) = roof_planes_by_tag.get(roof_tag.as_str()) else {
+            continue;
+        };
+
+        let [x1, y1, z_base] = r_wall.start;
+        let [x2, y2, _] = r_wall.end;
+        let (dx, dy) = (x2 - x1, y2 - y1);
+
+        let mut t_vals: Vec<f64> = vec![0.0, 1.0];
+        let mut plane_polys2d: Vec<(&Vec<[f64; 3]>, Vec<[f64; 2]>)> = Vec::new();
+        for poly3d in planes {
+            if poly3d.len() < 3 {
+                continue;
+            }
+            let poly2d: Vec<[f64; 2]> = poly3d.iter().map(|p| [p[0], p[1]]).collect();
+            let n = poly2d.len();
+            for i in 0..n {
+                let [ax, ay] = poly2d[i];
+                let [bx, by] = poly2d[(i + 1) % n];
+                let (ex, ey) = (bx - ax, by - ay);
+                let denom = dx * ey - dy * ex;
+                if denom.abs() > 1e-10 {
+                    let t = ((ax - x1) * ey - (ay - y1) * ex) / denom;
+                    let u = ((ax - x1) * dy - (ay - y1) * dx) / denom;
+                    if (-1e-5..=1.0 + 1e-5).contains(&t) && (-1e-5..=1.0 + 1e-5).contains(&u) {
+                        t_vals.push(t.clamp(0.0, 1.0));
+                    }
+                }
+            }
+            plane_polys2d.push((poly3d, poly2d));
+        }
+
+        if plane_polys2d.is_empty() {
+            continue;
+        }
+
+        t_vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let mut dedup_t: Vec<f64> = Vec::new();
+        for t in t_vals {
+            if dedup_t.last().map_or(true, |&prev| (t - prev).abs() > 1e-5) {
+                dedup_t.push(t);
+            }
+        }
+
+        let mut profile_pts: Vec<[f64; 2]> = Vec::with_capacity(dedup_t.len());
+        for t in dedup_t {
+            let px = x1 + t * dx;
+            let py = y1 + t * dy;
+            let mut z_min: Option<f64> = None;
+            for (poly3d, poly2d) in &plane_polys2d {
+                if point_in_poly2d_tol(px, py, poly2d, 1e-3) {
+                    if let Some(pz) = plane_z_at_xy(poly3d, px, py) {
+                        z_min = Some(z_min.map_or(pz, |cur| cur.min(pz)));
+                    }
+                }
+            }
+            let h_val = match z_min {
+                Some(z_roof) => (z_roof - z_base).max(0.0),
+                None => r_wall.height,
+            };
+            let s_round = ((t * r_wall.length) * 1e6).round() / 1e6;
+            let h_round = (h_val * 1e6).round() / 1e6;
+            profile_pts.push([s_round, h_round]);
+        }
+
+        if profile_pts.len() >= 2 {
+            let max_h = profile_pts.iter().map(|p| p[1]).fold(0.0_f64, f64::max);
+            r_wall.top_profile = Some(profile_pts);
+            r_wall.height = max_h;
+        }
+    }
+}
+
+fn deduplicate_stair_railing_posts(resolved: &mut ResolvedManifest) {
+    let railing_post_bases: Vec<[f64; 3]> = resolved
+        .railings
+        .iter()
+        .flat_map(|r| r.posts.iter().map(|(pb, _)| *pb))
+        .collect();
+    if railing_post_bases.is_empty() {
+        return;
+    }
+    for st in &mut resolved.stairs {
+        if let Some(rail) = &mut st.railing {
+            rail.posts.retain(|(p_base, _)| {
+                !railing_post_bases.iter().any(|rb| {
+                    (p_base[0] - rb[0]).hypot(p_base[1] - rb[1]) <= 0.03
+                        && (p_base[2] - rb[2]).abs() <= 0.05
+                })
+            });
+        }
+    }
+}
+
+fn mep_pipe_color(system_type: &str) -> &'static str {
+    match system_type.to_uppercase().as_str() {
+        "COLD_WATER" => "#0284C7",
+        "HOT_WATER" => "#EA580C",
+        "SOIL" => "#78350F",
+        "WASTE" => "#475569",
+        "VENT" => "#65A30D",
+        "DRAINAGE" => "#7C3AED",
+        "REFRIGERANT" => "#06B6D4",
+        "CONDENSATE" => "#38BDF8",
+        _ => "#0284C7",
+    }
+}
+
+fn generate_orthogonal_waypoints(p1: [f64; 3], p2: [f64; 3], strategy: &str) -> Vec<[f64; 3]> {
+    let (x1, y1, z1) = (p1[0], p1[1], p1[2]);
+    let (x2, y2, z2) = (p2[0], p2[1], p2[2]);
+    let dx = (x2 - x1).abs();
+    let dy = (y2 - y1).abs();
+    let dz = (z2 - z1).abs();
+    if (dx < 1e-4 && dy < 1e-4) || (dx < 1e-4 && dz < 1e-4) || (dy < 1e-4 && dz < 1e-4) {
+        return vec![p1, p2];
+    }
+    let mut wps = vec![p1];
+    match strategy.to_uppercase().as_str() {
+        "ORTHOGONAL" | "X_THEN_Y" => {
+            if dx > 1e-4 { wps.push([x2, y1, z1]); }
+            if dy > 1e-4 { wps.push([x2, y2, z1]); }
+            if dz > 1e-4 { wps.push([x2, y2, z2]); }
+        }
+        "Y_THEN_X" => {
+            if dy > 1e-4 { wps.push([x1, y2, z1]); }
+            if dx > 1e-4 { wps.push([x2, y2, z1]); }
+            if dz > 1e-4 { wps.push([x2, y2, z2]); }
+        }
+        _ => return vec![p1, p2],
+    }
+    let mut cleaned = vec![wps[0]];
+    for pt in wps.into_iter().skip(1) {
+        let prev = *cleaned.last().unwrap();
+        let dist = ((pt[0] - prev[0]).powi(2) + (pt[1] - prev[1]).powi(2) + (pt[2] - prev[2]).powi(2)).sqrt();
+        if dist > 1e-4 {
+            cleaned.push(pt);
+        }
+    }
+    cleaned
+}
+
 fn resolve_railing_posts_and_rails(
     waypoints: &[[f64; 3]],
     height: f64,
@@ -870,6 +1271,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
         .iter()
         .map(|s| (s.id.clone(), s))
         .collect();
+    let mut wall_clips: Vec<(usize, String)> = Vec::new();
 
     for (idx, elem) in manifest.elements.iter().enumerate() {
         let tag = elem.tag.clone().unwrap_or_else(|| format!("{}-{}", elem.class, idx + 1));
@@ -996,9 +1398,44 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     );
                     let length = arc.map(|a| a.arc_length).unwrap_or(chord_length);
                     let thickness = elem.thickness.unwrap_or(0.15);
-                    let height = elem.height.unwrap_or(storey_h);
+                    let default_h = elem.height.unwrap_or(storey_h);
+                    let (top_profile, height) = if let Some(tp) = &elem.top_profile {
+                        if tp.len() >= 2 {
+                            let mut pts_p: Vec<[f64; 2]> = tp
+                                .iter()
+                                .map(|&[s, h]| [s.clamp(0.0, length), h.max(0.0)])
+                                .collect();
+                            pts_p.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap_or(std::cmp::Ordering::Equal));
+                            if pts_p[0][0] > 1e-6 {
+                                pts_p.insert(0, [0.0, pts_p[0][1]]);
+                            }
+                            if length - pts_p.last().unwrap()[0] > 1e-6 {
+                                pts_p.push([length, pts_p.last().unwrap()[1]]);
+                            }
+                            let max_h = pts_p.iter().map(|p| p[1]).fold(0.0_f64, f64::max);
+                            (Some(pts_p), max_h)
+                        } else if elem.height_start.is_some() || elem.height_end.is_some() {
+                            let hs = elem.height_start.unwrap_or(default_h).max(0.0);
+                            let he = elem.height_end.unwrap_or(default_h).max(0.0);
+                            (Some(vec![[0.0, hs], [length, he]]), hs.max(he))
+                        } else {
+                            (None, default_h)
+                        }
+                    } else if elem.height_start.is_some() || elem.height_end.is_some() {
+                        let hs = elem.height_start.unwrap_or(default_h).max(0.0);
+                        let he = elem.height_end.unwrap_or(default_h).max(0.0);
+                        (Some(vec![[0.0, hs], [length, he]]), hs.max(he))
+                    } else {
+                        (None, default_h)
+                    };
 
                     let wall_tag = tag.clone();
+                    let wall_idx = resolved.walls.len();
+                    if let Some(clip_roof) = &elem.clip_to_roof {
+                        if !clip_roof.is_empty() {
+                            wall_clips.push((wall_idx, clip_roof.clone()));
+                        }
+                    }
                     resolved.walls.push(ResolvedWall {
                         tag,
                         storey: storey_id.to_string(),
@@ -1014,6 +1451,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         arc_start_angle: arc.map(|a| a.start_angle),
                         arc_sweep_rad: arc.map(|a| a.sweep_angle),
                         arc_segments: arc.map(|a| a.segments).unwrap_or(24),
+                        top_profile,
                     });
 
                     let dir_x = if chord_length > 1e-6 { dx / chord_length } else { 1.0 };
@@ -1050,6 +1488,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                                 position: [ox, oy, oz],
                                 thickness,
                                 rotation_deg: rot_deg,
+                                frame_width: child.frame_width.unwrap_or(0.05),
+                                operation_type: child.operation_type.clone(),
                             });
                         }
                     }
@@ -1251,7 +1691,6 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
 
                 let mut flights = Vec::new();
                 let mut landing_polygon = None;
-                let rail_waypoints: Vec<[f64; 3]>;
 
                 if stair_type == "DOG_LEG" && steps.len() >= 2 {
                     let n1 = steps[0].max(1);
@@ -1259,11 +1698,11 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     let z_mid = elem.landing_elevation.map(|le| z_bottom + le).unwrap_or(z_bottom + total_rise * (n1 as f64 / (n1 + n2) as f64));
                     let r1 = (z_mid - z_bottom) / n1 as f64;
                     let r2 = (z_bottom + total_rise - z_mid) / n2 as f64;
-                    let run1 = n1 as f64 * tread;
-                    let run2 = n2 as f64 * tread;
+                    let run1 = if n1 > 1 { (n1 - 1) as f64 * tread } else { tread };
+                    let run2 = if n2 > 1 { (n2 - 1) as f64 * tread } else { tread };
                     let (bx, by) = (pos_xy[0], pos_xy[1]);
 
-                    let (p1s, p1e, p2s, p2e, lpoly, rw) = match orient.as_str() {
+                    let (p1s, p1e, p2s, p2e, lpoly) = match orient.as_str() {
                         "-Y" => (
                             [bx + width * 0.5, by, z_bottom],
                             [bx + width * 0.5, by - run1, z_mid],
@@ -1275,7 +1714,6 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                                 [bx + 2.0 * width, by - run1 - landing_depth, z_mid],
                                 [bx, by - run1 - landing_depth, z_mid],
                             ],
-                            vec![[bx + width, by, z_bottom], [bx + width, by - run1, z_mid], [bx + width, by - run1 + run2, z_bottom + total_rise]],
                         ),
                         "+X" => (
                             [bx, by + width * 0.5, z_bottom],
@@ -1288,7 +1726,6 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                                 [bx + run1 + landing_depth, by + 2.0 * width, z_mid],
                                 [bx + run1, by + 2.0 * width, z_mid],
                             ],
-                            vec![[bx, by + width, z_bottom], [bx + run1, by + width, z_mid], [bx + run1 - run2, by + width, z_bottom + total_rise]],
                         ),
                         "-X" => (
                             [bx, by + width * 0.5, z_bottom],
@@ -1301,7 +1738,6 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                                 [bx - run1 - landing_depth, by + 2.0 * width, z_mid],
                                 [bx - run1, by + 2.0 * width, z_mid],
                             ],
-                            vec![[bx, by + width, z_bottom], [bx - run1, by + width, z_mid], [bx - run1 + run2, by + width, z_bottom + total_rise]],
                         ),
                         _ => ( // "+Y"
                             [bx + width * 0.5, by, z_bottom],
@@ -1314,7 +1750,6 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                                 [bx + 2.0 * width, by + run1 + landing_depth, z_mid],
                                 [bx, by + run1 + landing_depth, z_mid],
                             ],
-                            vec![[bx + width, by, z_bottom], [bx + width, by + run1, z_mid], [bx + width, by + run1 - run2, z_bottom + total_rise]],
                         ),
                     };
                     flights.push(ResolvedStairFlight {
@@ -1338,10 +1773,9 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         riser: r2,
                     });
                     landing_polygon = Some(lpoly);
-                    rail_waypoints = rw;
                 } else {
                     let n = total_risers.max(1);
-                    let run = n as f64 * tread;
+                    let run = if n > 1 { (n - 1) as f64 * tread } else { tread };
                     let r = total_rise / n as f64;
                     let (bx, by) = (pos_xy[0], pos_xy[1]);
                     let (ps, pe) = match orient.as_str() {
@@ -1360,13 +1794,13 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         tread,
                         riser: r,
                     });
-                    rail_waypoints = vec![ps, pe];
                 }
 
                 let resolved_railing = elem.extra.get("railing").and_then(|rv| {
                     let rh = rv.get("height").and_then(|v| v.as_f64()).unwrap_or(0.90);
                     let rtype = rv.get("type").and_then(|v| v.as_str()).unwrap_or("STEEL_HANDRAIL").to_string();
                     let layout = rv.get("layout").and_then(|v| v.as_str()).unwrap_or("SINGLE").to_string();
+                    let side = rv.get("side").and_then(|v| v.as_str()).unwrap_or("INNER");
                     let post_asset = rv.get("post_asset").and_then(|v| v.as_str()).map(|s| s.to_string());
                     let infill_type = rv.get("infill_type").and_then(|v| v.as_str()).map(|s| s.to_string());
                     let post_scale = rv.get("post_scale").and_then(|v| v.as_array()).and_then(|arr| {
@@ -1374,7 +1808,115 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                             Some([arr[0].as_f64().unwrap_or(1.0), arr[1].as_f64().unwrap_or(1.0), arr[2].as_f64().unwrap_or(1.0)])
                         } else { None }
                     });
-                    let (posts, rails) = resolve_railing_posts_and_rails(&rail_waypoints, rh, 1.20);
+
+                    let mut posts: Vec<([f64; 3], [f64; 3])> = Vec::new();
+                    let mut rails: Vec<([f64; 3], [f64; 3])> = Vec::new();
+                    let mut flight_top_endpoints: Vec<([f64; 3], [f64; 3])> = Vec::new();
+                    let (lat_x, lat_y) = if orient == "+X" || orient == "-X" {
+                        (0.0_f64, 1.0_f64)
+                    } else {
+                        (1.0_f64, 0.0_f64)
+                    };
+
+                    for (f_idx, fl) in flights.iter().enumerate() {
+                        let n_s = fl.n_risers;
+                        if n_s == 0 {
+                            continue;
+                        }
+                        let fdx = fl.end_point[0] - fl.start_point[0];
+                        let fdy = fl.end_point[1] - fl.start_point[1];
+                        let fhoriz = fdx.hypot(fdy).max(1e-9);
+                        let (ux, uy) = (fdx / fhoriz, fdy / fhoriz);
+                        let step_center = |s_idx: usize| -> [f64; 3] {
+                            let k = s_idx as f64 + 0.5;
+                            [
+                                fl.start_point[0] + k * fl.tread * ux,
+                                fl.start_point[1] + k * fl.tread * uy,
+                                fl.start_point[2] + k * fl.riser,
+                            ]
+                        };
+
+                        let is_return_flight = stair_type == "DOG_LEG" && f_idx == 1;
+                        let side_offsets: Vec<f64> = if layout == "DOUBLE" {
+                            vec![-fl.width / 2.0 + 0.05, fl.width / 2.0 - 0.05]
+                        } else if side == "OUTER" {
+                            let sign = if is_return_flight { 1.0 } else { -1.0 };
+                            vec![sign * (fl.width / 2.0 - 0.05)]
+                        } else {
+                            let sign = if is_return_flight { -1.0 } else { 1.0 };
+                            vec![sign * (fl.width / 2.0 - 0.05)]
+                        };
+
+                        let mut post_indices: Vec<usize> = vec![0];
+                        if n_s > 1 {
+                            let mut idx = 3usize;
+                            while idx < n_s - 1 {
+                                post_indices.push(idx);
+                                idx += 3;
+                            }
+                            post_indices.push(n_s - 1);
+                        }
+                        post_indices.sort_unstable();
+                        post_indices.dedup();
+
+                        let first_pos = step_center(0);
+                        let last_pos = step_center(n_s - 1);
+
+                        for &lat_off in &side_offsets {
+                            for &s_idx in &post_indices {
+                                let st_pos = step_center(s_idx);
+                                let p_base = [
+                                    st_pos[0] + lat_off * lat_x,
+                                    st_pos[1] + lat_off * lat_y,
+                                    st_pos[2] + fl.riser / 2.0,
+                                ];
+                                let p_top = [p_base[0], p_base[1], p_base[2] + rh];
+                                posts.push((p_base, p_top));
+                            }
+                            let p1_top = [
+                                first_pos[0] + lat_off * lat_x,
+                                first_pos[1] + lat_off * lat_y,
+                                first_pos[2] + fl.riser / 2.0 + rh,
+                            ];
+                            let p2_top = [
+                                last_pos[0] + lat_off * lat_x,
+                                last_pos[1] + lat_off * lat_y,
+                                last_pos[2] + fl.riser / 2.0 + rh,
+                            ];
+                            rails.push((p1_top, p2_top));
+                            if side_offsets.len() == 1 {
+                                flight_top_endpoints.push((p1_top, p2_top));
+                            }
+                        }
+                    }
+
+                    // Connect Flight 1 top handrail to Flight 2 bottom handrail via a landing corner post
+                    if stair_type == "DOG_LEG" && layout != "DOUBLE" && flight_top_endpoints.len() == 2 {
+                        let f1_end_top = flight_top_endpoints[0].1;
+                        let f2_start_top = flight_top_endpoints[1].0;
+                        let dir_y = if orient == "+Y" { 1.0 } else if orient == "-Y" { -1.0 } else { 0.0 };
+                        let dir_x = if orient == "+X" { 1.0 } else if orient == "-X" { -1.0 } else { 0.0 };
+                        let (p_turn_1, p_turn_2_top, p_turn_2_base) = if dir_y != 0.0 {
+                            let land_y = f1_end_top[1] + dir_y * tread;
+                            (
+                                [f1_end_top[0], land_y, f1_end_top[2]],
+                                [f2_start_top[0], land_y, f1_end_top[2]],
+                                [f2_start_top[0], land_y, f1_end_top[2] - rh],
+                            )
+                        } else {
+                            let land_x = f1_end_top[0] + dir_x * tread;
+                            (
+                                [land_x, f1_end_top[1], f1_end_top[2]],
+                                [land_x, f2_start_top[1], f1_end_top[2]],
+                                [land_x, f2_start_top[1], f1_end_top[2] - rh],
+                            )
+                        };
+                        posts.push((p_turn_2_base, p_turn_2_top));
+                        rails.push((f1_end_top, p_turn_1));
+                        rails.push((p_turn_1, p_turn_2_top));
+                        rails.push((p_turn_2_top, f2_start_top));
+                    }
+
                     Some(ResolvedRailing {
                         tag: format!("{}-Railing", tag),
                         predefined_type: rtype,
@@ -1644,6 +2186,105 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     position: [pos_xy[0], pos_xy[1], storey_elev + offset_z + sill],
                     thickness: elem.thickness.unwrap_or(0.15),
                     rotation_deg: elem.placement.as_ref().map(|p| p.rotation_deg).unwrap_or(0.0),
+                    frame_width: elem.frame_width.unwrap_or(0.05),
+                    operation_type: elem.operation_type.clone(),
+                });
+            }
+            "IfcPipeSegment" => {
+                let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
+                let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                let mut waypoints: Vec<[f64; 3]> = Vec::new();
+                let mut slope = 0.0;
+                if let Some(p) = &elem.placement {
+                    slope = p.slope.unwrap_or(0.0);
+                    if let Some(path) = &p.path {
+                        if path.len() >= 2 {
+                            for pt in path {
+                                if let (Some(x), Some(y)) = (pt.get("x").and_then(|v| v.as_f64()), pt.get("y").and_then(|v| v.as_f64())) {
+                                    let z = pt.get("z").and_then(|v| v.as_f64()).unwrap_or_else(|| {
+                                        storey_elev + pt.get("offset_z").and_then(|v| v.as_f64()).unwrap_or(0.0)
+                                    });
+                                    waypoints.push([x, y, z]);
+                                } else if let Some(g) = pt.get("grid") {
+                                    let xy = resolve_point2d(g, &manifest.grids);
+                                    let ox = pt.get("offset_x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    let oy = pt.get("offset_y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    let oz = pt.get("offset_z").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    waypoints.push([xy[0] + ox, xy[1] + oy, storey_elev + oz]);
+                                } else {
+                                    let oz = pt.get("offset_z").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    waypoints.push([0.0, 0.0, storey_elev + oz]);
+                                }
+                            }
+                        }
+                    }
+                    if waypoints.is_empty() {
+                        let p1_xy = if let Some(fp) = &p.from_pos {
+                            [fp.first().copied().unwrap_or(0.0), fp.get(1).copied().unwrap_or(0.0)]
+                        } else if let Some(fg) = &p.from_grid {
+                            resolve_point2d(fg, &manifest.grids)
+                        } else {
+                            [0.0, 0.0]
+                        };
+                        let p2_xy = if let Some(tp) = &p.to_pos {
+                            [tp.first().copied().unwrap_or(0.0), tp.get(1).copied().unwrap_or(0.0)]
+                        } else if let Some(tg) = &p.to_grid {
+                            resolve_point2d(tg, &manifest.grids)
+                        } else {
+                            p1_xy
+                        };
+                        let z1_pos = p.from_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(0.0);
+                        let z2_pos = p.to_pos.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(z1_pos);
+                        let fo = p.from_offset.unwrap_or([0.0, 0.0, 0.0]);
+                        let to = p.to_offset.unwrap_or([0.0, 0.0, 0.0]);
+                        let p1 = [p1_xy[0] + fo[0], p1_xy[1] + fo[1], storey_elev + z1_pos + fo[2]];
+                        let mut p2 = [p2_xy[0] + to[0], p2_xy[1] + to[1], storey_elev + z2_pos + to[2]];
+                        if slope != 0.0 {
+                            let dist_xy = (p2[0] - p1[0]).hypot(p2[1] - p1[1]);
+                            p2[2] -= dist_xy * slope;
+                        }
+                        let routing = p.routing.as_deref().unwrap_or("DIRECT");
+                        if !routing.eq_ignore_ascii_case("DIRECT") {
+                            waypoints = generate_orthogonal_waypoints(p1, p2, routing);
+                        } else {
+                            waypoints = vec![p1, p2];
+                        }
+                    }
+                } else {
+                    waypoints = vec![[0.0, 0.0, storey_elev], [0.0, 0.0, storey_elev]];
+                }
+                let total_length: f64 = waypoints
+                    .windows(2)
+                    .map(|w| {
+                        let dx = w[1][0] - w[0][0];
+                        let dy = w[1][1] - w[0][1];
+                        let dz = w[1][2] - w[0][2];
+                        (dx * dx + dy * dy + dz * dz).sqrt()
+                    })
+                    .sum();
+                let sys_type = elem
+                    .system_type
+                    .clone()
+                    .unwrap_or_else(|| "COLD_WATER".to_string());
+                let diam = elem
+                    .nominal_diameter
+                    .or_else(|| elem.profile.as_ref().and_then(|pr| pr.diameter))
+                    .unwrap_or(0.05);
+                let color = mep_pipe_color(&sys_type).to_string();
+                let start_point = *waypoints.first().unwrap_or(&[0.0, 0.0, storey_elev]);
+                let end_point = *waypoints.last().unwrap_or(&[0.0, 0.0, storey_elev]);
+                resolved.pipes.push(ResolvedPipeSegment {
+                    tag,
+                    storey: storey_id.to_string(),
+                    system_type: sys_type,
+                    nominal_diameter: diam,
+                    length: total_length,
+                    slope,
+                    start_point,
+                    end_point,
+                    waypoints,
+                    color,
+                    material,
                 });
             }
             _ => {
@@ -1699,6 +2340,11 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 let height = elem.height
                     .or_else(|| elem.dimensions.as_ref().and_then(|d| d.height))
                     .unwrap_or(thickness);
+                let fixture_type = elem
+                    .fixture_type
+                    .clone()
+                    .or_else(|| elem.terminal_type.clone());
+                let rotation_deg = elem.placement.as_ref().map(|p| p.effective_rotation_deg()).unwrap_or(0.0);
                 resolved.proxies.push(ResolvedProxy {
                     tag: tag.clone(),
                     name: elem.name.clone().unwrap_or(tag),
@@ -1712,10 +2358,17 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     elevation: storey_elev + offset_z,
                     thickness,
                     material,
+                    predefined_type: elem.predefined_type.clone(),
+                    fixture_type,
+                    fixture_name_th: elem.fixture_name_th.clone(),
+                    rotation_deg,
                 });
             }
         }
     }
+
+    apply_wall_roof_clipping(&mut resolved, &wall_clips);
+    deduplicate_stair_railing_posts(&mut resolved);
 
     resolved
 }
@@ -2080,7 +2733,7 @@ elements:
         assert_eq!(st.flights.len(), 2);
         assert!(st.landing_polygon.is_some());
         let st_rail = st.railing.as_ref().expect("stair railing");
-        assert_eq!(st_rail.rails.len(), 2);
+        assert_eq!(st_rail.rails.len(), 4);
         assert!(!st_rail.posts.is_empty());
 
         assert_eq!(resolved.railings.len(), 1);
@@ -2131,5 +2784,251 @@ elements:
         assert!((oe.rear - 0.0).abs() < 1e-6);
         assert!((oe.left - 0.6).abs() < 1e-6);
         assert!((oe.right - 0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_sloped_gable_walls_clip_to_roof_qto_and_step() {
+        let yaml = r#"
+project: { id: P-GABLE-604, name: "Sloped & Gable Wall Parity Test" }
+spatial_structure:
+  storeys:
+    - { id: FL1, name: FL1, elevation: 0.0, height: 3.0 }
+    - { id: FL2, name: FL2, elevation: 3.0, height: 3.0 }
+grids:
+  axes_x: { "X0": 0.0, "X3": 3.0, "X6": 6.0 }
+  axes_y: { "Y0": 0.0, "Y4": 4.0 }
+materials:
+  - { id: WALL_EXT_BRICK, name: "Brick Wall", category: masonry }
+  - { id: WALL_CONC, name: "Concrete Wall", category: concrete }
+  - { id: ROOF_TILE, name: "Roof Tile", category: finish }
+elements:
+  - class: IfcWall
+    tag: W-SLOPE
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    height_start: 1.0
+    height_end: 3.0
+    placement: { storey: FL1, from_grid: ["X0", "Y0"], to_grid: ["X6", "Y0"] }
+  - class: IfcWall
+    tag: W-GABLE
+    material: WALL_CONC
+    thickness: 0.15
+    top_profile: [[0.0, 0.5], [3.0, 2.5], [6.0, 0.5]]
+    placement: { storey: FL2, from_grid: ["X0", "Y0"], to_grid: ["X6", "Y0"] }
+  - class: IfcRoof
+    tag: ROOF-GABLE
+    material: ROOF_TILE
+    roof_type: GABLE
+    pitch_deg: 25.0
+    placement:
+      storey: FL2
+      offset_z: 0.30
+      overhang: 0.50
+      ridge_orientation: Y
+      boundary: [["X0", "Y0"], ["X6", "Y0"], ["X6", "Y4"], ["X0", "Y4"]]
+  - class: IfcWall
+    tag: W-AUTO-GABLE
+    material: WALL_EXT_BRICK
+    thickness: 0.15
+    clip_to_roof: "ROOF-GABLE"
+    placement: { storey: FL2, from_grid: ["X0", "Y4"], to_grid: ["X6", "Y4"] }
+  - class: IfcWall
+    tag: W-FLAT-PROFILE
+    material: WALL_CONC
+    thickness: 0.15
+    top_profile: [[0.0, 3.0], [6.0, 3.0]]
+    placement: { storey: FL1, from_grid: ["X0", "Y4"], to_grid: ["X6", "Y4"] }
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).expect("parse yaml");
+        let diag = crate::diagnostics::validate_manifest(&manifest);
+        assert!(diag.valid, "Expected valid manifest, got: {:?}", diag.diagnostics);
+
+        let resolved = resolve_manifest(&manifest);
+        assert_eq!(resolved.walls.len(), 4);
+
+        let w_slope = &resolved.walls[0];
+        assert_eq!(w_slope.top_profile.as_deref(), Some([[0.0, 1.0], [6.0, 3.0]].as_slice()));
+        assert!((w_slope.height - 3.0).abs() < 1e-6);
+
+        let w_gable = &resolved.walls[1];
+        assert_eq!(
+            w_gable.top_profile.as_deref(),
+            Some([[0.0, 0.5], [3.0, 2.5], [6.0, 0.5]].as_slice())
+        );
+        assert!((w_gable.height - 2.5).abs() < 1e-6);
+
+        let w_auto = &resolved.walls[2];
+        let auto_tp = w_auto.top_profile.as_ref().expect("clip_to_roof top_profile");
+        assert_eq!(auto_tp.len(), 3);
+        let pitch_rad = 25.0_f64.to_radians();
+        let expected_eave = 0.30 + 0.50 * pitch_rad.tan();
+        let expected_ridge = 0.30 + 3.50 * pitch_rad.tan();
+        assert!((auto_tp[0][1] - expected_eave).abs() < 1e-3);
+        assert!((auto_tp[1][0] - 3.0).abs() < 1e-3);
+        assert!((auto_tp[1][1] - expected_ridge).abs() < 1e-3);
+        assert!((auto_tp[2][1] - expected_eave).abs() < 1e-3);
+
+        // Trapezoidal QTO area check
+        let qto = crate::qto::calculate_qto(&resolved);
+        let q_slope = qto.items.iter().find(|i| i.tag == "W-SLOPE").unwrap();
+        assert!((q_slope.area_m2 - 12.0).abs() < 1e-5);
+        let q_gable = qto.items.iter().find(|i| i.tag == "W-GABLE").unwrap();
+        assert!((q_gable.area_m2 - 9.0).abs() < 1e-5);
+        assert!((q_gable.concrete_m3 - 9.0 * 0.15).abs() < 1e-5);
+
+        // STEP output: sloped walls use IFCARBITRARYCLOSEDPROFILEDEF('WallProfile'), flat profile keeps IFCRECTANGLEPROFILEDEF
+        let step = compile_to_native_ifc4(&resolved);
+        let arb_wall_count = step.matches("IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,'WallProfile'").count();
+        assert_eq!(arb_wall_count, 3, "Expected 3 sloped walls using IfcArbitraryClosedProfileDef");
+        assert!(step.contains("IFCRECTANGLEPROFILEDEF(.AREA.,'WallProfile'"));
+    }
+
+    #[test]
+    fn test_stair_railing_posts_flip_corner_and_dedup() {
+        let yaml = r#"
+project: { id: P-STAIR-604, name: "Stair Railing Enhancements Test" }
+spatial_structure:
+  storeys:
+    - { id: FL1, name: FL1, elevation: 0.0, height: 3.0 }
+    - { id: FL2, name: FL2, elevation: 3.0, height: 3.0 }
+grids:
+  axes_x: { "1": 0.0, "2": 5.0 }
+  axes_y: { "A": 0.0, "B": 5.0 }
+materials:
+  - { id: MAT_CONC, name: "Concrete", category: concrete }
+  - { id: STEEL, name: "Steel", category: steel }
+elements:
+  - class: IfcStair
+    tag: ST-DOG
+    material: MAT_CONC
+    stair_type: DOG_LEG
+    width: 1.0
+    waist_thickness: 0.15
+    flight_steps: [8, 8]
+    tread_depth: 0.25
+    placement: { grid_anchor: ["1", "A"], from_storey: FL1, to_storey: FL2, orientation: "+Y" }
+    railing: { height: 0.90, type: STEEL_HANDRAIL, side: INNER, layout: SINGLE }
+  - class: IfcRailing
+    tag: GR-TOP
+    material: STEEL
+    height: 0.90
+    post_spacing: 1.0
+    placement:
+      storey: FL2
+      from_grid: ["1", "A"]
+      to_grid: ["1", "A"]
+      from_offset: [1.05, -0.125, 0.0]
+      to_offset: [1.05, -1.125, 0.0]
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).expect("parse yaml");
+        let resolved = resolve_manifest(&manifest);
+        let st = &resolved.stairs[0];
+        let rail = st.railing.as_ref().expect("stair railing");
+
+        // 2 flight handrails + 3 landing turn segments = 5 rails
+        assert_eq!(rail.rails.len(), 5, "Expected 2 flight rails + 3 landing turn rails");
+
+        // Verify deduplication removed the F2 top post that coincided with GR-TOP at [1.05, -0.125, 3.0]
+        let has_dup_post = rail.posts.iter().any(|(pb, _)| {
+            (pb[0] - 1.05).abs() < 0.03 && (pb[1] - (-0.125)).abs() < 0.03 && (pb[2] - 3.0).abs() < 0.05
+        });
+        assert!(!has_dup_post, "Coincident stair railing post should be deduplicated");
+        assert_eq!(rail.posts.len(), 8);
+
+        // Without separate IfcRailing: 8 steps -> indices [0, 3, 6, 7] = 4 posts per flight * 2 + 1 landing corner = 9 posts
+        let mut no_railing_manifest = manifest.clone();
+        no_railing_manifest.elements.pop();
+        let resolved_no_dedup = resolve_manifest(&no_railing_manifest);
+        let rail_no_dedup = resolved_no_dedup.stairs[0].railing.as_ref().unwrap();
+        assert_eq!(rail_no_dedup.posts.len(), 9);
+        assert_eq!(rail_no_dedup.rails.len(), 5);
+        // Check Flight 1 posts at x = 0.5 + (0.5 - 0.05) = 0.95 and Flight 2 posts at x = 1.5 - (0.5 - 0.05) = 1.05
+        let f1_posts_x: Vec<f64> = rail_no_dedup.posts[0..4].iter().map(|(pb, _)| pb[0]).collect();
+        let f2_posts_x: Vec<f64> = rail_no_dedup.posts[4..8].iter().map(|(pb, _)| pb[0]).collect();
+        assert!(f1_posts_x.iter().all(|&x| (x - 0.95).abs() < 1e-6));
+        assert!(f2_posts_x.iter().all(|&x| (x - 1.05).abs() < 1e-6));
+    }
+
+    #[test]
+    fn test_pipe_gutter_window_and_sanitary_ir() {
+        let yaml = r#"
+project: { id: P-604-VIEW, name: "Gutter, Window & Sanitary IR Test" }
+spatial_structure:
+  storeys:
+    - { id: FL1, name: FL1, elevation: 0.0, height: 3.0 }
+grids:
+  axes_x: { "X0": 0.0, "X6": 6.0 }
+  axes_y: { "Y0": 0.0, "Y4": 4.0 }
+materials:
+  - { id: WALL_MAT, name: "Brick", category: masonry }
+  - { id: PVC, name: "PVC", category: finish }
+elements:
+  - class: IfcWall
+    tag: W1
+    material: WALL_MAT
+    thickness: 0.15
+    placement: { storey: FL1, from_grid: ["X0", "Y0"], to_grid: ["X6", "Y0"] }
+    children:
+      - class: IfcWindow
+        tag: WIN-DBL
+        operation_type: DOUBLE_PANEL_VERTICAL
+        frame_width: 0.06
+        dimensions: { width: 1.8, height: 1.5 }
+        sill_height: 0.9
+        offset_distance: 2.0
+      - class: IfcWindow
+        tag: WIN-VOID
+        operation_type: VOID_OPENING
+        dimensions: { width: 0.3, height: 0.3 }
+        sill_height: 2.1
+        offset_distance: 4.5
+  - class: IfcPipeSegment
+    tag: GUTTER-WEST
+    system_type: DRAINAGE
+    material: PVC
+    nominal_diameter: 0.40
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y4"]
+      slope: 0.005
+  - class: IfcSanitaryTerminal
+    tag: SAN-KIT-SINK
+    name: "Kitchen Sink"
+    terminal_type: SINK
+    predefined_type: SINK
+    fixture_type: KITCHEN_SINK
+    fixture_name_th: "อ่างล้างจาน"
+    material: PVC
+    dimensions: { width: 0.78, depth: 0.46, height: 0.22 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 1.0, offset_y: 1.0, offset_z: 0.85, rotation: 90 }
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).expect("parse yaml");
+        let resolved = resolve_manifest(&manifest);
+
+        assert_eq!(resolved.openings.len(), 2);
+        let win_dbl = &resolved.openings[0];
+        assert_eq!(win_dbl.operation_type.as_deref(), Some("DOUBLE_PANEL_VERTICAL"));
+        assert!((win_dbl.frame_width - 0.06).abs() < 1e-6);
+        let win_void = &resolved.openings[1];
+        assert_eq!(win_void.operation_type.as_deref(), Some("VOID_OPENING"));
+
+        assert_eq!(resolved.pipes.len(), 1);
+        let g = &resolved.pipes[0];
+        assert_eq!(g.tag, "GUTTER-WEST");
+        assert!((g.nominal_diameter - 0.40).abs() < 1e-6);
+        assert!((g.end_point[2] - (-0.02)).abs() < 1e-6);
+
+        assert_eq!(resolved.proxies.len(), 1);
+        let san = &resolved.proxies[0];
+        assert_eq!(san.fixture_type.as_deref(), Some("KITCHEN_SINK"));
+        assert_eq!(san.predefined_type.as_deref(), Some("SINK"));
+        assert_eq!(san.fixture_name_th.as_deref(), Some("อ่างล้างจาน"));
+        assert!((san.rotation_deg - 90.0).abs() < 1e-6);
+
+        let ir_json = crate::ir::to_json_ir_string(&resolved, false).expect("IR JSON");
+        assert!(ir_json.contains("DOUBLE_PANEL_VERTICAL"));
+        assert!(ir_json.contains("GUTTER-WEST"));
+        assert!(ir_json.contains("KITCHEN_SINK"));
     }
 }
