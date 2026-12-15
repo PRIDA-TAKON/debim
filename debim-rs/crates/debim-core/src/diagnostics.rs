@@ -69,6 +69,68 @@ const KNOWN_ELEMENT_CLASSES: &[&str] = &[
     "IfcFacilityPart",
     "IfcRoadPart",
     "IfcCustomElement",
+    "IfcDistributionChamber",
+    // IFC4 Distribution / MEP classes (parity with schema.py IFC4_DISTRIBUTION_CLASSES)
+    "IfcActuator",
+    "IfcAirTerminalBox",
+    "IfcAirToAirHeatRecovery",
+    "IfcAlarm",
+    "IfcAudioVisualAppliance",
+    "IfcBoiler",
+    "IfcBurner",
+    "IfcCableCarrierFitting",
+    "IfcCableFitting",
+    "IfcCableSegment",
+    "IfcChiller",
+    "IfcCoil",
+    "IfcCommunicationsAppliance",
+    "IfcCompressor",
+    "IfcCondenser",
+    "IfcController",
+    "IfcCooledBeam",
+    "IfcCoolingTower",
+    "IfcDuctFitting",
+    "IfcDuctSilencer",
+    "IfcElectricAppliance",
+    "IfcElectricFlowStorageDevice",
+    "IfcElectricGenerator",
+    "IfcElectricMotor",
+    "IfcElectricTimeControl",
+    "IfcEngine",
+    "IfcEvaporativeCooler",
+    "IfcEvaporator",
+    "IfcFan",
+    "IfcFilter",
+    "IfcFireSuppressionTerminal",
+    "IfcFlowInstrument",
+    "IfcFlowMeter",
+    "IfcHeatExchanger",
+    "IfcHumidifier",
+    "IfcInterceptor",
+    "IfcJunctionBox",
+    "IfcLamp",
+    "IfcMedicalDevice",
+    "IfcMotorConnection",
+    "IfcPipeFitting",
+    "IfcProtectiveDevice",
+    "IfcProtectiveDeviceTrippingUnit",
+    "IfcPump",
+    "IfcSensor",
+    "IfcSolarDevice",
+    "IfcSpaceHeater",
+    "IfcStackTerminal",
+    "IfcTank",
+    "IfcTransformer",
+    "IfcTubeBundle",
+    "IfcUnitaryControlElement",
+    "IfcValve",
+    "IfcDistributionControlElement",
+    "IfcDistributionElement",
+    "IfcFlowFitting",
+    "IfcFlowSegment",
+    "IfcFlowStorageDevice",
+    "IfcFlowTerminal",
+    "IfcFlowTreatmentDevice",
     "ComponentInstance",
     "Component",
     "IfcElementAssembly",
@@ -1211,5 +1273,64 @@ elements:
         assert_eq!(rep.error_count, 1);
         assert_eq!(rep.diagnostics[0].code, "E001_YAML_SYNTAX");
         assert!(rep.diagnostics[0].line.is_some());
+    }
+
+    #[test]
+    fn test_mep_ifc4_classes_accepted() {
+        let yaml = r#"
+project:
+  name: MEP Test
+grids:
+  axes_x:
+    "1": 0.0
+  axes_y:
+    "A": 0.0
+storeys:
+  - id: L1
+    name: Level 1
+    elevation: 0.0
+    height: 3.0
+elements:
+  - class: IfcSanitaryTerminal
+    tag: WC-L1
+    placement: { storey: L1, pos: [1.0, 1.0, 0.0] }
+  - class: IfcPipeSegment
+    tag: P-01
+    placement: { storey: L1, start: [0.0, 0.0, 0.5], end: [1.0, 0.0, 0.5] }
+  - class: IfcElectricDistributionBoard
+    tag: DB-MAIN
+    placement: { storey: L1, pos: [0.5, 0.5, 1.5] }
+  - class: IfcLightFixture
+    tag: LF-01
+    placement: { storey: L1, pos: [2.0, 2.0, 2.8] }
+  - class: IfcOutlet
+    tag: OUT-01
+    placement: { storey: L1, pos: [0.2, 0.0, 0.3] }
+  - class: IfcSwitchingDevice
+    tag: SW-01
+    placement: { storey: L1, pos: [0.2, 0.5, 1.2] }
+  - class: IfcUnitaryEquipment
+    tag: AC-01
+    placement: { storey: L1, pos: [2.5, 2.5, 2.4] }
+  - class: IfcFlowMovingDevice
+    tag: PUMP-01
+    placement: { storey: L1, pos: [3.0, 0.0, 0.0] }
+  - class: IfcDistributionChamberElement
+    tag: MH-01
+    placement: { storey: L1, pos: [4.0, 0.0, -0.5] }
+  - class: IfcPump
+    tag: PUMP-02
+    placement: { storey: L1, pos: [3.5, 0.0, 0.0] }
+  - class: IfcValve
+    tag: VLV-01
+    placement: { storey: L1, pos: [3.2, 0.0, 0.2] }
+"#;
+        let rep = validate_yaml_str(yaml, false);
+        let e113: Vec<_> = rep
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "E113_UNKNOWN_ELEMENT_CLASS")
+            .collect();
+        assert!(e113.is_empty(), "Unexpected E113 diagnostics: {:?}", e113);
     }
 }

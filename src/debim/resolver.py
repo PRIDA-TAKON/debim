@@ -2392,6 +2392,19 @@ class SpatialResolver:
 
         raise ValueError(f"Grid {axis_label} axis '{s}' not found in manifest grids.")
 
+    def _resolve_grid_coord(self, expr: Union[str, float], is_x: bool) -> float:
+        axes = self.axes_x if is_x else self.axes_y
+        if isinstance(expr, (int, float)) and not isinstance(expr, bool):
+            if isinstance(expr, float) or str(expr) not in axes:
+                return float(expr)
+        return self.parse_coordinate_expression(str(expr), is_x=is_x)
+
+    def get_grid_x(self, gx_expr: Union[str, float]) -> float:
+        return self._resolve_grid_coord(gx_expr, is_x=True)
+
+    def get_grid_y(self, gy_expr: Union[str, float]) -> float:
+        return self._resolve_grid_coord(gy_expr, is_x=False)
+
     def get_grid_xy(self, grid_ref: Tuple[Union[str, float], Union[str, float]]) -> Tuple[float, float]:
         gx_expr, gy_expr = grid_ref
         if (
@@ -2406,17 +2419,7 @@ class SpatialResolver:
             )
         ):
             return (float(gx_expr), float(gy_expr))
-        x = (
-            float(gx_expr)
-            if isinstance(gx_expr, (int, float)) and not isinstance(gx_expr, bool) and str(gx_expr) not in self.axes_x
-            else self.parse_coordinate_expression(str(gx_expr), is_x=True)
-        )
-        y = (
-            float(gy_expr)
-            if isinstance(gy_expr, (int, float)) and not isinstance(gy_expr, bool) and str(gy_expr) not in self.axes_y
-            else self.parse_coordinate_expression(str(gy_expr), is_x=False)
-        )
-        return (x, y)
+        return (self.get_grid_x(gx_expr), self.get_grid_y(gy_expr))
 
     def get_storey(self, storey_id: str) -> Storey:
         if storey_id not in self.storeys:
@@ -2472,7 +2475,7 @@ class SpatialResolver:
             z2 = col.placement.top_elevation + ot[2]
         elif col.placement.height is not None:
             z2 = z1 + col.placement.height + ot[2]
-        elif top_s:
+        elif top_s and (not base_s or col.placement.top_storey != col.placement.base_storey):
             z2 = top_s.elevation + ot[2]
         elif base_s:
             z2 = z1 + base_s.height + ot[2]

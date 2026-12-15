@@ -21,6 +21,7 @@ from debim.resolver import (
     ResolvedBridge,
     ResolvedBridgePart,
     ResolvedCableCarrierSegment,
+    ResolvedChimney,
     ResolvedColumn,
     ResolvedCovering,
     ResolvedCurtainWall,
@@ -34,12 +35,14 @@ from debim.resolver import (
     ResolvedEarthworksCut,
     ResolvedEarthworksFill,
     ResolvedElement,
+    ResolvedEnergyConversionDevice,
     ResolvedGeotechnicalStratum,
     ResolvedSoil,
     ResolvedMarinePart,
     ResolvedMooringDevice,
     ResolvedNavigationElement,
     ResolvedFlowController,
+    ResolvedFlowMovingDevice,
     ResolvedFooting,
     ResolvedFurniture,
     ResolvedImpactProtectionDevice,
@@ -2524,6 +2527,35 @@ def calculate_element_qto(
                 count=1,
                 dimensions=resolved.dimensions,
                 capacity=resolved.cooling_capacity_btu,
+            ),
+        )
+
+    elif isinstance(resolved, (ResolvedFlowMovingDevice, ResolvedEnergyConversionDevice, ResolvedChimney)):
+        elem = resolved.element
+        predef = getattr(elem, "predefined_type", None) or resolved.ifc_class
+        if isinstance(resolved, ResolvedFlowMovingDevice):
+            sys_type = "PLUMBING"
+        elif isinstance(resolved, ResolvedEnergyConversionDevice):
+            sys_type = "HVAC"
+        else:
+            sys_type = "ARCH"
+        w, _d, h = resolved.dimensions
+        return ElementQTO(
+            tag=tag,
+            element_class=resolved.ifc_class,
+            material=getattr(elem, "material", None),
+            concrete_volume=0.0,
+            formwork_area=0.0,
+            rebar_weights={},
+            total_rebar_weight=0.0,
+            mep=MepQTO(
+                system_type=sys_type,
+                fixture_type=predef,
+                count=1,
+                dimensions=resolved.dimensions,
+                width=w,
+                height=h,
+                predefined_type=getattr(elem, "predefined_type", None),
             ),
         )
 

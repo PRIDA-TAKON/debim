@@ -452,6 +452,16 @@ def _import_ifc_rust_hybrid(
 
     from debim.loader import coerce_manifest_string_fields
     coerce_manifest_string_fields(manifest_dict)
+    raw_storeys = (manifest_dict.get("spatial_structure") or {}).get("storeys")
+    if isinstance(raw_storeys, list) and len(raw_storeys) > 1:
+        sorted_st = sorted(
+            (s for s in raw_storeys if isinstance(s, dict) and s.get("elevation") is not None),
+            key=lambda s: float(s["elevation"]),
+        )
+        for i in range(len(sorted_st) - 1):
+            delta = round(float(sorted_st[i + 1]["elevation"]) - float(sorted_st[i]["elevation"]), 3)
+            if delta > 0 and sorted_st[i].get("height") in (None, 3.5):
+                sorted_st[i]["height"] = delta
     return ProjectManifest.model_validate(manifest_dict)
 
 
@@ -563,6 +573,12 @@ def import_ifc_to_manifest(
             )
             storey_id_by_name[s_name] = s_id
             storey_elevation_by_id[s_id] = round_elev
+        # Compute storey-to-storey heights from sorted elevations (keep 3.5m fallback for top storey)
+        sorted_storeys = sorted(storeys, key=lambda st: st.elevation)
+        for i in range(len(sorted_storeys) - 1):
+            delta = round(sorted_storeys[i + 1].elevation - sorted_storeys[i].elevation, 3)
+            if delta > 0:
+                sorted_storeys[i].height = delta
     else:
         storeys.append(Storey(id="GL", name="Ground Floor", elevation=0.0, height=3.5))
         storey_id_by_name["Ground Floor"] = "GL"
