@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::Instant;
 
 const VIEWER_HTML_TEMPLATE: &str = include_str!("../../../../../src/debim/templates/viewer_3d.html");
+const LOWPOLY_PRIMITIVES_JS: &str = include_str!("../../../../../src/debim/templates/lowpoly_primitives.js");
 
 pub fn execute_view(manifest_path: &Path, output_path: &Path) -> Result<(), String> {
     let t0 = Instant::now();
@@ -21,6 +22,7 @@ pub fn execute_view(manifest_path: &Path, output_path: &Path) -> Result<(), Stri
 
     let html = VIEWER_HTML_TEMPLATE
         .replace("__PROJECT_NAME__", &resolved.project_name)
+        .replace("__LOWPOLY_PRIMITIVES_JS__", LOWPOLY_PRIMITIVES_JS)
         .replace("__IR_JSON__", &ir_json);
 
     if let Some(parent) = output_path.parent() {

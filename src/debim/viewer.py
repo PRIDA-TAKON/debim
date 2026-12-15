@@ -3381,6 +3381,9 @@ def generate_viewer_html(
         "facade": facade_data,
     }, indent=2, ensure_ascii=False)
 
+    lowpoly_js_path = Path(__file__).parent / "templates" / "lowpoly_primitives.js"
+    lowpoly_js = lowpoly_js_path.read_text(encoding="utf-8") if lowpoly_js_path.exists() else ""
+
     html_content = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -3733,6 +3736,8 @@ def generate_viewer_html(
         const container = document.getElementById('canvas-container');
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x1a1a1e);
+        {lowpoly_js}
+        const debimLowPoly = typeof createDebimLowPolyFactory === 'function' ? createDebimLowPolyFactory(THREE, {{ upAxis: 'Z', showEdges: true }}) : null;
 
         if (THREE.Object3D.DefaultUp) {{
             THREE.Object3D.DefaultUp.set(0, 0, 1);
@@ -4726,117 +4731,13 @@ def generate_viewer_html(
                 return;
             }} else if (data.class === "IfcSanitaryTerminal") {{
                 const w = dim.width || 0.5, d = dim.depth || 0.5, h = dim.height || 0.5;
-                const ft = ((data.fixture_type || data.predefined_type || data.tag || "") + " " + (data.fixture_name_th || "")).toUpperCase();
-                const sanGroup = new THREE.Group();
-                const ceramicMat = new THREE.MeshStandardMaterial({{ color: 0xffffff, roughness: 0.25, metalness: 0.05 }});
-                const chromeMat = new THREE.MeshStandardMaterial({{ color: 0xcbd5e1, roughness: 0.2, metalness: 0.75 }});
-                const edgeMat = new THREE.LineBasicMaterial({{ color: 0x475569, transparent: true, opacity: 0.45 }});
-
-                function addSanPart(geom, mat, px, py, pz) {{
-                    const m = new THREE.Mesh(geom, mat);
-                    m.position.set(px, py, pz);
-                    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom), edgeMat));
-                    sanGroup.add(m);
-                }}
-
-                if (ft.includes("WATER") || ft.includes("CLOSET") || ft.includes("WC")) {{
-                    // Low-poly One-Piece Skirted Toilet (Z-up, matched to 720x404x675mm spec)
-                    const seatH = h * 0.578; // 390 / 675
-                    const rearX = -w * 0.50;
-                    const frontX = w * 0.50;
-                    const midX = -w * 0.12;
-                    const halfD = d * 0.50;
-
-                    // 1. U-shaped skirted bowl body (extruded Z=0..seatH)
-                    const uShape = new THREE.Shape();
-                    uShape.moveTo(midX, -halfD * 0.96);
-                    uShape.lineTo(w * 0.18, -halfD * 0.92);
-                    uShape.lineTo(w * 0.38, -halfD * 0.72);
-                    uShape.lineTo(frontX, -halfD * 0.35);
-                    uShape.lineTo(frontX, halfD * 0.35);
-                    uShape.lineTo(w * 0.38, halfD * 0.72);
-                    uShape.lineTo(w * 0.18, halfD * 0.92);
-                    uShape.lineTo(midX, halfD * 0.96);
-                    uShape.closePath();
-
-                    const bowlGeom = new THREE.ExtrudeGeometry(uShape, {{ depth: seatH, bevelEnabled: false }});
-                    addSanPart(bowlGeom, ceramicMat, 0, 0, -h * 0.50);
-
-                    // 2. Seat & lid (thin U-shape on top of bowl)
-                    const lidGeom = new THREE.ExtrudeGeometry(uShape, {{ depth: Math.max(0.025, h * 0.045), bevelEnabled: false }});
-                    lidGeom.scale(0.95, 0.92, 1.0);
-                    addSanPart(lidGeom, ceramicMat, w * 0.01, 0, -h * 0.50 + seatH);
-
-                    // 3. One-piece rear cistern/tank + top cap
-                    const tankW = w * 0.36;
-                    const tankH = h * 0.96;
-                    addSanPart(new THREE.BoxGeometry(tankW, d, tankH), ceramicMat, rearX + tankW * 0.5, 0, -h * 0.50 + tankH * 0.5);
-                    addSanPart(new THREE.BoxGeometry(tankW * 1.02, d * 1.02, h * 0.04), ceramicMat, rearX + tankW * 0.5, 0, h * 0.48);
-
-                    // 4. Chrome flush buttons (top + side)
-                    addSanPart(new THREE.BoxGeometry(0.045, 0.045, 0.015), chromeMat, rearX + tankW * 0.5, 0, h * 0.505);
-                    addSanPart(new THREE.BoxGeometry(0.025, 0.015, 0.025), chromeMat, rearX + tankW * 0.45, -d * 0.505, h * 0.38);
-                }} else if (ft.includes("BASIN") || ft.includes("LAVATORY") || ft.includes("SINK")) {{
-                    // Low-poly Recessed Wall-Hung Washbasin (Z-up): rim with offset cutout + recessed bowl floor + drain + L-faucet
-                    const rimH = h * 0.44;
-                    const floorT = h * 0.16;
-                    const rimSide = Math.min(0.05, d * 0.12);
-                    const rimFront = Math.min(0.05, w * 0.12);
-                    const rimBack = Math.min(0.11, w * 0.26);
-
-                    const outer = new THREE.Shape();
-                    outer.moveTo(-w * 0.48, -d * 0.48);
-                    outer.lineTo( w * 0.48, -d * 0.48);
-                    outer.lineTo( w * 0.48,  d * 0.48);
-                    outer.lineTo(-w * 0.48,  d * 0.48);
-                    outer.closePath();
-
-                    const hole = new THREE.Path();
-                    const hx0 = -w * 0.48 + rimBack;
-                    const hx1 =  w * 0.48 - rimFront;
-                    const hy0 = -d * 0.48 + rimSide;
-                    const hy1 =  d * 0.48 - rimSide;
-                    hole.moveTo(hx0, hy0);
-                    hole.lineTo(hx0, hy1);
-                    hole.lineTo(hx1, hy1);
-                    hole.lineTo(hx1, hy0);
-                    hole.closePath();
-                    outer.holes.push(hole);
-
-                    // 1. Recessed rim wall
-                    const rimGeom = new THREE.ExtrudeGeometry(outer, {{ depth: rimH, bevelEnabled: false }});
-                    addSanPart(rimGeom, ceramicMat, 0, 0, -h * 0.30);
-
-                    // 2. Basin floor (recessed below rim) + chrome drain
-                    addSanPart(new THREE.BoxGeometry(w * 0.92, d * 0.92, floorT), ceramicMat, 0, 0, -h * 0.30 - floorT * 0.5);
-                    const drain = new THREE.CylinderGeometry(0.022, 0.022, 0.008, 8);
-                    drain.rotateX(Math.PI / 2);
-                    addSanPart(drain, chromeMat, (hx0 + hx1) * 0.5, 0, -h * 0.30 + 0.004);
-
-                    // 3. Chrome L-faucet on rear deck
-                    const tapX = -w * 0.48 + rimBack * 0.5;
-                    const tapStem = new THREE.CylinderGeometry(0.016, 0.020, h * 0.36, 8);
-                    tapStem.rotateX(Math.PI / 2);
-                    addSanPart(tapStem, chromeMat, tapX, 0, -h * 0.30 + rimH + h * 0.18);
-                    addSanPart(new THREE.BoxGeometry(w * 0.24, 0.030, 0.026), chromeMat, tapX + w * 0.10, 0, -h * 0.30 + rimH + h * 0.35);
-                }} else if (ft.includes("SHOWER")) {{
-                    // Low-poly Shower (Z-up): riser pipe + mixer + top arm + 8-sided shower head
-                    const riser = new THREE.CylinderGeometry(0.015, 0.015, h * 0.92, 8);
-                    riser.rotateX(Math.PI / 2);
-                    addSanPart(riser, chromeMat, -w * 0.38, 0, -h * 0.02);
-                    addSanPart(new THREE.BoxGeometry(0.08, d * 0.65, 0.08), chromeMat, -w * 0.36, 0, -h * 0.42);
-                    addSanPart(new THREE.BoxGeometry(w * 0.72, 0.03, 0.03), chromeMat, -w * 0.02, 0, h * 0.44);
-                    const head = new THREE.CylinderGeometry(Math.min(w, 0.12), Math.min(w, 0.12), 0.04, 8);
-                    head.rotateX(Math.PI / 2);
-                    addSanPart(head, chromeMat, w * 0.30, 0, h * 0.40);
-                }} else if (ft.includes("BIDET")) {{
-                    // Low-poly Bidet Spray (Z-up)
-                    addSanPart(new THREE.BoxGeometry(w * 0.5, d * 0.45, h * 0.45), chromeMat, -w * 0.2, 0, 0);
-                    const nozzle = new THREE.CylinderGeometry(0.018, 0.014, h * 0.7, 8);
-                    nozzle.rotateX(Math.PI / 2);
-                    addSanPart(nozzle, chromeMat, w * 0.15, 0, 0);
+                const ft = ((data.fixture_type || data.predefined_type || data.tag || "") + " " + (data.fixture_name_th || "")).trim();
+                let sanGroup;
+                if (debimLowPoly) {{
+                    sanGroup = debimLowPoly.createSanitary(ft, w, d, h);
                 }} else {{
-                    addSanPart(new THREE.BoxGeometry(w, d, h), ceramicMat, 0, 0, 0);
+                    sanGroup = new THREE.Group();
+                    sanGroup.add(new THREE.Mesh(new THREE.BoxGeometry(w, d, h), new THREE.MeshStandardMaterial({{ color: 0xffffff }})));
                 }}
 
                 if (data.position) sanGroup.position.set(...data.position);
