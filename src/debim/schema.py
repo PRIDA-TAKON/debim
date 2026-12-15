@@ -2713,6 +2713,11 @@ class IfcSwitchingDevice(BaseModel):
     ports: Optional[List[IfcDistributionPort]] = Field(default_factory=list)
     layer: Optional[str] = None
 
+    @model_validator(mode="after")
+    def resolve_switch_gangs(self) -> "IfcSwitchingDevice":
+        self.gangs = max(1, min(4, int(self.gangs or 1)))
+        return self
+
 
 class IfcOutlet(BaseModel):
     class_: Literal["IfcOutlet"] = Field(alias="class", default="IfcOutlet")
@@ -2725,11 +2730,13 @@ class IfcOutlet(BaseModel):
     height: float = 0.0
     placement: TerminalPlacement
     dimensions: Optional[TerminalDimensions] = None
+    gangs: int = 1
     ports: Optional[List[IfcDistributionPort]] = Field(default_factory=list)
     layer: Optional[str] = None
 
     @model_validator(mode="after")
     def resolve_outlet_fields(self) -> "IfcOutlet":
+        self.gangs = max(1, min(4, int(self.gangs or 1)))
         if not self.predefined_type:
             ot = str(self.outlet_type).upper()
             if ot in ("DUPLEX_GROUNDED", "WATERPROOF", "HIGH_POWER", "POWEROUTLET"):
@@ -2993,6 +3000,7 @@ CoveringType = Literal["CEILING", "FLOORING", "SKIRTING", "CLADDING", "ROOFING",
 
 class CoveringPlacement(BaseModel):
     boundary: Optional[List[Tuple[str, str]]] = None  # Grid intersection polygon
+    boundary_points: Optional[List[Tuple[float, float]]] = None  # Explicit (X, Y) polygon coordinates in meters
     storey: str
     offset_z: float = 0.0  # Mounting elevation above storey level
     area: Optional[float] = None  # Explicit area in m² if boundary not given

@@ -151,6 +151,58 @@ materials:
     name: "Granitto Wall Tile 30x60cm (กระเบื้องแกรนิตโต้ผนัง 30x60 ซม.)"
     category: "finish"
     unit_cost_ref: "MAT-TILE-GRANITO-30X60"
+  - id: "GYPSUM_CEILING_9MM"
+    name: "Gypsum Board 9mm + Pre-fab Galvanized Steel Frame + Interior Paint (ฝ้าเพดานยิปซั่มบอร์ด 9 มม. โครงเหล็กชุบสังกะสีสำเร็จรูป ทาสีภายใน)"
+    category: "finish"
+    unit_cost_ref: "MAT-CEILING-GYPSUM-9MM"
+  - id: "GYPSUM_CEILING_9MM_MR"
+    name: "Moisture-Resistant Gypsum Board 9mm + Pre-fab Galvanized Steel Frame + Interior Paint (ฝ้าเพดานยิปซั่มบอร์ดทนชื้น 9 มม. โครงเหล็กชุบสังกะสีสำเร็จรูป ทาสีภายใน)"
+    category: "finish"
+    unit_cost_ref: "MAT-CEILING-GYPSUM-MR-9MM"
+  - id: "LED_DOWNLIGHT"
+    name: "Recessed LED Downlight Fixture (โคมไฟดาวไลท์ฝังฝ้าเพดาน)"
+    category: "electrical"
+    unit_cost_ref: "MAT-ELEC-DOWNLIGHT"
+  - id: "WOOD_FURNITURE"
+    name: "Wood / Engineered Wood Furniture (เฟอร์นิเจอร์ไม้)"
+    category: "furniture"
+    unit_cost_ref: "MAT-FURN-WOOD"
+  - id: "UPHOLSTERY_FABRIC"
+    name: "Fabric Upholstered Sofa / Bed (เฟอร์นิเจอร์บุผ้า)"
+    category: "furniture"
+    unit_cost_ref: "MAT-FURN-FABRIC"
+  - id: "KITCHEN_COUNTER_MAT"
+    name: "L-Shaped Kitchen Counter & Granite Top (เคาน์เตอร์ครัวรูปตัวแอล)"
+    category: "furniture"
+    unit_cost_ref: "MAT-KITCHEN-COUNTER"
+  - id: "PE_WATER_TANK"
+    name: "Prefabricated PE Water Storage Tank 1500L (ถังเก็บน้ำสำเร็จรูป 1500 ลิตร)"
+    category: "plumbing"
+    unit_cost_ref: "MAT-TANK-PE-1500L"
+  - id: "STAINLESS_SINK"
+    name: "Stainless Steel Drop-In Kitchen Sink (อ่างล้างจานสแตนเลส)"
+    category: "plumbing"
+    unit_cost_ref: "MAT-SINK-SS"
+  - id: "STAINLESS_STEEL"
+    name: "Stainless Steel Grade 304 Round Tube (สแตนเลสกลม เกรด 304)"
+    category: "steel"
+    unit_cost_ref: "MAT-SS-304"
+  - id: "PLASTIC_PVC"
+    name: "Electrical Grade Polycarbonate / PVC (อุปกรณ์สวิตช์และเต้ารับ)"
+    category: "electrical"
+    unit_cost_ref: "MAT-ELEC-PVC"
+  - id: "HVAC_UNIT"
+    name: "Split-Type Air Conditioner & Exhaust Fan (เครื่องปรับอากาศและพัดลมดูดอากาศ)"
+    category: "hvac"
+    unit_cost_ref: "MAT-HVAC-UNIT"
+  - id: "COPPER_PIPE"
+    name: "Insulated Copper Refrigerant Pipe (ท่อทองแดงส่งน้ำยาแอร์หุ้มฉนวน)"
+    category: "hvac"
+    unit_cost_ref: "MAT-COPPER-REF"
+  - id: "CONDUIT_PVC"
+    name: "Electrical uPVC Conduit Class 8.5 (ท่อร้อยสายไฟ uPVC)"
+    category: "electrical"
+    unit_cost_ref: "MAT-CONDUIT-PVC"
 
 elements:
   # ============================================================================
@@ -1024,7 +1076,7 @@ elements:
     tag: F1-X2-Y2_7
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.60, depth: 0.60, thickness: 0.40 }
-    placement: { grid: ["X2", "Y2_7"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X2", "Y2_7"], storey: Ground, offset_z: -0.40 }
     reinforcement: { mesh_x: "DB12@0.15", mesh_y: "DB12@0.15" }
     piles: { count: 1, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1032,7 +1084,7 @@ elements:
     tag: F1-X4_5-Y2_7
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.60, depth: 0.60, thickness: 0.40 }
-    placement: { grid: ["X5", "Y2_7"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X5", "Y2_7"], storey: Ground, offset_z: -0.40 }
     reinforcement: { mesh_x: "DB12@0.15", mesh_y: "DB12@0.15" }
     piles: { count: 1, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1040,7 +1092,7 @@ elements:
     tag: F1-X8-Y2_7
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.60, depth: 0.60, thickness: 0.40 }
-    placement: { grid: ["X8", "Y2_7"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X8", "Y2_7"], storey: Ground, offset_z: -0.40 }
     reinforcement: { mesh_x: "DB12@0.15", mesh_y: "DB12@0.15" }
     piles: { count: 1, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1048,7 +1100,7 @@ elements:
     tag: F1-X4_5-Y5
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X5", "Y5"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X5", "Y5"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1056,7 +1108,7 @@ elements:
     tag: F1-X8-Y5
     material: CONC_STR_240
     profile: { shape: BOX, width: 0.60, depth: 0.60, thickness: 0.40 }
-    placement: { grid: ["X8", "Y5"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X8", "Y5"], storey: Ground, offset_z: -0.40 }
     reinforcement: { mesh_x: "DB12@0.15", mesh_y: "DB12@0.15" }
     piles: { count: 1, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1064,7 +1116,7 @@ elements:
     tag: F1-X2-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X2", "Y8"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X2", "Y8"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1072,7 +1124,7 @@ elements:
     tag: F1-X5-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X5", "Y8"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X5", "Y8"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1080,7 +1132,7 @@ elements:
     tag: F1-X8-Y8
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X8", "Y8"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X8", "Y8"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1088,7 +1140,7 @@ elements:
     tag: F1-X2-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X2", "Y11"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X2", "Y11"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1096,7 +1148,7 @@ elements:
     tag: F1-X5-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X5", "Y11"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X5", "Y11"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1104,7 +1156,7 @@ elements:
     tag: F1-X8-Y11
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X8", "Y11"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X8", "Y11"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1112,7 +1164,7 @@ elements:
     tag: F1-X2-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X2", "Y14_5"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X2", "Y14_5"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1120,7 +1172,7 @@ elements:
     tag: F1-X5-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X5", "Y14_5"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X5", "Y14_5"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1128,7 +1180,7 @@ elements:
     tag: F1-X8-Y14_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X8", "Y14_5"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X8", "Y14_5"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1136,7 +1188,7 @@ elements:
     tag: F1-X2-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X2", "Y17_5"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X2", "Y17_5"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1144,7 +1196,7 @@ elements:
     tag: F1-X5-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X5", "Y17_5"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X5", "Y17_5"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -1152,7 +1204,7 @@ elements:
     tag: F1-X8-Y17_5
     material: CONC_STR_240
     profile: { shape: BOX, width: 1.00, depth: 1.00, thickness: 0.50 }
-    placement: { grid: ["X8", "Y17_5"], storey: Ground, offset_z: 0.00 }
+    placement: { grid: ["X8", "Y17_5"], storey: Ground, offset_z: -0.50 }
     reinforcement: { mesh_x: "DB12@0.15 + DB12 perimeter tie", mesh_y: "DB12@0.15 + DB12 perimeter tie" }
     piles: { count: 2, spacing: 0.60, profile: { shape: HEXAGONAL, dimension: 0.20 }, length: 6.00, material: CONC_PILE }
 
@@ -2676,3 +2728,2222 @@ elements:
     material: CHROME_BRASS
     dimensions: { width: 0.35, depth: 0.22, height: 1.25 }
     placement: { storey: FL2, grid: ["X2", "Y11"], offset_x: 0.262, offset_y: 2.85, offset_z: 0.95 }
+
+  # ============================================================================
+  # 19. CEILINGS (IfcCovering: CEILING) — 9mm Gypsum Board + Galvanized Steel Frame + Paint
+  #     Clear Height: 2.50m above finished floor | Bathrooms: Moisture-Resistant (ทนชื้น)
+  # ============================================================================
+  # --- FL1 (+0.50m) Ceilings ---
+  - class: IfcCovering
+    tag: CEIL-FL1-LIVING
+    name: "FL1 Living Room Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL1
+      offset_z: 2.50
+      boundary_points: [[4.575, 5.075], [7.925, 5.075], [7.925, 7.925], [4.575, 7.925]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  - class: IfcCovering
+    tag: CEIL-FL1-HALL1
+    name: "FL1 Ground Hall Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL1
+      offset_z: 2.50
+      boundary_points: [[2.075, 8.075], [6.000, 8.075], [6.000, 10.950], [2.075, 10.950]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  - class: IfcCovering
+    tag: CEIL-FL1-DINING
+    name: "FL1 Dining Room Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL1
+      offset_z: 2.50
+      boundary_points: [[6.000, 8.075], [7.925, 8.075], [7.925, 10.950], [6.000, 10.950]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  - class: IfcCovering
+    tag: CEIL-FL1-BATH1
+    name: "FL1 Bathroom 1 Ceiling - 9mm Moisture-Resistant Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM_MR
+    thickness: 0.009
+    placement:
+      storey: FL1
+      offset_z: 2.50
+      boundary_points: [[2.075, 11.050], [3.950, 11.050], [3.950, 14.425], [2.075, 14.425]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: true
+
+  - class: IfcCovering
+    tag: CEIL-FL1-KITCHEN
+    name: "FL1 Kitchen Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL1
+      offset_z: 2.50
+      boundary_points: [[4.050, 11.050], [5.950, 11.050], [5.950, 14.425], [4.050, 14.425]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  # --- FL2 (+3.50m) Ceilings ---
+  - class: IfcCovering
+    tag: CEIL-FL2-BED1
+    name: "FL2 Bedroom 1 Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL2
+      offset_z: 2.50
+      boundary_points: [[2.075, 8.075], [4.950, 8.075], [4.950, 10.950], [2.075, 10.950]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  - class: IfcCovering
+    tag: CEIL-FL2-HALL2-FRONT
+    name: "FL2 Upper Hall Front Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL2
+      offset_z: 2.50
+      boundary_points: [[5.050, 8.075], [7.925, 8.075], [7.925, 11.000], [5.050, 11.000]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  - class: IfcCovering
+    tag: CEIL-FL2-BATH2
+    name: "FL2 Bathroom 2 Ceiling - 9mm Moisture-Resistant Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM_MR
+    thickness: 0.009
+    placement:
+      storey: FL2
+      offset_z: 2.50
+      boundary_points: [[2.075, 11.050], [3.950, 11.050], [3.950, 14.450], [2.075, 14.450]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: true
+
+  - class: IfcCovering
+    tag: CEIL-FL2-HALL2-MID
+    name: "FL2 Upper Hall Mid Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL2
+      offset_z: 2.50
+      boundary_points: [[4.050, 11.000], [5.950, 11.000], [5.950, 14.450], [4.050, 14.450]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  - class: IfcCovering
+    tag: CEIL-FL2-STAIR2
+    name: "FL2 Staircase 2 Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL2
+      offset_z: 2.50
+      boundary_points: [[5.950, 11.000], [7.925, 11.000], [7.925, 14.450], [5.950, 14.450]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  - class: IfcCovering
+    tag: CEIL-FL2-BED3
+    name: "FL2 Bedroom 3 Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL2
+      offset_z: 2.50
+      boundary_points: [[2.075, 14.550], [4.950, 14.550], [4.950, 17.425], [2.075, 17.425]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  - class: IfcCovering
+    tag: CEIL-FL2-BED4
+    name: "FL2 Bedroom 4 Ceiling - 9mm Gypsum Board, Galvanized Steel Frame, Interior Paint"
+    covering_type: CEILING
+    material: GYPSUM_CEILING_9MM
+    thickness: 0.009
+    placement:
+      storey: FL2
+      offset_z: 2.50
+      boundary_points: [[5.050, 14.550], [7.925, 14.550], [7.925, 17.425], [5.050, 17.425]]
+    properties:
+      board_thickness_mm: 9
+      frame_system: "Pre-fabricated Galvanized Steel Frame (โครงเหล็กชุบสังกะสีสำเร็จรูป)"
+      finish: "Interior Acrylic Paint (ทาสีภายใน)"
+      moisture_resistant: false
+
+  # ============================================================================
+  # 20. RECESSED CEILING LED DOWNLIGHTS (IfcLightFixture)
+  #     Living/Dining: 12W | Kitchen: 15W | Bedrooms/Halls/Bathrooms/Stair: 9W
+  # ============================================================================
+  # --- FL1 Living Room (4 x 12W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL1-LIV-01
+    name: "FL1 Living Room Recessed LED Downlight 12W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.15
+    depth: 0.15
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 5.45, offset_y: 5.85, offset_z: 2.50 }
+    power_watts: 12.0
+    wattage: 12.0
+    luminous_flux_lumens: 1080
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL1-LIV-02
+    name: "FL1 Living Room Recessed LED Downlight 12W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.15
+    depth: 0.15
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 7.05, offset_y: 5.85, offset_z: 2.50 }
+    power_watts: 12.0
+    wattage: 12.0
+    luminous_flux_lumens: 1080
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL1-LIV-03
+    name: "FL1 Living Room Recessed LED Downlight 12W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.15
+    depth: 0.15
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 5.45, offset_y: 7.15, offset_z: 2.50 }
+    power_watts: 12.0
+    wattage: 12.0
+    luminous_flux_lumens: 1080
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL1-LIV-04
+    name: "FL1 Living Room Recessed LED Downlight 12W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.15
+    depth: 0.15
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 7.05, offset_y: 7.15, offset_z: 2.50 }
+    power_watts: 12.0
+    wattage: 12.0
+    luminous_flux_lumens: 1080
+    color_temperature_kelvin: 4000
+
+  # --- FL1 Ground Hall (4 x 9W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL1-HALL1-01
+    name: "FL1 Ground Hall Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 3.00, offset_y: 8.85, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL1-HALL1-02
+    name: "FL1 Ground Hall Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 5.00, offset_y: 8.85, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL1-HALL1-03
+    name: "FL1 Ground Hall Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 3.00, offset_y: 10.15, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL1-HALL1-04
+    name: "FL1 Ground Hall Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 5.00, offset_y: 10.15, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  # --- FL1 Dining Room (2 x 12W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL1-DIN-01
+    name: "FL1 Dining Room Recessed LED Downlight 12W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.15
+    depth: 0.15
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 7.00, offset_y: 8.85, offset_z: 2.50 }
+    power_watts: 12.0
+    wattage: 12.0
+    luminous_flux_lumens: 1080
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL1-DIN-02
+    name: "FL1 Dining Room Recessed LED Downlight 12W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.15
+    depth: 0.15
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 7.00, offset_y: 10.15, offset_z: 2.50 }
+    power_watts: 12.0
+    wattage: 12.0
+    luminous_flux_lumens: 1080
+    color_temperature_kelvin: 3000
+
+  # --- FL1 Bathroom 1 (2 x 9W IP44) ---
+  - class: IfcLightFixture
+    tag: LGT-FL1-BATH1-01
+    name: "FL1 Bathroom 1 Recessed LED Downlight 9W (IP44)"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 3.00, offset_y: 11.90, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL1-BATH1-02
+    name: "FL1 Bathroom 1 Recessed LED Downlight 9W (IP44)"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 3.00, offset_y: 13.60, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  # --- FL1 Kitchen (2 x 15W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL1-KIT-01
+    name: "FL1 Kitchen Recessed LED Downlight 15W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.18
+    depth: 0.18
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 5.00, offset_y: 11.90, offset_z: 2.50 }
+    power_watts: 15.0
+    wattage: 15.0
+    luminous_flux_lumens: 1350
+    color_temperature_kelvin: 6500
+
+  - class: IfcLightFixture
+    tag: LGT-FL1-KIT-02
+    name: "FL1 Kitchen Recessed LED Downlight 15W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.18
+    depth: 0.18
+    height: 0.04
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 5.00, offset_y: 13.60, offset_z: 2.50 }
+    power_watts: 15.0
+    wattage: 15.0
+    luminous_flux_lumens: 1350
+    color_temperature_kelvin: 6500
+
+  # --- FL2 Bedroom 1 (4 x 9W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED1-01
+    name: "FL2 Bedroom 1 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 2.80, offset_y: 8.80, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED1-02
+    name: "FL2 Bedroom 1 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.20, offset_y: 8.80, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED1-03
+    name: "FL2 Bedroom 1 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 2.80, offset_y: 10.20, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED1-04
+    name: "FL2 Bedroom 1 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.20, offset_y: 10.20, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  # --- FL2 Upper Hall Front (2 x 9W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL2-HALL2F-01
+    name: "FL2 Upper Hall Front Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 5.80, offset_y: 9.50, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-HALL2F-02
+    name: "FL2 Upper Hall Front Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 7.20, offset_y: 9.50, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  # --- FL2 Bathroom 2 (2 x 9W IP44) ---
+  - class: IfcLightFixture
+    tag: LGT-FL2-BATH2-01
+    name: "FL2 Bathroom 2 Recessed LED Downlight 9W (IP44)"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 3.00, offset_y: 11.90, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BATH2-02
+    name: "FL2 Bathroom 2 Recessed LED Downlight 9W (IP44)"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 3.00, offset_y: 13.60, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  # --- FL2 Upper Hall Mid (2 x 9W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL2-HALL2M-01
+    name: "FL2 Upper Hall Mid Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 5.00, offset_y: 11.90, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-HALL2M-02
+    name: "FL2 Upper Hall Mid Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 5.00, offset_y: 13.60, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  # --- FL2 Staircase 2 (2 x 9W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL2-STAIR2-01
+    name: "FL2 Staircase 2 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 7.00, offset_y: 11.90, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-STAIR2-02
+    name: "FL2 Staircase 2 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 7.00, offset_y: 13.60, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 4000
+
+  # --- FL2 Bedroom 3 (4 x 9W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED3-01
+    name: "FL2 Bedroom 3 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 2.80, offset_y: 15.30, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED3-02
+    name: "FL2 Bedroom 3 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.20, offset_y: 15.30, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED3-03
+    name: "FL2 Bedroom 3 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 2.80, offset_y: 16.70, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED3-04
+    name: "FL2 Bedroom 3 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.20, offset_y: 16.70, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  # --- FL2 Bedroom 4 (4 x 9W) ---
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED4-01
+    name: "FL2 Bedroom 4 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 5.80, offset_y: 15.30, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED4-02
+    name: "FL2 Bedroom 4 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 7.20, offset_y: 15.30, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED4-03
+    name: "FL2 Bedroom 4 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 5.80, offset_y: 16.70, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  - class: IfcLightFixture
+    tag: LGT-FL2-BED4-04
+    name: "FL2 Bedroom 4 Recessed LED Downlight 9W"
+    fixture_type: DOWNLIGHT
+    predefined_type: POINTSOURCE
+    material: LED_DOWNLIGHT
+    width: 0.12
+    depth: 0.12
+    height: 0.04
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 7.20, offset_y: 16.70, offset_z: 2.50 }
+    power_watts: 9.0
+    wattage: 9.0
+    luminous_flux_lumens: 810
+    color_temperature_kelvin: 3000
+
+  # ============================================================================
+  # 21. FURNITURE (IfcFurniture) — FL1 LIVING, DINING, KITCHEN & FL2 BEDROOMS
+  # ============================================================================
+  # --- FL1 Living Room: Sofa + Coffee Table ---
+  - class: IfcFurniture
+    tag: FURN-FL1-LIV-SOFA
+    name: "FL1 Living Room 3-Seater Sofa (โซฟาห้องรับแขก)"
+    predefined_type: SOFA
+    material: UPHOLSTERY_FABRIC
+    dimensions: { width: 0.85, depth: 2.00, height: 0.80 }
+    placement: { storey: FL1, position: [7.45, 6.55, 0.00] }
+
+  - class: IfcFurniture
+    tag: FURN-FL1-LIV-COFFEE-TABLE
+    name: "FL1 Living Room Coffee Table (โต๊ะเตี้ยห้องรับแขก)"
+    predefined_type: TABLE
+    material: WOOD_FURNITURE
+    dimensions: { width: 0.60, depth: 1.10, height: 0.42 }
+    placement: { storey: FL1, position: [6.45, 6.55, 0.00] }
+
+  # --- FL1 Dining Room: Dining Table + 4 Chairs ---
+  - class: IfcFurniture
+    tag: FURN-FL1-DIN-TABLE
+    name: "FL1 Dining Table 4-Seater (โต๊ะอาหาร)"
+    predefined_type: TABLE
+    material: WOOD_FURNITURE
+    dimensions: { width: 0.85, depth: 1.30, height: 0.75 }
+    placement: { storey: FL1, position: [6.95, 9.50, 0.00] }
+
+  - class: IfcFurniture
+    tag: FURN-FL1-DIN-CHAIR-1
+    name: "FL1 Dining Chair 1 (เก้าอี้อาหาร 1)"
+    predefined_type: CHAIR
+    material: WOOD_FURNITURE
+    dimensions: { width: 0.45, depth: 0.45, height: 0.85 }
+    placement: { storey: FL1, position: [6.25, 9.15, 0.00], rotation: [0, 0, -90] }
+
+  - class: IfcFurniture
+    tag: FURN-FL1-DIN-CHAIR-2
+    name: "FL1 Dining Chair 2 (เก้าอี้อาหาร 2)"
+    predefined_type: CHAIR
+    material: WOOD_FURNITURE
+    dimensions: { width: 0.45, depth: 0.45, height: 0.85 }
+    placement: { storey: FL1, position: [6.25, 9.85, 0.00], rotation: [0, 0, -90] }
+
+  - class: IfcFurniture
+    tag: FURN-FL1-DIN-CHAIR-3
+    name: "FL1 Dining Chair 3 (เก้าอี้อาหาร 3)"
+    predefined_type: CHAIR
+    material: WOOD_FURNITURE
+    dimensions: { width: 0.45, depth: 0.45, height: 0.85 }
+    placement: { storey: FL1, position: [7.65, 9.15, 0.00], rotation: [0, 0, 90] }
+
+  - class: IfcFurniture
+    tag: FURN-FL1-DIN-CHAIR-4
+    name: "FL1 Dining Chair 4 (เก้าอี้อาหาร 4)"
+    predefined_type: CHAIR
+    material: WOOD_FURNITURE
+    dimensions: { width: 0.45, depth: 0.45, height: 0.85 }
+    placement: { storey: FL1, position: [7.65, 9.85, 0.00], rotation: [0, 0, 90] }
+
+  # --- FL1 Kitchen: L-Shaped Kitchen Counter (South-West Corner) ---
+  - class: IfcFurniture
+    tag: FURN-FL1-KIT-COUNTER-L1
+    name: "FL1 Kitchen L-Shaped Counter - West Wing (เคาน์เตอร์ครัวตัวแอล ด้านยาว)"
+    predefined_type: CABINET
+    material: KITCHEN_COUNTER_MAT
+    dimensions: { width: 0.60, depth: 2.80, height: 0.85 }
+    placement: { storey: FL1, position: [4.35, 12.45, 0.00] }
+
+  - class: IfcFurniture
+    tag: FURN-FL1-KIT-COUNTER-L2
+    name: "FL1 Kitchen L-Shaped Counter - South Wing (เคาน์เตอร์ครัวตัวแอล ด้านสั้น)"
+    predefined_type: CABINET
+    material: KITCHEN_COUNTER_MAT
+    dimensions: { width: 0.45, depth: 0.60, height: 0.85 }
+    placement: { storey: FL1, position: [4.875, 11.35, 0.00] }
+
+  # --- FL2 Bedrooms: Queen Beds (1.50m x 2.00m, headboard against North wall) ---
+  - class: IfcFurniture
+    tag: FURN-FL2-BED1-BED
+    name: "FL2 Bedroom 1 Queen Bed (เตียงนอน ห้องนอน 1)"
+    predefined_type: BED
+    material: UPHOLSTERY_FABRIC
+    dimensions: { width: 1.50, depth: 2.00, height: 0.55 }
+    placement: { storey: FL2, position: [3.25, 9.95, 0.00], rotation: [0, 0, 180] }
+
+  - class: IfcFurniture
+    tag: FURN-FL2-BED3-BED
+    name: "FL2 Bedroom 3 Queen Bed (เตียงนอน ห้องนอน 3)"
+    predefined_type: BED
+    material: UPHOLSTERY_FABRIC
+    dimensions: { width: 1.50, depth: 2.00, height: 0.55 }
+    placement: { storey: FL2, position: [3.40, 16.425, 0.00], rotation: [0, 0, 180] }
+
+  - class: IfcFurniture
+    tag: FURN-FL2-BED4-BED
+    name: "FL2 Bedroom 4 Queen Bed (เตียงนอน ห้องนอน 4)"
+    predefined_type: BED
+    material: UPHOLSTERY_FABRIC
+    dimensions: { width: 1.50, depth: 2.00, height: 0.55 }
+    placement: { storey: FL2, position: [6.60, 16.425, 0.00], rotation: [0, 0, 180] }
+
+  # --- FL1 Kitchen: Refrigerator & Stainless Steel Drop-In Sink (1-Bowl + Drainer) ---
+  - class: IfcFurniture
+    tag: FURN-FL1-KIT-FRIDGE
+    name: "FL1 Kitchen Refrigerator (ตู้เย็น)"
+    predefined_type: USERDEFINED
+    material: STAINLESS_SINK
+    dimensions: { width: 0.65, depth: 0.65, height: 1.75 }
+    placement: { storey: FL1, position: [4.38, 14.10, 0.00] }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL1-KIT-SINK-1_BOWL_1_DRAINER
+    name: "FL1 Kitchen Stainless Steel Sink 1-Bowl + Drainer with Faucet (อ่างล้างจานสแตนเลส 1 หลุม 1 ถาด)"
+    terminal_type: SINK
+    predefined_type: SINK
+    material: STAINLESS_SINK
+    dimensions: { width: 0.78, depth: 0.46, height: 0.22 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.35, offset_y: 12.60, offset_z: 0.85, rotation: 90 }
+
+  # ============================================================================
+  # 22. HVAC MEP: WALL-MOUNTED AC INDOOR/OUTDOOR & BATH/KITCHEN EXHAUST FANS
+  # ============================================================================
+  # --- Split-Type Wall-Mounted AC (Living Room + 3 Bedrooms) ---
+  - class: IfcUnitaryEquipment
+    tag: AC-FL1-LIVING-IN
+    name: "FL1 Living Room Wall-Mounted AC 18,000 BTU (แอร์ติดผนังห้องรับแขก)"
+    equipment_type: AC_INDOOR_WALL
+    material: HVAC_UNIT
+    dimensions: { width: 0.95, depth: 0.22, height: 0.30 }
+    cooling_capacity_btu: 18000
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 7.81, offset_y: 6.55, offset_z: 2.12, rotation: -90 }
+
+  - class: IfcUnitaryEquipment
+    tag: AC-FL1-LIVING-OUT
+    name: "FL1 Living Room Outdoor Condenser Unit (คอยร้อนแอร์ห้องรับแขก)"
+    equipment_type: AC_OUTDOOR_CONDENSER
+    material: HVAC_UNIT
+    dimensions: { width: 0.80, depth: 0.30, height: 0.55 }
+    cooling_capacity_btu: 18000
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 8.23, offset_y: 6.55, offset_z: 0.60, rotation: 90 }
+
+  - class: IfcUnitaryEquipment
+    tag: AC-FL2-BED1-IN
+    name: "FL2 Bedroom 1 Wall-Mounted AC 12,000 BTU (แอร์ติดผนังห้องนอน 1)"
+    equipment_type: AC_INDOOR_WALL
+    material: HVAC_UNIT
+    dimensions: { width: 0.85, depth: 0.22, height: 0.28 }
+    cooling_capacity_btu: 12000
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 3.50, offset_y: 8.19, offset_z: 2.12, rotation: 0 }
+
+  - class: IfcUnitaryEquipment
+    tag: AC-FL2-BED1-OUT
+    name: "FL2 Bedroom 1 Outdoor Condenser Unit (คอยร้อนแอร์ห้องนอน 1)"
+    equipment_type: AC_OUTDOOR_CONDENSER
+    material: HVAC_UNIT
+    dimensions: { width: 0.78, depth: 0.28, height: 0.52 }
+    cooling_capacity_btu: 12000
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 3.50, offset_y: 7.78, offset_z: 0.60, rotation: 180 }
+
+  - class: IfcUnitaryEquipment
+    tag: AC-FL2-BED3-IN
+    name: "FL2 Bedroom 3 Wall-Mounted AC 12,000 BTU (แอร์ติดผนังห้องนอน 3)"
+    equipment_type: AC_INDOOR_WALL
+    material: HVAC_UNIT
+    dimensions: { width: 0.85, depth: 0.22, height: 0.28 }
+    cooling_capacity_btu: 12000
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 3.50, offset_y: 17.31, offset_z: 2.12, rotation: 180 }
+
+  - class: IfcUnitaryEquipment
+    tag: AC-FL2-BED3-OUT
+    name: "FL2 Bedroom 3 Outdoor Condenser Unit (คอยร้อนแอร์ห้องนอน 3)"
+    equipment_type: AC_OUTDOOR_CONDENSER
+    material: HVAC_UNIT
+    dimensions: { width: 0.78, depth: 0.28, height: 0.52 }
+    cooling_capacity_btu: 12000
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 3.50, offset_y: 17.72, offset_z: 0.60, rotation: 0 }
+
+  - class: IfcUnitaryEquipment
+    tag: AC-FL2-BED4-IN
+    name: "FL2 Bedroom 4 Wall-Mounted AC 12,000 BTU (แอร์ติดผนังห้องนอน 4)"
+    equipment_type: AC_INDOOR_WALL
+    material: HVAC_UNIT
+    dimensions: { width: 0.85, depth: 0.22, height: 0.28 }
+    cooling_capacity_btu: 12000
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 6.50, offset_y: 17.31, offset_z: 2.12, rotation: 180 }
+
+  - class: IfcUnitaryEquipment
+    tag: AC-FL2-BED4-OUT
+    name: "FL2 Bedroom 4 Outdoor Condenser Unit (คอยร้อนแอร์ห้องนอน 4)"
+    equipment_type: AC_OUTDOOR_CONDENSER
+    material: HVAC_UNIT
+    dimensions: { width: 0.78, depth: 0.28, height: 0.52 }
+    cooling_capacity_btu: 12000
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 6.50, offset_y: 17.72, offset_z: 0.60, rotation: 0 }
+
+  # --- Wall-Mounted Exhaust Fans (Bathrooms 1 & 2 + Kitchen) ---
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcFan
+    tag: FAN-FL1-BATH1-EXHAUST
+    name: "FL1 Bathroom 1 Wall Exhaust Fan (พัดลมดูดอากาศห้องน้ำ 1)"
+    material: HVAC_UNIT
+    dimensions: { width: 0.14, depth: 0.30, height: 0.30 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 2.08, offset_y: 13.60, offset_z: 2.05 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcFan
+    tag: FAN-FL2-BATH2-EXHAUST
+    name: "FL2 Bathroom 2 Wall Exhaust Fan (พัดลมดูดอากาศห้องน้ำ 2)"
+    material: HVAC_UNIT
+    dimensions: { width: 0.14, depth: 0.30, height: 0.30 }
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 2.08, offset_y: 13.60, offset_z: 2.05 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcFan
+    tag: FAN-FL1-KITCHEN-EXHAUST
+    name: "FL1 Kitchen Wall Exhaust Fan (พัดลมดูดอากาศห้องครัว)"
+    material: HVAC_UNIT
+    dimensions: { width: 0.30, depth: 0.14, height: 0.30 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.50, offset_y: 14.42, offset_z: 2.05 }
+
+  # ============================================================================
+  # 23. PLUMBING STORAGE: PREFABRICATED WATER TANK (1,500L)
+  # ============================================================================
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcTank
+    tag: TANK-GND-WATER-1500L
+    name: "Prefabricated PE Water Storage Tank 1,500L (ถังเก็บน้ำสำเร็จรูป 1,500 ลิตร)"
+    material: PE_WATER_TANK
+    dimensions: { width: 1.10, depth: 1.10, height: 1.60 }
+    placement: { storey: Ground, grid: ["X0", "Y0"], offset_x: 3.00, offset_y: 15.60, offset_z: 0.00 }
+    properties:
+      Pset_TankCommon:
+        capacity_liters: 1500
+        tank_type: "PE_VERTICAL_RIBBED"
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcPump
+    tag: PUMP-GND-AUTO-01
+    name: "Automatic Constant-Pressure Water Pump 250W (ปั๊มน้ำอัตโนมัติ)"
+    material: BRASS_BRONZE
+    dimensions: { width: 0.38, depth: 0.34, height: 0.36 }
+    placement: { storey: Ground, grid: ["X0", "Y0"], offset_x: 2.35, offset_y: 14.95, offset_z: 0.00 }
+    properties:
+      Pset_PumpTypeCommon:
+        pump_type: "AUTOMATIC_BOOSTER"
+        power_watts: 250
+
+  # ============================================================================
+  # 24. ELECTRICAL MEP: CONSUMER UNIT, WALL SWITCHES & OUTLETS (gangs: 1..4)
+  # ============================================================================
+  - class: IfcDistributionBoard
+    tag: DB-FL1-MAIN
+    name: "FL1 Main Consumer Unit / Distribution Board 14-Circuit (ตู้ไฟหลัก)"
+    board_type: CONSUMER_UNIT
+    predefined_type: CONSUMERUNIT
+    material: PLASTIC_PVC
+    dimensions: { width: 0.12, depth: 0.38, height: 0.28 }
+    circuits_count: 14
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 2.14, offset_y: 9.50, offset_z: 1.65 }
+
+  # --- Wall Switches (IfcSwitchingDevice, gangs: 1..3) ---
+  - class: IfcSwitchingDevice
+    tag: SW-FL1-LIVING
+    switch_type: ONE_WAY
+    material: PLASTIC_PVC
+    dimensions: { width: 0.12, depth: 0.04, height: 0.075 }
+    gangs: 3
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 5.20, offset_y: 5.10, offset_z: 1.20 }
+
+  - class: IfcSwitchingDevice
+    tag: SW-FL1-HALL1
+    switch_type: ONE_WAY
+    material: PLASTIC_PVC
+    dimensions: { width: 0.075, depth: 0.04, height: 0.12 }
+    gangs: 2
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 3.90, offset_y: 8.10, offset_z: 1.20 }
+
+  - class: IfcSwitchingDevice
+    tag: SW-FL1-BATH1
+    switch_type: ONE_WAY
+    material: PLASTIC_PVC
+    dimensions: { width: 0.075, depth: 0.04, height: 0.12 }
+    gangs: 2
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 3.60, offset_y: 10.92, offset_z: 1.20 }
+
+  - class: IfcSwitchingDevice
+    tag: SW-FL1-KITCHEN
+    switch_type: ONE_WAY
+    material: PLASTIC_PVC
+    dimensions: { width: 0.075, depth: 0.04, height: 0.12 }
+    gangs: 2
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.90, offset_y: 11.08, offset_z: 1.20 }
+
+  - class: IfcSwitchingDevice
+    tag: SW-FL2-BED1
+    switch_type: ONE_WAY
+    material: PLASTIC_PVC
+    dimensions: { width: 0.04, depth: 0.075, height: 0.12 }
+    gangs: 2
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.92, offset_y: 9.75, offset_z: 1.20 }
+
+  - class: IfcSwitchingDevice
+    tag: SW-FL2-BATH2
+    switch_type: ONE_WAY
+    material: PLASTIC_PVC
+    dimensions: { width: 0.04, depth: 0.075, height: 0.12 }
+    gangs: 2
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.08, offset_y: 12.15, offset_z: 1.20 }
+
+  - class: IfcSwitchingDevice
+    tag: SW-FL2-BED3
+    switch_type: ONE_WAY
+    material: PLASTIC_PVC
+    dimensions: { width: 0.075, depth: 0.04, height: 0.12 }
+    gangs: 2
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 3.85, offset_y: 14.58, offset_z: 1.20 }
+
+  - class: IfcSwitchingDevice
+    tag: SW-FL2-BED4
+    switch_type: ONE_WAY
+    material: PLASTIC_PVC
+    dimensions: { width: 0.075, depth: 0.04, height: 0.12 }
+    gangs: 2
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 6.15, offset_y: 14.58, offset_z: 1.20 }
+
+  # --- Wall Power Outlets (IfcOutlet, gangs: 1..4) ---
+  - class: IfcOutlet
+    tag: OUT-FL1-LIV-TV
+    outlet_type: DUPLEX_GROUNDED
+    material: PLASTIC_PVC
+    dimensions: { width: 0.04, depth: 0.18, height: 0.075 }
+    gangs: 4
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.60, offset_y: 6.55, offset_z: 0.35 }
+
+  - class: IfcOutlet
+    tag: OUT-FL1-LIV-SOFA
+    outlet_type: DUPLEX_GROUNDED
+    material: PLASTIC_PVC
+    dimensions: { width: 0.04, depth: 0.12, height: 0.075 }
+    gangs: 2
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 7.90, offset_y: 5.40, offset_z: 0.35 }
+
+  - class: IfcOutlet
+    tag: OUT-FL1-DIN
+    outlet_type: DUPLEX_GROUNDED
+    material: PLASTIC_PVC
+    dimensions: { width: 0.04, depth: 0.12, height: 0.075 }
+    gangs: 2
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 7.90, offset_y: 9.50, offset_z: 0.35 }
+
+  - class: IfcOutlet
+    tag: OUT-FL1-KIT-FRIDGE
+    outlet_type: DUPLEX_GROUNDED
+    material: PLASTIC_PVC
+    dimensions: { width: 0.04, depth: 0.12, height: 0.075 }
+    gangs: 2
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.08, offset_y: 14.10, offset_z: 0.35 }
+
+  - class: IfcOutlet
+    tag: OUT-FL1-KIT-COUNTER
+    outlet_type: DUPLEX_GROUNDED
+    material: PLASTIC_PVC
+    dimensions: { width: 0.04, depth: 0.15, height: 0.075 }
+    gangs: 3
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.08, offset_y: 11.80, offset_z: 1.10 }
+
+  - class: IfcOutlet
+    tag: OUT-FL1-BATH1
+    outlet_type: WATERPROOF
+    material: PLASTIC_PVC
+    dimensions: { width: 0.04, depth: 0.08, height: 0.075 }
+    gangs: 1
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 2.10, offset_y: 11.20, offset_z: 1.10 }
+
+  - class: IfcOutlet
+    tag: OUT-FL2-BED1
+    outlet_type: DUPLEX_GROUNDED
+    material: PLASTIC_PVC
+    dimensions: { width: 0.12, depth: 0.04, height: 0.075 }
+    gangs: 2
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.25, offset_y: 10.92, offset_z: 0.35 }
+
+  - class: IfcOutlet
+    tag: OUT-FL2-BED3
+    outlet_type: DUPLEX_GROUNDED
+    material: PLASTIC_PVC
+    dimensions: { width: 0.12, depth: 0.04, height: 0.075 }
+    gangs: 2
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.40, offset_y: 17.40, offset_z: 0.35 }
+
+  - class: IfcOutlet
+    tag: OUT-FL2-BED4
+    outlet_type: DUPLEX_GROUNDED
+    material: PLASTIC_PVC
+    dimensions: { width: 0.12, depth: 0.04, height: 0.075 }
+    gangs: 2
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 5.60, offset_y: 17.40, offset_z: 0.35 }
+
+  - class: IfcOutlet
+    tag: OUT-FL2-BATH2
+    outlet_type: WATERPROOF
+    material: PLASTIC_PVC
+    dimensions: { width: 0.04, depth: 0.08, height: 0.075 }
+    gangs: 1
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 2.10, offset_y: 11.20, offset_z: 1.10 }
+
+  - class: IfcOutlet
+    tag: OUT-GND-PUMP
+    outlet_type: WATERPROOF
+    material: PLASTIC_PVC
+    dimensions: { width: 0.08, depth: 0.04, height: 0.075 }
+    gangs: 1
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 2.35, offset_y: 14.58, offset_z: 0.45 }
+
+  # ============================================================================
+  # 25. UNDERGROUND SEPTIC TANK (SAT / ถังแซท 1,600L) & COMPLETE PLUMBING PIPING
+  # ============================================================================
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcTank
+    tag: TANK-GND-SEPTIC-1600L
+    name: "Underground Prefabricated Septic Tank SAT 1,600L (ถังแซทฝังดิน 1,600 ลิตร)"
+    material: PE_WATER_TANK
+    dimensions: { width: 1.25, depth: 1.25, height: 1.45 }
+    placement: { storey: Ground, grid: ["X0", "Y0"], offset_x: 1.15, offset_y: 13.50, offset_z: -1.45 }
+    properties:
+      Pset_TankCommon:
+        capacity_liters: 1600
+        tank_type: "SEPTIC_SAT_UNDERGROUND"
+
+  # --- Cold Water Supply (น้ำดี PVC Class 13.5) ---
+  - class: IfcPipeSegment
+    tag: PIPE-CW-MAIN-TO-TANK
+    name: "Cold Water Main Feed to 1500L Storage Tank"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.025
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.50, 0.00, 0.15]
+      to_offset: [3.00, 15.60, 0.15]
+      routing: ORTHOGONAL
+
+  - class: IfcPipeSegment
+    tag: PIPE-CW-TANK-TO-PUMP
+    name: "Cold Water Suction Pipe from 1500L Tank to Automatic Pump"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.025
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [3.00, 15.60, 0.15]
+      to_offset: [2.35, 14.95, 0.15]
+      routing: ORTHOGONAL
+
+  - class: IfcPipeSegment
+    tag: PIPE-CW-PUMP-TO-FL1-BATH
+    name: "Cold Water Pressurized Feed from Automatic Pump to FL1 Bath 1 & Kitchen"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.025
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.35, 14.95, -0.35]
+      to_offset: [2.00, 11.65, 0.40]
+      routing: ORTHOGONAL
+
+  - class: IfcPipeSegment
+    tag: PIPE-CW-FL1-KITCHEN-BRANCH
+    name: "Cold Water Branch to FL1 Kitchen Sink"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.020
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 12.60, 0.40]
+      to_offset: [4.35, 12.60, 0.65]
+      routing: ORTHOGONAL
+
+  - class: IfcPipeSegment
+    tag: PIPE-CW-RISER-FL1-FL2
+    name: "Cold Water Vertical Riser (Inside West Wall X=2.00) to FL2 Bathroom 2"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.025
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 11.65, 0.40]
+      to_offset: [2.00, 11.65, 3.40]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: PIPE-CW-FL2-BATH2-HEADER
+    name: "Cold Water Distribution in FL2 Bathroom 2"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.020
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 11.65, 0.40]
+      to_offset: [2.00, 13.85, 0.95]
+      routing: ORTHOGONAL
+
+  # --- Blackwater / Soil System (น้ำโสโครก -> ถังแซท -> บ่อพัก) ---
+  - class: IfcPipeSegment
+    tag: PIPE-SOIL-FL2-WC-STACK
+    name: "Soil Stack Ø100mm (Inside West Wall X=2.00) from FL2 WC to Ground"
+    system_type: SOIL
+    material: PVC_PIPE
+    nominal_diameter: 0.10
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 12.75, 2.90]
+      to_offset: [2.00, 12.75, -0.35]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: PIPE-SOIL-FL1-WC-TO-SAT
+    name: "Soil Pipe Ø100mm from Bath 1/2 Wall Stack to SAT Septic Tank"
+    system_type: SOIL
+    material: PVC_PIPE
+    nominal_diameter: 0.10
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 12.75, -0.25]
+      to_offset: [1.15, 13.50, -0.40]
+      routing: DIRECT
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: PIPE-SOIL-SAT-TO-MH01
+    name: "Treated Effluent Pipe Ø100mm from SAT Septic Tank to DRAIN-MH-01"
+    system_type: SOIL
+    material: PVC_PIPE
+    nominal_diameter: 0.10
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.15, 13.50, -0.50]
+      to_offset: [0.60, -0.60, -0.65]
+      routing: ORTHOGONAL
+      slope: 0.01
+
+  # --- Greywater / Waste System (น้ำทิ้ง ครัว + อ่างล้างมือ + ฝักบัว -> บ่อพัก) ---
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-FL2-STACK
+    name: "Greywater Waste Stack Ø75mm (Inside West Wall X=2.00) from FL2 Bath 2 Basin & Shower"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 13.85, 2.90]
+      to_offset: [2.00, 13.85, -0.35]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-KITCHEN-TO-WEST
+    name: "Kitchen Sink Waste Pipe Ø50mm to Exterior West Line"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.050
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [4.35, 12.60, 0.55]
+      to_offset: [1.60, 12.60, -0.75]
+      routing: ORTHOGONAL
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-BATH-TO-MH01
+    name: "Greywater Underground Drain Ø75mm to DRAIN-MH-01"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.60, 13.85, -0.35]
+      to_offset: [0.60, -0.60, -0.55]
+      routing: ORTHOGONAL
+      slope: 0.01
+
+  # ============================================================================
+  # 26. ELECTRICAL CONDUIT NETWORK (IfcCableCarrierSegment: DB-FL1-MAIN -> LOADS)
+  # ============================================================================
+  - class: IfcCableCarrierSegment
+    tag: COND-FL1-DB-RISER
+    name: "Electrical Conduit Riser (Concealed Inside West Wall X=2.00) from DB-FL1-MAIN to FL1 & FL2"
+    system_type: MAIN_FEEDER
+    material: CONDUIT_PVC
+    nominal_diameter: 0.025
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 9.50, 1.79]
+      to_offset: [2.00, 9.50, 5.55]
+      routing: DIRECT
+
+  - class: IfcCableCarrierSegment
+    tag: COND-FL1-TRUNK-SOUTH
+    name: "FL1 Ceiling Conduit Trunk (Hall 1 -> Living Room)"
+    system_type: LIGHTING
+    material: CONDUIT_PVC
+    nominal_diameter: 0.020
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 9.50, 2.55]
+      to_offset: [6.25, 6.50, 2.55]
+      routing: ORTHOGONAL
+
+  - class: IfcCableCarrierSegment
+    tag: COND-FL1-TRUNK-NORTH
+    name: "FL1 Ceiling Conduit Trunk (Hall 1 -> Bath 1 & Kitchen)"
+    system_type: POWER
+    material: CONDUIT_PVC
+    nominal_diameter: 0.020
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 9.50, 2.55]
+      to_offset: [5.00, 13.60, 2.55]
+      routing: ORTHOGONAL
+
+  - class: IfcCableCarrierSegment
+    tag: COND-FL1-TRUNK-EAST
+    name: "FL1 Ceiling Conduit Branch (Hall 1 -> Dining Room)"
+    system_type: LIGHTING
+    material: CONDUIT_PVC
+    nominal_diameter: 0.020
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 9.50, 2.55]
+      to_offset: [7.00, 9.50, 2.55]
+      routing: ORTHOGONAL
+
+  - class: IfcCableCarrierSegment
+    tag: COND-FL2-TRUNK-SOUTH
+    name: "FL2 Ceiling Conduit Trunk (Bed 1 & Upper Hall)"
+    system_type: LIGHTING
+    material: CONDUIT_PVC
+    nominal_diameter: 0.020
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 9.50, 2.55]
+      to_offset: [7.20, 9.50, 2.55]
+      routing: ORTHOGONAL
+
+  - class: IfcCableCarrierSegment
+    tag: COND-FL2-TRUNK-NORTH
+    name: "FL2 Ceiling Conduit Trunk (Bath 2 -> Bed 3 & Bed 4)"
+    system_type: POWER
+    material: CONDUIT_PVC
+    nominal_diameter: 0.020
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 9.50, 2.55]
+      to_offset: [6.50, 16.70, 2.55]
+      routing: ORTHOGONAL
+
+  - class: IfcCableCarrierSegment
+    tag: COND-FL1-TO-PUMP
+    name: "FL1 Power Conduit from DB-FL1-MAIN (Concealed in Rear Wall) to Automatic Water Pump"
+    system_type: POWER
+    material: CONDUIT_PVC
+    nominal_diameter: 0.020
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 9.50, 2.55]
+      to_offset: [2.35, 14.50, 0.45]
+      routing: ORTHOGONAL
+
+  # ============================================================================
+  # 27. HVAC REFRIGERANT COPPER PIPES (Indoor AC <-> Lowered Outdoor Condenser)
+  # ============================================================================
+  - class: IfcPipeSegment
+    tag: REF-FL1-LIVING
+    name: "Insulated Copper Refrigerant Line - FL1 Living Room AC"
+    system_type: REFRIGERANT
+    material: COPPER_PIPE
+    nominal_diameter: 0.016
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [7.81, 6.55, 2.02]
+      to_offset: [8.23, 6.55, 0.60]
+      routing: ORTHOGONAL
+
+  - class: IfcPipeSegment
+    tag: REF-FL2-BED1
+    name: "Insulated Copper Refrigerant Line - FL2 Bedroom 1 AC"
+    system_type: REFRIGERANT
+    material: COPPER_PIPE
+    nominal_diameter: 0.013
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [3.50, 8.19, 2.02]
+      to_offset: [3.50, 7.78, 0.60]
+      routing: ORTHOGONAL
+
+  - class: IfcPipeSegment
+    tag: REF-FL2-BED3
+    name: "Insulated Copper Refrigerant Line - FL2 Bedroom 3 AC"
+    system_type: REFRIGERANT
+    material: COPPER_PIPE
+    nominal_diameter: 0.013
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [3.50, 17.31, 2.02]
+      to_offset: [3.50, 17.72, 0.60]
+      routing: ORTHOGONAL
+
+  - class: IfcPipeSegment
+    tag: REF-FL2-BED4
+    name: "Insulated Copper Refrigerant Line - FL2 Bedroom 4 AC"
+    system_type: REFRIGERANT
+    material: COPPER_PIPE
+    nominal_diameter: 0.013
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [6.50, 17.31, 2.02]
+      to_offset: [6.50, 17.72, 0.60]
+      routing: ORTHOGONAL
+
+  # ============================================================================
+  # 28. BATHROOM FLOOR DRAINS (เดรนน้ำทิ้งพื้นห้องน้ำ 1 & 2)
+  # ============================================================================
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL1-BATH1-FD
+    name: "FL1 Bathroom 1 Floor Drain (เดรนน้ำทิ้งพื้นห้องน้ำ 1)"
+    terminal_type: FLOOR_DRAIN
+    predefined_type: FLOORTRAP
+    material: CHROME_BRASS
+    dimensions: { width: 0.12, depth: 0.12, height: 0.02 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 2.40, offset_y: 13.85, offset_z: 0.012 }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL2-BATH2-FD
+    name: "FL2 Bathroom 2 Floor Drain (เดรนน้ำทิ้งพื้นห้องน้ำ 2)"
+    terminal_type: FLOOR_DRAIN
+    predefined_type: FLOORTRAP
+    material: CHROME_BRASS
+    dimensions: { width: 0.12, depth: 0.12, height: 0.02 }
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 2.40, offset_y: 13.85, offset_z: 0.012 }
+
+  # --- FL2 Balcony Floor Drains (Tied into Rainwater Downspouts) ---
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL2-BALC1-FD
+    name: "FL2 Balcony 1 Floor Drain (เดรนพื้นระเบียง 1 -> ท่อน้ำฝน)"
+    terminal_type: FLOOR_DRAIN
+    predefined_type: FLOORTRAP
+    material: CHROME_BRASS
+    dimensions: { width: 0.12, depth: 0.12, height: 0.02 }
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 1.88, offset_y: 8.20, offset_z: 0.00 }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL2-BALC2-FD
+    name: "FL2 Balcony 2 Floor Drain (เดรนพื้นระเบียง 2 -> ท่อน้ำฝน)"
+    terminal_type: FLOOR_DRAIN
+    predefined_type: FLOORTRAP
+    material: CHROME_BRASS
+    dimensions: { width: 0.12, depth: 0.12, height: 0.02 }
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 8.12, offset_y: 8.20, offset_z: 0.00 }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL2-BALC3-FD
+    name: "FL2 Balcony 3 Floor Drain (เดรนพื้นระเบียง 3 -> ท่อน้ำฝน)"
+    terminal_type: FLOOR_DRAIN
+    predefined_type: FLOORTRAP
+    material: CHROME_BRASS
+    dimensions: { width: 0.12, depth: 0.12, height: 0.02 }
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 1.88, offset_y: 17.30, offset_z: 0.00 }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL2-BALC4-FD
+    name: "FL2 Balcony 4 Floor Drain (เดรนพื้นระเบียง 4 -> ท่อน้ำฝน)"
+    terminal_type: FLOOR_DRAIN
+    predefined_type: FLOORTRAP
+    material: CHROME_BRASS
+    dimensions: { width: 0.12, depth: 0.12, height: 0.02 }
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 8.12, offset_y: 17.30, offset_z: 0.00 }
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-FL1-FD-BRANCH
+    name: "FL1 Bathroom 1 Floor Drain Branch Ø50mm to West Waste Line"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.050
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.40, 13.85, -0.15]
+      to_offset: [1.60, 13.85, -0.85]
+      routing: ORTHOGONAL
+
+  # ============================================================================
+  # 29. ROOF RAIN GUTTERS (0.40m WIDE), 45° WALL-HUGGING DOWNSPOUTS & 0.30m CONCRETE STORM DRAINS
+  # ============================================================================
+  # --- Main Hip Roof Perimeter Rain Gutters (0.40m wide, 0.10m deep, top rim 1cm below roof) ---
+  - class: IfcPipeSegment
+    tag: GUTTER-MAIN-WEST
+    name: "Main Roof Rain Gutter 0.40m - West Eave"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.40
+    placement:
+      storey: Roof
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.00, 18.50, 0.290]
+      to_offset: [1.00, 7.00, 0.290]
+      routing: DIRECT
+      slope: 0.005
+
+  - class: IfcPipeSegment
+    tag: GUTTER-MAIN-EAST
+    name: "Main Roof Rain Gutter 0.40m - East Eave"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.40
+    placement:
+      storey: Roof
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [9.00, 18.50, 0.290]
+      to_offset: [9.00, 7.00, 0.290]
+      routing: DIRECT
+      slope: 0.005
+
+  - class: IfcPipeSegment
+    tag: GUTTER-MAIN-SOUTH
+    name: "Main Roof Rain Gutter 0.40m - South Eave"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.40
+    placement:
+      storey: Roof
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [9.00, 7.00, 0.290]
+      to_offset: [1.00, 7.00, 0.290]
+      routing: DIRECT
+      slope: 0.005
+
+  - class: IfcPipeSegment
+    tag: GUTTER-MAIN-NORTH
+    name: "Main Roof Rain Gutter 0.40m - North Eave"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.40
+    placement:
+      storey: Roof
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [9.00, 18.50, 0.290]
+      to_offset: [1.00, 18.50, 0.290]
+      routing: DIRECT
+      slope: 0.005
+
+  # --- Front Gable Roof Rain Gutters (0.40m wide, top rim 1cm below roof) ---
+  - class: IfcPipeSegment
+    tag: GUTTER-FRONT-WEST
+    name: "Front Gable Roof Rain Gutter 0.40m - West Eave"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.40
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.40, 7.92, 0.290]
+      to_offset: [1.40, 2.10, 0.290]
+      routing: DIRECT
+      slope: 0.005
+
+  - class: IfcPipeSegment
+    tag: GUTTER-FRONT-EAST
+    name: "Front Gable Roof Rain Gutter 0.40m - East Eave"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.40
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.60, 7.92, 0.290]
+      to_offset: [8.60, 2.10, 0.290]
+      routing: DIRECT
+      slope: 0.005
+
+  # --- 45° Offset Elbows from Gutters Inward to Building Exterior Walls ---
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-SW-ELBOW45
+    name: "Rainwater 45° Offset - Main Roof Front-Left"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.00, 8.20, 6.79]
+      to_offset: [1.88, 8.20, 5.91]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-SW-VERT
+    name: "Rainwater Wall/Column-Hugging Downspout - Main Roof Front-Left"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.88, 8.20, 5.91]
+      to_offset: [1.88, 8.20, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-SW-TAIL
+    name: "Rainwater Underground Tie-In - Main Roof Front-Left"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.88, 8.20, -0.45]
+      to_offset: [1.00, 8.20, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-NW-ELBOW45
+    name: "Rainwater 45° Offset - Main Roof Rear-Left"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.00, 17.30, 6.79]
+      to_offset: [1.88, 17.30, 5.91]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-NW-VERT
+    name: "Rainwater Wall/Column-Hugging Downspout - Main Roof Rear-Left"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.88, 17.30, 5.91]
+      to_offset: [1.88, 17.30, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-NW-TAIL
+    name: "Rainwater Underground Tie-In - Main Roof Rear-Left"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.88, 17.30, -0.45]
+      to_offset: [1.00, 17.30, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-SE-ELBOW45
+    name: "Rainwater 45° Offset - Main Roof Front-Right"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [9.00, 8.20, 6.79]
+      to_offset: [8.12, 8.20, 5.91]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-SE-VERT
+    name: "Rainwater Wall/Column-Hugging Downspout - Main Roof Front-Right"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.12, 8.20, 5.91]
+      to_offset: [8.12, 8.20, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-SE-TAIL
+    name: "Rainwater Underground Tie-In - Main Roof Front-Right"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.12, 8.20, -0.45]
+      to_offset: [9.00, 8.20, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-NE-ELBOW45
+    name: "Rainwater 45° Offset - Main Roof Rear-Right"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [9.00, 17.30, 6.79]
+      to_offset: [8.12, 17.30, 5.91]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-NE-VERT
+    name: "Rainwater Wall/Column-Hugging Downspout - Main Roof Rear-Right"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.12, 17.30, 5.91]
+      to_offset: [8.12, 17.30, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-MAIN-NE-TAIL
+    name: "Rainwater Underground Tie-In - Main Roof Rear-Right"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.12, 17.30, -0.45]
+      to_offset: [9.00, 17.30, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-FRONT-W-ELBOW45
+    name: "Rainwater 45° Offset - Front Gable Left"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.40, 2.70, 3.79]
+      to_offset: [1.88, 2.70, 3.31]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-FRONT-W-VERT
+    name: "Rainwater Column-Hugging Downspout - Front Gable Left"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.88, 2.70, 3.31]
+      to_offset: [1.88, 2.70, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-FRONT-W-TAIL
+    name: "Rainwater Underground Tie-In - Front Gable Left"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.88, 2.70, -0.45]
+      to_offset: [1.00, 2.70, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-FRONT-E-ELBOW45
+    name: "Rainwater 45° Offset - Front Gable Right"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.60, 2.70, 3.79]
+      to_offset: [8.12, 2.70, 3.31]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-FRONT-E-VERT
+    name: "Rainwater Column-Hugging Downspout - Front Gable Right"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.12, 2.70, 3.31]
+      to_offset: [8.12, 2.70, -0.45]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: RW-DS-FRONT-E-TAIL
+    name: "Rainwater Underground Tie-In - Front Gable Right"
+    system_type: DRAINAGE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.12, 2.70, -0.45]
+      to_offset: [9.00, 2.70, -0.45]
+      routing: DIRECT
+
+  # --- Concrete Catch Basins Every 10m (บ่อพักคอนกรีตทุก 10 เมตร) & Ø0.30m Concrete Storm Drains ---
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcDistributionChamberElement
+    tag: RW-MH-WEST-NW
+    name: "Concrete Catch Basin - West Rear (Y=18.50)"
+    material: CONCRETE_PIPE
+    dimensions: { width: 0.60, depth: 0.60, height: 0.80 }
+    placement: { storey: Ground, grid: ["X0", "Y0"], offset_x: 1.00, offset_y: 18.50, offset_z: -0.80 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcDistributionChamberElement
+    tag: RW-MH-WEST-MID
+    name: "Concrete Catch Basin - West Mid 10m (Y=8.50)"
+    material: CONCRETE_PIPE
+    dimensions: { width: 0.60, depth: 0.60, height: 0.80 }
+    placement: { storey: Ground, grid: ["X0", "Y0"], offset_x: 1.00, offset_y: 8.50, offset_z: -0.80 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcDistributionChamberElement
+    tag: RW-MH-EAST-NE
+    name: "Concrete Catch Basin - East Rear (Y=18.50)"
+    material: CONCRETE_PIPE
+    dimensions: { width: 0.60, depth: 0.60, height: 0.80 }
+    placement: { storey: Ground, grid: ["X0", "Y0"], offset_x: 9.00, offset_y: 18.50, offset_z: -0.80 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcDistributionChamberElement
+    tag: RW-MH-EAST-MID
+    name: "Concrete Catch Basin - East Mid 10m (Y=8.50)"
+    material: CONCRETE_PIPE
+    dimensions: { width: 0.60, depth: 0.60, height: 0.80 }
+    placement: { storey: Ground, grid: ["X0", "Y0"], offset_x: 9.00, offset_y: 8.50, offset_z: -0.80 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcDistributionChamberElement
+    tag: RW-MH-EAST-SE
+    name: "Concrete Catch Basin - East Front 10m (Y=-0.60)"
+    material: CONCRETE_PIPE
+    dimensions: { width: 0.60, depth: 0.60, height: 0.80 }
+    placement: { storey: Ground, grid: ["X0", "Y0"], offset_x: 9.00, offset_y: -0.60, offset_z: -0.80 }
+
+  - class: IfcPipeSegment
+    tag: RW-DRAIN-WEST-MAIN
+    name: "Concrete Stormwater Drain Ø0.30m - West Perimeter to DRAIN-MH-01"
+    system_type: DRAINAGE
+    material: CONCRETE_PIPE
+    nominal_diameter: 0.30
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.00, 18.50, -0.45]
+      to_offset: [0.60, -0.60, -0.60]
+      routing: ORTHOGONAL
+      slope: 0.008
+
+  - class: IfcPipeSegment
+    tag: RW-DRAIN-EAST-TO-MH01
+    name: "Concrete Stormwater Drain Ø0.30m - East Perimeter to DRAIN-MH-01"
+    system_type: DRAINAGE
+    material: CONCRETE_PIPE
+    nominal_diameter: 0.30
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [9.00, 18.50, -0.45]
+      to_offset: [0.60, -0.60, -0.60]
+      routing: ORTHOGONAL
+      slope: 0.008
+
+  # ============================================================================
+  # 30. BALCONY U-BEAMS (UNDER SLABS), 0.10x0.10 CURBS & ROUND STAINLESS RAILINGS
+  # ============================================================================
+  # --- U-Shaped Cantilever Beams Under All 4 Balconies (0.15x0.30m, FL2 -0.05m) ---
+  - class: IfcBeam
+    tag: B-FL2-BALC1-S
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X2", "Y8"], to_grid: ["X1", "Y8"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC1-N
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X2", "Y11"], to_grid: ["X1", "Y11"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC1-W
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X1", "Y8"], to_grid: ["X1", "Y11"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC2-S
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X8", "Y8"], to_grid: ["X9", "Y8"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC2-N
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X8", "Y11"], to_grid: ["X9", "Y11"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC2-E
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X9", "Y8"], to_grid: ["X9", "Y11"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC3-S
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X2", "Y14_5"], to_grid: ["X1", "Y14_5"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC3-N
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X2", "Y17_5"], to_grid: ["X1", "Y17_5"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC3-W
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X1", "Y14_5"], to_grid: ["X1", "Y17_5"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC4-S
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X8", "Y14_5"], to_grid: ["X9", "Y14_5"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC4-N
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X8", "Y17_5"], to_grid: ["X9", "Y17_5"], offset_z: -0.05 }
+
+  - class: IfcBeam
+    tag: B-FL2-BALC4-E
+    material: CONC_STR_240
+    cantilever: true
+    profile: { shape: BOX, width: 0.15, depth: 0.30 }
+    placement: { storey: FL2, from_grid: ["X9", "Y14_5"], to_grid: ["X9", "Y17_5"], offset_z: -0.05 }
+
+  # --- Concrete Curbs 0.10x0.10m Around All 4 Balconies (FL2 +0.00 -> +0.10m) ---
+  - class: IfcBeam
+    tag: CURB-FL2-BALC1-S
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X2", "Y8 + 0.05"], to_grid: ["X1 + 0.05", "Y8 + 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC1-W
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X1 + 0.05", "Y8 + 0.05"], to_grid: ["X1 + 0.05", "Y11 - 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC1-N
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X1 + 0.05", "Y11 - 0.05"], to_grid: ["X2", "Y11 - 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC2-S
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X8", "Y8 + 0.05"], to_grid: ["X9 - 0.05", "Y8 + 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC2-E
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X9 - 0.05", "Y8 + 0.05"], to_grid: ["X9 - 0.05", "Y11 - 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC2-N
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X9 - 0.05", "Y11 - 0.05"], to_grid: ["X8", "Y11 - 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC3-S
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X2", "Y14_5 + 0.05"], to_grid: ["X1 + 0.05", "Y14_5 + 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC3-W
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X1 + 0.05", "Y14_5 + 0.05"], to_grid: ["X1 + 0.05", "Y17_5 - 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC3-N
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X1 + 0.05", "Y17_5 - 0.05"], to_grid: ["X2", "Y17_5 - 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC4-S
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X8", "Y14_5 + 0.05"], to_grid: ["X9 - 0.05", "Y14_5 + 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC4-E
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X9 - 0.05", "Y14_5 + 0.05"], to_grid: ["X9 - 0.05", "Y17_5 - 0.05"], offset_z: 0.10 }
+
+  - class: IfcBeam
+    tag: CURB-FL2-BALC4-N
+    material: CONC_STR_240
+    structural: false
+    profile: { shape: BOX, width: 0.10, depth: 0.10 }
+    placement: { storey: FL2, from_grid: ["X9 - 0.05", "Y17_5 - 0.05"], to_grid: ["X8", "Y17_5 - 0.05"], offset_z: 0.10 }
+
+  # --- Round Stainless Steel Balcony Railings (On Top of 0.10m Curbs) ---
+  - class: IfcRailing
+    tag: RL-FL2-BALC1
+    predefined_type: GUARDRAIL
+    material: STAINLESS_STEEL
+    height: 0.90
+    post_spacing: 1.00
+    handrail_profile: { shape: CIRCULAR, radius: 0.025 }
+    infill_type: MID_RAIL
+    placement:
+      storey: FL2
+      path:
+        - { grid: ["X0", "Y0"], offset_x: 2.00, offset_y: 8.05, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 1.05, offset_y: 8.05, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 1.05, offset_y: 10.95, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 2.00, offset_y: 10.95, offset_z: 0.10 }
+
+  - class: IfcRailing
+    tag: RL-FL2-BALC2
+    predefined_type: GUARDRAIL
+    material: STAINLESS_STEEL
+    height: 0.90
+    post_spacing: 1.00
+    handrail_profile: { shape: CIRCULAR, radius: 0.025 }
+    infill_type: MID_RAIL
+    placement:
+      storey: FL2
+      path:
+        - { grid: ["X0", "Y0"], offset_x: 8.00, offset_y: 8.05, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 8.05, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 10.95, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 8.00, offset_y: 10.95, offset_z: 0.10 }
+
+  - class: IfcRailing
+    tag: RL-FL2-BALC3
+    predefined_type: GUARDRAIL
+    material: STAINLESS_STEEL
+    height: 0.90
+    post_spacing: 1.00
+    handrail_profile: { shape: CIRCULAR, radius: 0.025 }
+    infill_type: MID_RAIL
+    placement:
+      storey: FL2
+      path:
+        - { grid: ["X0", "Y0"], offset_x: 2.00, offset_y: 14.55, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 1.05, offset_y: 14.55, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 1.05, offset_y: 17.45, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 2.00, offset_y: 17.45, offset_z: 0.10 }
+
+  - class: IfcRailing
+    tag: RL-FL2-BALC4
+    predefined_type: GUARDRAIL
+    material: STAINLESS_STEEL
+    height: 0.90
+    post_spacing: 1.00
+    handrail_profile: { shape: CIRCULAR, radius: 0.025 }
+    infill_type: MID_RAIL
+    placement:
+      storey: FL2
+      path:
+        - { grid: ["X0", "Y0"], offset_x: 8.00, offset_y: 14.55, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 14.55, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 17.45, offset_z: 0.10 }
+        - { grid: ["X0", "Y0"], offset_x: 8.00, offset_y: 17.45, offset_z: 0.10 }

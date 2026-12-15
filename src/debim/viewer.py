@@ -703,6 +703,35 @@ def generate_viewer_html(
         })
 
     # Beams
+    # Collect column XY positions and straight beam endpoints for clean free-corner beam joins
+    col_xy = [((c.start_point[0] + c.end_point[0]) * 0.5, (c.start_point[1] + c.end_point[1]) * 0.5) for c in resolved.columns]
+    straight_beams = [b for b in resolved.beams if not (b.waypoints and len(b.waypoints) > 2)]
+
+    def _has_col_near(x, y):
+        return any(math.hypot(x - cx, y - cy) < 0.15 for cx, cy in col_xy)
+
+    def _corner_extension(beam, pt):
+        if _has_col_near(pt[0], pt[1]):
+            return 0.0
+        bx = beam.end_point[0] - beam.start_point[0]
+        by = beam.end_point[1] - beam.start_point[1]
+        blen = math.hypot(bx, by)
+        if blen < 1e-4:
+            return 0.0
+        bux, buy = bx / blen, by / blen
+        for other in straight_beams:
+            if other is beam:
+                continue
+            for opt in (other.start_point, other.end_point):
+                if abs(opt[0] - pt[0]) < 0.02 and abs(opt[1] - pt[1]) < 0.02 and abs(opt[2] - pt[2]) < 0.05:
+                    ox = other.end_point[0] - other.start_point[0]
+                    oy = other.end_point[1] - other.start_point[1]
+                    olen = math.hypot(ox, oy)
+                    if olen > 1e-4 and abs(bux * (ox / olen) + buy * (oy / olen)) < 0.2:
+                        ow = getattr(other.element.profile, "width", 0.15) or 0.15
+                        return ow * 0.5
+        return 0.0
+
     for beam in resolved.beams:
         prof = beam.element.profile
         dim = extract_profile_viewer_dim(prof, beam.span_length, is_column=False)
@@ -720,10 +749,25 @@ def generate_viewer_html(
                 "dimensions": dim,
             })
         else:
-            cx = (beam.start_point[0] + beam.end_point[0]) / 2.0
-            cy = (beam.start_point[1] + beam.end_point[1]) / 2.0
+            sx, sy, sz = beam.start_point
+            ex, ey, ez = beam.end_point
+            dx, dy = ex - sx, ey - sy
+            span_2d = math.hypot(dx, dy)
+            if span_2d > 1e-4:
+                ext_s = _corner_extension(beam, beam.start_point)
+                ext_e = _corner_extension(beam, beam.end_point)
+                if ext_s > 0.0 or ext_e > 0.0:
+                    ux, uy = dx / span_2d, dy / span_2d
+                    sx -= ux * ext_s
+                    sy -= uy * ext_s
+                    ex += ux * ext_e
+                    ey += uy * ext_e
+                    dim = dict(dim)
+                    dim["length"] = math.hypot(ex - sx, ey - sy)
+            cx = (sx + ex) / 2.0
+            cy = (sy + ey) / 2.0
             b_depth = getattr(prof, "depth", getattr(prof, "overall_depth", 0.3))
-            cz = (beam.start_point[2] + beam.end_point[2]) / 2.0 - b_depth / 2.0
+            cz = (sz + ez) / 2.0 - b_depth / 2.0
             elements_data.append({
                 "tag": beam.tag,
                 "class": "IfcBeam",
@@ -2925,6 +2969,7 @@ def generate_viewer_html(
             "layer": out.layer,
             "outlet_type": out.outlet_type,
             "predefined_type": out.predefined_type,
+            "gangs": out.gangs,
             "fixture_name_th": o_th,
         })
 
@@ -4734,7 +4779,7 @@ def generate_viewer_html(
                 const ft = ((data.fixture_type || data.predefined_type || data.tag || "") + " " + (data.fixture_name_th || "")).trim();
                 let sanGroup;
                 if (debimLowPoly) {{
-                    sanGroup = debimLowPoly.createSanitary(ft, w, d, h);
+                    sanGroup = debimLowPoly.createSanitary(ft, w, d, h, data);
                 }} else {{
                     sanGroup = new THREE.Group();
                     sanGroup.add(new THREE.Mesh(new THREE.BoxGeometry(w, d, h), new THREE.MeshStandardMaterial({{ color: 0xffffff }})));
@@ -4755,6 +4800,45 @@ def generate_viewer_html(
 
                 scene.add(sanGroup);
                 pickableObjects.push(sanGroup);
+                return;
+            }} else if (debimLowPoly && (data.furniture_type === "bed" || data.furniture_type === "sofa" || ((data.class === "IfcFurnishingElement" || data.class === "IfcFurniture") && /(bed|sofa|couch|fridge|refrig|เตียง|โซฟา|ตู้เย็น)/i.test((data.tag || "") + " " + (data.predefined_type || ""))))) {{
+                const w = dim.width || 1.2, d = dim.depth || 0.9, h = dim.height || 0.8;
+                const ft = ((data.furniture_type || "") + " " + (data.predefined_type || "") + " " + (data.tag || "")).trim();
+                const fGroup = debimLowPoly.createFurniture(ft, w, d, h);
+                if (data.position) fGroup.position.set(...data.position);
+                if (data.rotation) {{
+                    const rx = Math.abs(data.rotation[0]) > 6.29 ? data.rotation[0] * Math.PI / 180 : data.rotation[0];
+                    const ry = Math.abs(data.rotation[1]) > 6.29 ? data.rotation[1] * Math.PI / 180 : data.rotation[1];
+                    const rz = Math.abs(data.rotation[2]) > 6.29 ? data.rotation[2] * Math.PI / 180 : data.rotation[2];
+                    fGroup.rotation.set(rx, ry, rz);
+                }}
+                fGroup.userData = data;
+                let layerPath = data.layer || "interior/furniture";
+                if (!layerPath.includes("/")) layerPath = "interior/" + layerPath;
+                fGroup.userData.layer = layerPath;
+                scene.add(fGroup);
+                pickableObjects.push(fGroup);
+                return;
+            }} else if (debimLowPoly && (data.class === "IfcUnitaryEquipment" || data.class === "IfcOutlet" || data.class === "IfcSwitchingDevice" || data.class === "IfcDistributionBoard" || data.class === "IfcFan" || data.class === "IfcTank" || data.class === "IfcPump" || data.class === "IfcFlowMeter" || data.class === "IfcDistributionChamberElement" || data.class === "IfcFlowMovingDevice" || data.class === "IfcFlowStorageDevice" || (data.class === "IfcBuildingElementProxy" && /(ac_indoor|ac_outdoor|condenser|exhaust_fan|water_tank|septic|kitchen_sink|distribution_board|outlet|switch|pump|meter|manhole|catch_basin|chamber)/i.test((data.tag || "") + " " + (data.ifc_class || "") + " " + (data.equipment_type || ""))))) {{
+                const w = dim.width || 0.5, d = dim.depth || 0.4, h = dim.height || 0.4;
+                const ft = ((data.equipment_type || data.outlet_type || data.board_type || data.fan_type || data.tank_type || data.predefined_type || data.class || "") + " " + (data.tag || "") + " " + (data.fixture_name_th || "")).trim();
+                const isSink = /(kitchen|dish|counter_sink|ล้างจาน)/i.test(ft);
+                const mGroup = isSink
+                    ? debimLowPoly.createSanitary(ft, w, d, h, data)
+                    : debimLowPoly.createMEP(ft, w, d, h, data);
+                if (data.position) mGroup.position.set(...data.position);
+                if (data.rotation) {{
+                    const rx = Math.abs(data.rotation[0]) > 6.29 ? data.rotation[0] * Math.PI / 180 : data.rotation[0];
+                    const ry = Math.abs(data.rotation[1]) > 6.29 ? data.rotation[1] * Math.PI / 180 : data.rotation[1];
+                    const rz = Math.abs(data.rotation[2]) > 6.29 ? data.rotation[2] * Math.PI / 180 : data.rotation[2];
+                    mGroup.rotation.set(rx, ry, rz);
+                }}
+                mGroup.userData = data;
+                let layerPath = data.layer || "mep/equipment";
+                if (!layerPath.includes("/")) layerPath = "mep/" + layerPath;
+                mGroup.userData.layer = layerPath;
+                scene.add(mGroup);
+                pickableObjects.push(mGroup);
                 return;
             }} else if (data.class === "IfcWindow") {{
                 geometry = new THREE.BoxGeometry(dim.width, dim.thickness, dim.height);
@@ -4952,6 +5036,12 @@ def generate_viewer_html(
                 }});
                 object3D = new THREE.Mesh(latheGeom, mat);
                 if (data.position) object3D.position.set(...data.position);
+            }} else if (debimLowPoly && data.class === "IfcPipeSegment" && data.points && data.points.length >= 2) {{
+                const isGutter = (data.tag || "").toUpperCase().includes("GUTTER");
+                const pipeDiam = (data.dimensions && data.dimensions.diameter) ? data.dimensions.diameter : 0.05;
+                object3D = isGutter
+                    ? debimLowPoly.createRainGutter(data.points, {{ width: pipeDiam, color: data.color }})
+                    : debimLowPoly.createPipeRun(data.points, {{ diameter: pipeDiam, system_type: data.system_type, color: data.color }});
             }} else if (data.geometry_type === "line" || data.geometry_type === "line_loop") {{
                 const points = data.points.map(p => new THREE.Vector3(...p));
                 const lineGeom = new THREE.BufferGeometry().setFromPoints(points);

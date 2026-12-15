@@ -1565,6 +1565,7 @@ class ResolvedOutlet(BaseModel):
     dimensions: Tuple[float, float, float]
     color: str
     predefined_type: str = "POWEROUTLET"
+    gangs: int = 1
     layer: str = "mep/electrical/power"
 
 
@@ -3529,10 +3530,13 @@ class SpatialResolver:
         area = 0.0
         perimeter = 0.0
 
-        if covering.placement.boundary:
-            for grid_pt in covering.placement.boundary:
-                x, y = self.get_grid_xy(grid_pt)
-                pts_2d.append((x, y))
+        if getattr(covering.placement, "boundary_points", None) or covering.placement.boundary:
+            if getattr(covering.placement, "boundary_points", None):
+                pts_2d = [(float(pt[0]), float(pt[1])) for pt in covering.placement.boundary_points]
+            else:
+                for grid_pt in covering.placement.boundary:
+                    x, y = self.get_grid_xy(grid_pt)
+                    pts_2d.append((x, y))
 
             # Perform polygon offset or slab clipping using geometry2d if requested or needed
             offset_dist = getattr(covering.placement, "boundary_offset", None)
@@ -6039,6 +6043,7 @@ class SpatialResolver:
             dimensions=dims,
             color=color,
             predefined_type=out.predefined_type or "POWEROUTLET",
+            gangs=getattr(out, "gangs", 1),
             layer=derive_default_layer(out),
         )
 
