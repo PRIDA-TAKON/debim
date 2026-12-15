@@ -418,8 +418,14 @@
       }
       const xs = b.map(p => p[0]), ys = b.map(p => p[1]);
       const oh = r.overhang || 0.0;
-      const x0 = Math.min(...xs) - oh, x1 = Math.max(...xs) + oh;
-      const y0 = Math.min(...ys) - oh, y1 = Math.max(...ys) + oh;
+      const oe = r.overhang_edges || (typeof oh === 'object' && oh !== null ? oh : null);
+      const ohVal = (typeof oh === 'number') ? oh : 0.0;
+      const ohLeft = oe ? (oe.left ?? oe.west ?? oe.min_x ?? oe.default ?? 0.0) : ohVal;
+      const ohRight = oe ? (oe.right ?? oe.east ?? oe.max_x ?? oe.default ?? 0.0) : ohVal;
+      const ohFront = oe ? (oe.front ?? oe.south ?? oe.min_y ?? oe.default ?? 0.0) : ohVal;
+      const ohRear = oe ? (oe.rear ?? oe.back ?? oe.north ?? oe.max_y ?? oe.default ?? 0.0) : ohVal;
+      const x0 = Math.min(...xs) - ohLeft, x1 = Math.max(...xs) + ohRight;
+      const y0 = Math.min(...ys) - ohFront, y1 = Math.max(...ys) + ohRear;
       const w = x1 - x0, l = y1 - y0, z0 = r.elevation;
       const pitchRad = (r.pitch_deg || 25) * Math.PI / 180;
       const orient = (r.ridge_orientation || '').toUpperCase();

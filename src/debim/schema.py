@@ -2289,11 +2289,100 @@ RoofType = Literal["GABLE", "HIP", "GABLE_HIP", "SHED", "FLAT", "MANSARD", "L_SH
 RidgeOrientation = Literal["X", "Y", "ALONG_LENGTH", "ALONG_WIDTH"]
 
 
+class RoofOverhang(BaseModel):
+    """Per-edge eave overhang distances in meters.
+
+    Edge mapping in world XY coordinates:
+    - ``front`` / ``south`` / ``min_y``: ``-Y`` edge
+    - ``rear`` / ``back`` / ``north`` / ``max_y``: ``+Y`` edge
+    - ``left`` / ``west`` / ``min_x``: ``-X`` edge
+    - ``right`` / ``east`` / ``max_x``: ``+X`` edge
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    front: Optional[float] = None
+    rear: Optional[float] = None
+    left: Optional[float] = None
+    right: Optional[float] = None
+    default: float = 0.0
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_edge_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        alias_map = {
+            "front": "front",
+            "south": "front",
+            "min_y": "front",
+            "rear": "rear",
+            "back": "rear",
+            "north": "rear",
+            "max_y": "rear",
+            "left": "left",
+            "west": "left",
+            "min_x": "left",
+            "right": "right",
+            "east": "right",
+            "max_x": "right",
+            "default": "default",
+        }
+        out: Dict[str, Any] = {}
+        for raw_k, val in data.items():
+            k_norm = str(raw_k).strip().lower()
+            canonical = alias_map.get(k_norm)
+            if canonical is None:
+                out[str(raw_k)] = val
+                continue
+            if canonical in out and out[canonical] != val:
+                raise ValueError(
+                    f"Conflicting overhang values for '{canonical}' edge via '{raw_k}'."
+                )
+            out[canonical] = val
+        return out
+
+    @model_validator(mode="after")
+    def fill_defaults(self) -> "RoofOverhang":
+        fallback = float(self.default)
+        if self.front is None:
+            self.front = fallback
+        if self.rear is None:
+            self.rear = fallback
+        if self.left is None:
+            self.left = fallback
+        if self.right is None:
+            self.right = fallback
+        return self
+
+    def as_edges(self) -> Tuple[float, float, float, float]:
+        """Return (left/-X, right/+X, front/-Y, rear/+Y) overhangs in meters."""
+        fallback = float(self.default)
+        return (
+            float(fallback if self.left is None else self.left),
+            float(fallback if self.right is None else self.right),
+            float(fallback if self.front is None else self.front),
+            float(fallback if self.rear is None else self.rear),
+        )
+
+
+def resolve_roof_overhang(
+    overhang: Union[float, int, RoofOverhang, Dict[str, Any]]
+) -> Tuple[float, float, float, float]:
+    """Resolve scalar or per-edge roof overhang into (left/-X, right/+X, front/-Y, rear/+Y)."""
+    if isinstance(overhang, RoofOverhang):
+        return overhang.as_edges()
+    if isinstance(overhang, dict):
+        return RoofOverhang.model_validate(overhang).as_edges()
+    val = float(overhang)
+    return (val, val, val, val)
+
+
 class RoofPlacement(BaseModel):
     boundary: List[Tuple[str, str]]  # List of grid intersections bounding the roof e.g. [["1", "B"], ["4", "B"], ["4", "E"], ["1", "E"]]
     storey: str
     offset_z: float = 0.00
-    overhang: float = 1.00  # Eave overhang in meters (ระยะยื่นชายคา)
+    overhang: Union[float, RoofOverhang] = 1.00  # Eave overhang in meters (uniform or per-edge)
     ridge_orientation: RidgeOrientation = "X"
     eaves_levels: Optional[Dict[str, float]] = None
     porch_eaves_level: Optional[float] = None

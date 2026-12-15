@@ -266,6 +266,14 @@ pub struct ResolvedSpace {
     pub volume: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ResolvedOverhangEdges {
+    pub left: f64,
+    pub right: f64,
+    pub front: f64,
+    pub rear: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedRoof {
     pub tag: String,
@@ -279,6 +287,8 @@ pub struct ResolvedRoof {
     pub material: String,
     #[serde(default)]
     pub overhang: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overhang_edges: Option<ResolvedOverhangEdges>,
     #[serde(default)]
     pub ridge_orientation: Option<String>,
 }
@@ -1159,6 +1169,17 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         proj_area
                     };
 
+                    let (overhang_scalar, overhang_edges) = match &placement.overhang {
+                        Some(oh) => {
+                            let [left, right, front, rear] = oh.resolve_edges();
+                            (
+                                (left + right + front + rear) / 4.0,
+                                Some(ResolvedOverhangEdges { left, right, front, rear }),
+                            )
+                        }
+                        None => (0.0, None),
+                    };
+
                     resolved.roofs.push(ResolvedRoof {
                         tag,
                         storey: storey_id.to_string(),
@@ -1169,7 +1190,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         projected_area: proj_area,
                         actual_area,
                         material,
-                        overhang: placement.overhang.unwrap_or(0.0),
+                        overhang: overhang_scalar,
+                        overhang_edges,
                         ridge_orientation: placement.ridge_orientation.clone(),
                     });
                 }
@@ -2066,5 +2088,48 @@ elements:
         assert_eq!(gr.predefined_type, "GUARDRAIL");
         assert_eq!(gr.post_asset.as_deref(), Some("assets/post.glb"));
         assert!(gr.posts.len() >= 2);
+    }
+
+    #[test]
+    fn test_roof_per_edge_overhang_and_inline_offset() {
+        let yaml = r#"
+project: { id: P-ROOF-603, name: "Roof Per-Edge Overhang Test" }
+spatial_structure:
+  storeys:
+    - { id: FL2, name: Floor 2, elevation: 3.5, height: 3.0 }
+grids:
+  axes_x: { "X2": 2.0, "X8": 8.0 }
+  axes_y: { "Y2_7": 2.7, "Y8": 8.0 }
+materials:
+  - { id: ROOF_TILE, name: "Concrete Roof Tile", category: finish }
+elements:
+  - class: IfcRoof
+    tag: ROOF-PORCH
+    material: ROOF_TILE
+    roof_type: GABLE
+    pitch_deg: 25.0
+    placement:
+      storey: FL2
+      overhang: { front: 0.6, rear: 0.0, left: 0.6, right: 0.6 }
+      ridge_orientation: Y
+      boundary:
+        - ["X2", "Y2_7"]
+        - ["X8", "Y2_7"]
+        - ["X8", "Y8 - 0.68"]
+        - ["X2", "Y8 - 0.68"]
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).expect("parse yaml");
+        let diag = crate::diagnostics::validate_manifest(&manifest);
+        assert!(diag.valid, "Expected valid manifest, got: {:?}", diag.diagnostics);
+
+        let resolved = resolve_manifest(&manifest);
+        assert_eq!(resolved.roofs.len(), 1);
+        let roof = &resolved.roofs[0];
+        assert!((roof.boundary[2][1] - 7.32).abs() < 1e-6);
+        let oe = roof.overhang_edges.as_ref().expect("overhang_edges should be populated");
+        assert!((oe.front - 0.6).abs() < 1e-6);
+        assert!((oe.rear - 0.0).abs() < 1e-6);
+        assert!((oe.left - 0.6).abs() < 1e-6);
+        assert!((oe.right - 0.6).abs() < 1e-6);
     }
 }

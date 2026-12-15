@@ -95,6 +95,7 @@ from debim.schema import (
     Storey,
     SweptDiskSolid,
     derive_default_layer,
+    resolve_roof_overhang,
 )
 
 TerminalElement = Union[
@@ -5007,6 +5008,7 @@ class SpatialResolver:
                 axes_x=self.axes_x,
                 axes_y=self.axes_y,
                 storey_elevation=st.elevation,
+                grid_xy_resolver=self.get_grid_xy,
             )
             return ResolvedRoof(
                 tag=roof.tag,
@@ -5033,20 +5035,20 @@ class SpatialResolver:
         xs = []
         ys = []
         for pt in roof.placement.boundary:
-            gx, gy = pt
-            xs.append(self.axes_x[gx])
-            ys.append(self.axes_y[gy])
+            x, y = self.get_grid_xy(pt)
+            xs.append(x)
+            ys.append(y)
 
         min_x = min(xs)
         max_x = max(xs)
         min_y = min(ys)
         max_y = max(ys)
 
-        oh = roof.placement.overhang
-        x0 = min_x - oh
-        x1 = max_x + oh
-        y0 = min_y - oh
-        y1 = max_y + oh
+        oh_left, oh_right, oh_front, oh_rear = resolve_roof_overhang(roof.placement.overhang)
+        x0 = min_x - oh_left
+        x1 = max_x + oh_right
+        y0 = min_y - oh_front
+        y1 = max_y + oh_rear
 
         width = x1 - x0
         length = y1 - y0

@@ -6,9 +6,10 @@ dual ridge heights, and structural rafter/purlin take-off synthesis.
 """
 
 import math
-from typing import Dict, List, Optional, Tuple, Any
+import re
+from typing import Callable, Dict, List, Optional, Tuple, Any, Union
 
-from debim.schema import IfcRoof
+from debim.schema import IfcRoof, resolve_roof_overhang
 
 
 def _calc_polygon_3d(pts: List[Tuple[float, float, float]]) -> Tuple[float, Tuple[float, float, float]]:
@@ -34,13 +35,23 @@ def _calc_polygon_3d(pts: List[Tuple[float, float, float]]) -> Tuple[float, Tupl
     return area, normal
 
 
-def _offset_l_shape_2d(poly: List[Tuple[float, float]], offset: float) -> List[Tuple[float, float]]:
-    """Offsets a 2D simple polygon (L-shape, T-shape, etc.) outwards by offset meters.
+def _offset_l_shape_2d(
+    poly: List[Tuple[float, float]],
+    offset: Union[float, Tuple[float, float, float, float]],
+) -> List[Tuple[float, float]]:
+    """Offsets a 2D simple polygon (L-shape, T-shape, etc.) outwards.
 
+    ``offset`` may be a uniform scalar or ``(left/-X, right/+X, front/-Y, rear/+Y)``.
     Preserves vertex order and handles convex vs. re-entrant (concave) corners correctly.
     """
     n = len(poly)
-    if n < 3 or abs(offset) < 1e-6:
+    if isinstance(offset, tuple):
+        oh_left, oh_right, oh_front, oh_rear = offset
+        all_zero = max(abs(oh_left), abs(oh_right), abs(oh_front), abs(oh_rear)) < 1e-6
+    else:
+        oh_left = oh_right = oh_front = oh_rear = float(offset)
+        all_zero = abs(oh_left) < 1e-6
+    if n < 3 or all_zero:
         return list(poly)
 
     # Determine winding order (positive area = CCW)
@@ -68,8 +79,13 @@ def _offset_l_shape_2d(poly: List[Tuple[float, float]], offset: float) -> List[T
                 # Normal pointing left/outward for CW
                 nx, ny = -dy / length, dx / length
 
-        line_p1 = (p1[0] + nx * offset, p1[1] + ny * offset)
-        line_p2 = (p2[0] + nx * offset, p2[1] + ny * offset)
+        if abs(nx) >= abs(ny):
+            edge_offset = oh_right if nx > 0 else oh_left
+        else:
+            edge_offset = oh_rear if ny > 0 else oh_front
+
+        line_p1 = (p1[0] + nx * edge_offset, p1[1] + ny * edge_offset)
+        line_p2 = (p2[0] + nx * edge_offset, p2[1] + ny * edge_offset)
         offset_lines.append((line_p1, line_p2))
 
     # Intersect adjacent offset lines to find new vertices
@@ -92,11 +108,38 @@ def _offset_l_shape_2d(poly: List[Tuple[float, float]], offset: float) -> List[T
     return new_poly
 
 
+def _resolve_axis_expr(expr: str, axes: Dict[str, float], axis_label: str) -> float:
+    """Resolve a grid name, float literal, or inline arithmetic expression against axes."""
+    s = str(expr).strip()
+    if s in axes:
+        return float(axes[s])
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    tokens = re.findall(r"[^\s\+\-\*\/\(\)]+|[\+\-\*\/\(\)]", s)
+    if tokens:
+        has_grid = False
+        replaced = []
+        for token in tokens:
+            if token in axes:
+                has_grid = True
+                replaced.append(f"({float(axes[token])})")
+            else:
+                replaced.append(token)
+        if has_grid:
+            math_str = " ".join(replaced)
+            if re.match(r"^[0-9\.\+\-\*\/\(\)\s]+$", math_str):
+                return float(eval(math_str, {"__builtins__": None}, {}))
+    raise KeyError(f"Grid {axis_label} axis '{s}' not found in axes.")
+
+
 def solve_composite_hip_roof(
     roof: IfcRoof,
     axes_x: Dict[str, float],
     axes_y: Dict[str, float],
     storey_elevation: float,
+    grid_xy_resolver: Optional[Callable[[Tuple[str, str]], Tuple[float, float]]] = None,
 ) -> Dict[str, Any]:
     """Solves geometry, 3D hip/valley intersections, sloped planes, and framing take-off
 
@@ -106,16 +149,23 @@ def solve_composite_hip_roof(
 
     # 1. Base coordinates & parameters
     boundary_pts = []
-    for gx, gy in roof.placement.boundary:
-        boundary_pts.append((axes_x[str(gx)], axes_y[str(gy)]))
+    for pt in roof.placement.boundary:
+        if grid_xy_resolver is not None:
+            boundary_pts.append(grid_xy_resolver(pt))
+        else:
+            gx, gy = pt
+            boundary_pts.append((
+                _resolve_axis_expr(str(gx), axes_x, "X"),
+                _resolve_axis_expr(str(gy), axes_y, "Y"),
+            ))
 
     z0 = storey_elevation + roof.placement.offset_z
     pitch = roof.pitch_deg if roof.pitch_deg is not None else (roof.covering.pitch if roof.covering else 30.0)
     pitch_rad = math.radians(pitch)
-    oh = roof.placement.overhang
+    oh_left, oh_right, oh_front, oh_rear = resolve_roof_overhang(roof.placement.overhang)
 
     # Outward eave overhang offset
-    eave_poly_2d = _offset_l_shape_2d(boundary_pts, oh)
+    eave_poly_2d = _offset_l_shape_2d(boundary_pts, (oh_left, oh_right, oh_front, oh_rear))
 
     # Eaves levels mapping or single porch eave level
     porch_eave_dz = roof.placement.porch_eaves_level or 0.0
@@ -224,10 +274,10 @@ def solve_composite_hip_roof(
             porch_y0, porch_y1 = stem_y0, stem_y1
 
     # Overhang extended wing bounding boxes
-    m_x0, m_x1 = main_x0 - oh, main_x1 + oh
-    m_y0, m_y1 = main_y0 - oh, main_y1 + oh
-    p_x0, p_x1 = porch_x0 - oh, porch_x1 + oh
-    p_y0, p_y1 = porch_y0 - oh, porch_y1 + oh
+    m_x0, m_x1 = main_x0 - oh_left, main_x1 + oh_right
+    m_y0, m_y1 = main_y0 - oh_front, main_y1 + oh_rear
+    p_x0, p_x1 = porch_x0 - oh_left, porch_x1 + oh_right
+    p_y0, p_y1 = porch_y0 - oh_front, porch_y1 + oh_rear
 
     # 3. Ridge Heights & Elevations
     m_width = (m_x1 - m_x0) if (m_x1 - m_x0) < (m_y1 - m_y0) else (m_y1 - m_y0)

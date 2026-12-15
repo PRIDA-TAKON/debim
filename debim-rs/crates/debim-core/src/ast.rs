@@ -145,6 +145,45 @@ pub struct Dimensions {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RoofOverhangMap {
+    #[serde(default, alias = "south", alias = "min_y")]
+    pub front: Option<f64>,
+    #[serde(default, alias = "back", alias = "north", alias = "max_y")]
+    pub rear: Option<f64>,
+    #[serde(default, alias = "west", alias = "min_x")]
+    pub left: Option<f64>,
+    #[serde(default, alias = "east", alias = "max_x")]
+    pub right: Option<f64>,
+    #[serde(default)]
+    pub default: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RoofOverhang {
+    Uniform(f64),
+    PerEdge(RoofOverhangMap),
+}
+
+impl RoofOverhang {
+    /// Resolve overhang into [left (-X), right (+X), front (-Y), rear (+Y)] in meters.
+    pub fn resolve_edges(&self) -> [f64; 4] {
+        match self {
+            RoofOverhang::Uniform(v) => [*v, *v, *v, *v],
+            RoofOverhang::PerEdge(m) => {
+                let d = m.default.unwrap_or(0.0);
+                [
+                    m.left.unwrap_or(d),
+                    m.right.unwrap_or(d),
+                    m.front.unwrap_or(d),
+                    m.rear.unwrap_or(d),
+                ]
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Placement {
     pub grid: Option<serde_json::Value>,
     pub grid_anchor: Option<serde_json::Value>,
@@ -180,7 +219,7 @@ pub struct Placement {
     pub arc_segments: Option<usize>,
     // Optional roof placement parameters
     #[serde(default)]
-    pub overhang: Option<f64>,
+    pub overhang: Option<RoofOverhang>,
     #[serde(default)]
     pub ridge_orientation: Option<String>,
     // Optional stair / railing placement parameters
