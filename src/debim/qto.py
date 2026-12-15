@@ -1276,7 +1276,16 @@ def calculate_element_qto(
         opening_area = sum(child.width * child.height for child in resolved.children)
         opening_volume = opening_area * t
 
-        net_one_side = max(0.0, (h * length) - opening_area)
+        top_prof = getattr(resolved, "top_profile", None)
+        if top_prof and len(top_prof) >= 2:
+            gross_one_side = sum(
+                0.5 * (h0 + h1) * max(0.0, s1 - s0)
+                for (s0, h0), (s1, h1) in zip(top_prof, top_prof[1:])
+            )
+        else:
+            gross_one_side = h * length
+
+        net_one_side = max(0.0, gross_one_side - opening_area)
         mat_id_lower = (elem.material or "").lower()
         mat_cat_lower = (mat_cat or "").lower()
         mat_name_lower = (mat_name or "").lower()
@@ -1292,7 +1301,7 @@ def calculate_element_qto(
             vol = 0.0
             formwork = 0.0
         else:
-            vol = max(0.0, (t * h * length) - opening_volume)
+            vol = max(0.0, (t * gross_one_side) - opening_volume)
             formwork = 2.0 * net_one_side
         wall_masonry_area_val = net_one_side if is_masonry_wall else 0.0
 

@@ -593,6 +593,8 @@ class ResolvedWall(BaseModel):
     arc_start_angle: Optional[float] = None
     arc_sweep_rad: Optional[float] = None
     arc_segments: int = 24
+    # Optional sloped/gable wall top profile [(s, height), ...] along [0..length]
+    top_profile: Optional[List[Tuple[float, float]]] = None
 
 
 class ResolvedSweptDisk(BaseModel):
@@ -2867,6 +2869,27 @@ class SpatialResolver:
                 resolved_children.append(r_win)
                 resolved_windows.append(r_win)
 
+        default_h = wall.height if wall.height is not None else storey.height
+        top_profile: Optional[List[Tuple[float, float]]] = None
+        if wall.top_profile and len(wall.top_profile) >= 2:
+            pts_p = sorted(
+                [(max(0.0, min(length, float(s))), max(0.0, float(h))) for s, h in wall.top_profile],
+                key=lambda pt: pt[0],
+            )
+            if pts_p[0][0] > 1e-6:
+                pts_p.insert(0, (0.0, pts_p[0][1]))
+            if length - pts_p[-1][0] > 1e-6:
+                pts_p.append((length, pts_p[-1][1]))
+            top_profile = pts_p
+            resolved_h = max(h for _, h in pts_p)
+        elif wall.height_start is not None or wall.height_end is not None:
+            hs = max(0.0, float(wall.height_start if wall.height_start is not None else default_h))
+            he = max(0.0, float(wall.height_end if wall.height_end is not None else default_h))
+            top_profile = [(0.0, hs), (length, he)]
+            resolved_h = max(hs, he)
+        else:
+            resolved_h = default_h
+
         r_wall = ResolvedWall(
             tag=wall.tag,
             element=wall,
@@ -2874,7 +2897,7 @@ class SpatialResolver:
             end_point=end_point,
             length=length,
             thickness=wall.thickness,
-            height=wall.height if wall.height is not None else storey.height,
+            height=resolved_h,
             children=resolved_children,
             layer=derive_default_layer(wall),
             is_curved=arc is not None,
@@ -2883,9 +2906,146 @@ class SpatialResolver:
             arc_start_angle=arc.start_angle if arc is not None else None,
             arc_sweep_rad=arc.sweep_angle if arc is not None else None,
             arc_segments=arc.segments if arc is not None else 24,
+            top_profile=top_profile,
         )
 
         return r_wall, resolved_doors, resolved_windows
+
+    @staticmethod
+    def _plane_z_at_xy(poly3d: List[Tuple[float, float, float]], x: float, y: float) -> Optional[float]:
+        """Evaluate Z on the 3D plane of a roof polygon at (x, y)."""
+        if len(poly3d) < 3:
+            return None
+        p0 = poly3d[0]
+        p1 = poly3d[1]
+        for k in range(2, len(poly3d)):
+            p2 = poly3d[k]
+            ux, uy, uz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+            vx, vy, vz = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
+            nx = uy * vz - uz * vy
+            ny = uz * vx - ux * vz
+            nz = ux * vy - uy * vx
+            if abs(nz) > 1e-8:
+                d = -(nx * p0[0] + ny * p0[1] + nz * p0[2])
+                return -(nx * x + ny * y + d) / nz
+        return None
+
+    @staticmethod
+    def _point_in_poly2d_tol(x: float, y: float, poly2d: List[Tuple[float, float]], tol: float = 1e-4) -> bool:
+        """Return True if (x, y) is inside or within tol of the 2D polygon boundary."""
+        n = len(poly2d)
+        if n < 3:
+            return False
+        for i in range(n):
+            ax, ay = poly2d[i]
+            bx, by = poly2d[(i + 1) % n]
+            abx, aby = bx - ax, by - ay
+            ab2 = abx * abx + aby * aby
+            if ab2 > 1e-12:
+                t = max(0.0, min(1.0, ((x - ax) * abx + (y - ay) * aby) / ab2))
+                cx, cy = ax + t * abx, ay + t * aby
+                if math.hypot(x - cx, y - cy) <= tol:
+                    return True
+        inside = False
+        j = n - 1
+        for i in range(n):
+            xi, yi = poly2d[i]
+            xj, yj = poly2d[j]
+            if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / (yj - yi + 1e-15) + xi):
+                inside = not inside
+            j = i
+        return inside
+
+    def _apply_wall_roof_clipping(self, resolved_manifest: ResolvedManifest) -> None:
+        """Trim walls with clip_to_roof against the target ResolvedRoof planes."""
+        roofs_by_tag = {r.tag: r for r in resolved_manifest.roofs}
+        for r_wall in resolved_manifest.walls:
+            roof_tag = getattr(r_wall.element, "clip_to_roof", None)
+            if not roof_tag or r_wall.is_curved or r_wall.length <= 1e-6:
+                continue
+            roof = roofs_by_tag.get(roof_tag)
+            if roof is None:
+                raise ValueError(f"Wall '{r_wall.tag}' references unknown clip_to_roof '{roof_tag}'.")
+
+            x1, y1, z_base = r_wall.start_point
+            x2, y2, _ = r_wall.end_point
+            dx, dy = x2 - x1, y2 - y1
+
+            # Collect critical parameters t in [0, 1] where wall crosses roof plane edges
+            t_vals: List[float] = [0.0, 1.0]
+            plane_polys2d: List[Tuple[List[Tuple[float, float, float]], List[Tuple[float, float]]]] = []
+            for plane in getattr(roof, "planes", []) or []:
+                poly3d = getattr(plane, "polygon", None) or []
+                if len(poly3d) < 3:
+                    continue
+                poly2d = [(float(p[0]), float(p[1])) for p in poly3d]
+                plane_polys2d.append((poly3d, poly2d))
+                n = len(poly2d)
+                for i in range(n):
+                    ax, ay = poly2d[i]
+                    bx, by = poly2d[(i + 1) % n]
+                    ex, ey = bx - ax, by - ay
+                    denom = dx * ey - dy * ex
+                    if abs(denom) > 1e-10:
+                        t = ((ax - x1) * ey - (ay - y1) * ex) / denom
+                        u = ((ax - x1) * dy - (ay - y1) * dx) / denom
+                        if -1e-5 <= t <= 1.0 + 1e-5 and -1e-5 <= u <= 1.0 + 1e-5:
+                            t_vals.append(max(0.0, min(1.0, t)))
+
+            if not plane_polys2d:
+                continue
+
+            t_vals.sort()
+            dedup_t: List[float] = []
+            for t in t_vals:
+                if not dedup_t or abs(t - dedup_t[-1]) > 1e-5:
+                    dedup_t.append(t)
+
+            max_cap = r_wall.element.height
+            profile_pts: List[Tuple[float, float]] = []
+            for t in dedup_t:
+                px = x1 + t * dx
+                py = y1 + t * dy
+                z_candidates: List[float] = []
+                for poly3d, poly2d in plane_polys2d:
+                    if self._point_in_poly2d_tol(px, py, poly2d, tol=1e-3):
+                        pz = self._plane_z_at_xy(poly3d, px, py)
+                        if pz is not None:
+                            z_candidates.append(pz)
+                if z_candidates:
+                    z_roof = min(z_candidates)
+                    h_val = max(0.0, z_roof - z_base)
+                else:
+                    h_val = r_wall.height
+                profile_pts.append((round(t * r_wall.length, 6), round(h_val, 6)))
+
+            if len(profile_pts) >= 2:
+                r_wall.top_profile = profile_pts
+                r_wall.height = max(h for _, h in profile_pts)
+
+    @staticmethod
+    def _deduplicate_stair_railing_posts(resolved_manifest: ResolvedManifest) -> None:
+        """Remove stair railing posts that coincide with a separate IfcRailing post so they share one post."""
+        railing_post_bases = [
+            p_base
+            for r in resolved_manifest.railings
+            for p_base, _ in getattr(r, "posts", []) or []
+        ]
+        if not railing_post_bases:
+            return
+        for st in resolved_manifest.stairs:
+            if not st.railing or not st.railing.posts:
+                continue
+            filtered = []
+            for p_base, p_top in st.railing.posts:
+                shared = any(
+                    math.hypot(p_base[0] - rb[0], p_base[1] - rb[1]) <= 0.03
+                    and abs(p_base[2] - rb[2]) <= 0.05
+                    for rb in railing_post_bases
+                )
+                if not shared:
+                    filtered.append((p_base, p_top))
+            st.railing.posts = filtered
 
     def resolve_furniture(
         self, furn: Union[IfcFurniture, IfcFurnishingElement]
@@ -4641,34 +4801,61 @@ class SpatialResolver:
             railing_posts: List[Tuple[Tuple[float, float, float], Tuple[float, float, float]]] = []
             railing_rails: List[Tuple[Tuple[float, float, float], Tuple[float, float, float]]] = []
 
-            for f in flights:
+            flight_top_endpoints: List[Tuple[Tuple[float, float, float], Tuple[float, float, float]]] = []
+            for f_idx, f in enumerate(flights):
                 if not f.steps:
                     continue
                 first_step = f.steps[0]
                 last_step = f.steps[-1]
 
-                # Determine post X offsets across width
+                # Determine post X offsets across width (flip side on return flight of DOG_LEG)
+                is_return_flight = (stair.stair_type == "DOG_LEG" and f_idx == 1)
                 x_offsets = []
                 if rlayout == "DOUBLE":
                     x_offsets = [-first_step.width / 2.0 + 0.05, first_step.width / 2.0 - 0.05]
                 elif stair.railing.side == "OUTER":
-                    x_offsets = [-first_step.width / 2.0 + 0.05]
+                    sign = 1.0 if is_return_flight else -1.0
+                    x_offsets = [sign * (first_step.width / 2.0 - 0.05)]
                 else:  # "INNER" default
-                    x_offsets = [first_step.width / 2.0 - 0.05]
+                    sign = -1.0 if is_return_flight else 1.0
+                    x_offsets = [sign * (first_step.width / 2.0 - 0.05)]
 
                 for x_off in x_offsets:
-                    # First step post
-                    p1_base = (first_step.position[0] + x_off, first_step.position[1], first_step.position[2] + first_step.riser / 2.0)
-                    p1_top = (p1_base[0], p1_base[1], p1_base[2] + rh)
-                    railing_posts.append((p1_base, p1_top))
+                    n_s = len(f.steps)
+                    post_indices = sorted(set([0] + list(range(3, n_s - 1, 3)) + [n_s - 1]))
+                    for s_idx in post_indices:
+                        st = f.steps[s_idx]
+                        p_base = (st.position[0] + x_off, st.position[1], st.position[2] + st.riser / 2.0)
+                        p_top = (p_base[0], p_base[1], p_base[2] + rh)
+                        railing_posts.append((p_base, p_top))
 
-                    # Last step post
-                    p2_base = (last_step.position[0] + x_off, last_step.position[1], last_step.position[2] + last_step.riser / 2.0)
-                    p2_top = (p2_base[0], p2_base[1], p2_base[2] + rh)
-                    railing_posts.append((p2_base, p2_top))
-
-                    # Sloping handrail between the two posts
+                    # Sloping handrail between the first and last post
+                    p1_top = (first_step.position[0] + x_off, first_step.position[1], first_step.position[2] + first_step.riser / 2.0 + rh)
+                    p2_top = (last_step.position[0] + x_off, last_step.position[1], last_step.position[2] + last_step.riser / 2.0 + rh)
                     railing_rails.append((p1_top, p2_top))
+                    if len(x_offsets) == 1:
+                        flight_top_endpoints.append((p1_top, p2_top))
+
+            # Connect Flight 1 top handrail to Flight 2 bottom handrail via a landing corner post
+            if stair.stair_type == "DOG_LEG" and rlayout != "DOUBLE" and len(flight_top_endpoints) == 2:
+                f1_end_top = flight_top_endpoints[0][1]
+                f2_start_top = flight_top_endpoints[1][0]
+                dir_y = 1.0 if stair.placement.orientation == "+Y" else (-1.0 if stair.placement.orientation == "-Y" else 0.0)
+                dir_x = 1.0 if stair.placement.orientation == "+X" else (-1.0 if stair.placement.orientation == "-X" else 0.0)
+                if dir_y != 0.0:
+                    land_y = f1_end_top[1] + dir_y * tread
+                    p_turn_1 = (f1_end_top[0], land_y, f1_end_top[2])
+                    p_turn_2_top = (f2_start_top[0], land_y, f1_end_top[2])
+                    p_turn_2_base = (f2_start_top[0], land_y, f1_end_top[2] - rh)
+                else:
+                    land_x = f1_end_top[0] + dir_x * tread
+                    p_turn_1 = (land_x, f1_end_top[1], f1_end_top[2])
+                    p_turn_2_top = (land_x, f2_start_top[1], f1_end_top[2])
+                    p_turn_2_base = (land_x, f2_start_top[1], f1_end_top[2] - rh)
+                railing_posts.append((p_turn_2_base, p_turn_2_top))
+                railing_rails.append((f1_end_top, p_turn_1))
+                railing_rails.append((p_turn_1, p_turn_2_top))
+                railing_rails.append((p_turn_2_top, f2_start_top))
 
             # Railing segments include posts + rails for total length calculation
             all_r_segs = railing_posts + railing_rails
@@ -8543,6 +8730,9 @@ class SpatialResolver:
                 r_proxy = self.resolve_proxy(elem)
                 resolved_manifest.proxies.append(r_proxy)
                 resolved_manifest.elements.append(r_proxy)
+
+        self._apply_wall_roof_clipping(resolved_manifest)
+        self._deduplicate_stair_railing_posts(resolved_manifest)
 
         # Resolve marine facilities from SpatialStructure or ProjectManifest
         marine_facs = []

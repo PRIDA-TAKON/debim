@@ -1098,8 +1098,70 @@ def generate_viewer_html(
             handrail_profile=railing.element.handrail_profile,
         ))
 
+    # Precompute clean L-corner & T-junction butt-join extensions/trims for straight walls
+    wall_joins: Dict[int, List[float]] = {}  # idx -> [start_ext, end_ext]
+    straight_info: List[Tuple[int, Any, float, float, float, float, float, float]] = []
+    for w_idx, w in enumerate(resolved.walls):
+        is_c = getattr(w, "is_curved", False) and w.arc_center is not None
+        tp = getattr(w, "top_profile", None)
+        is_sp = tp and len(tp) >= 2 and (max(h for _, h in tp) - min(h for _, h in tp)) > 1e-4
+        if is_c or is_sp or w.length <= 1e-4:
+            continue
+        wdx = w.end_point[0] - w.start_point[0]
+        wdy = w.end_point[1] - w.start_point[1]
+        wlen = math.hypot(wdx, wdy)
+        if wlen <= 1e-4:
+            continue
+        wall_joins[w_idx] = [0.0, 0.0]
+        straight_info.append((w_idx, w, wdx / wlen, wdy / wlen, wlen, w.start_point[2], w.start_point[2] + w.height, w.thickness))
+
+    for a_pos in range(len(straight_info)):
+        i, wi, uxi, uyi, len_i, z0_i, z1_i, ti = straight_info[a_pos]
+        ax1, ay1 = wi.start_point[0], wi.start_point[1]
+        ax2, ay2 = wi.end_point[0], wi.end_point[1]
+        for b_pos in range(a_pos + 1, len(straight_info)):
+            j, wj, uxj, uyj, len_j, z0_j, z1_j, tj = straight_info[b_pos]
+            if max(z0_i, z0_j) >= min(z1_i, z1_j) - 1e-3:
+                continue
+            dot = abs(uxi * uxj + uyi * uyj)
+            if dot > 0.7:
+                continue
+            bx1, by1 = wj.start_point[0], wj.start_point[1]
+            bx2, by2 = wj.end_point[0], wj.end_point[1]
+
+            # 1. Check shared endpoint (L-corner)
+            l_corner_matched = False
+            for ep_i, (pxi, pyi) in ((0, (ax1, ay1)), (1, (ax2, ay2))):
+                for ep_j, (pxj, pyj) in ((0, (bx1, by1)), (1, (bx2, by2))):
+                    if math.hypot(pxi - pxj, pyi - pyj) <= 0.02:
+                        i_wins = (ti > tj + 1e-4) or (abs(ti - tj) <= 1e-4 and len_i >= len_j)
+                        if i_wins:
+                            wall_joins[i][ep_i] = max(wall_joins[i][ep_i], tj / 2.0)
+                            wall_joins[j][ep_j] = min(wall_joins[j][ep_j], -ti / 2.0)
+                        else:
+                            wall_joins[j][ep_j] = max(wall_joins[j][ep_j], ti / 2.0)
+                            wall_joins[i][ep_i] = min(wall_joins[i][ep_i], -tj / 2.0)
+                        l_corner_matched = True
+                        break
+                if l_corner_matched:
+                    break
+            if l_corner_matched:
+                continue
+
+            # 2. Check T-junctions (endpoint of j on interior of i, or vice versa)
+            for ep_j, (px, py) in ((0, (bx1, by1)), (1, (bx2, by2))):
+                s_proj = (px - ax1) * uxi + (py - ay1) * uyi
+                perp = abs((px - ax1) * (-uyi) + (py - ay1) * uxi)
+                if 0.02 < s_proj < len_i - 0.02 and perp <= ti / 2.0 + 0.02:
+                    wall_joins[j][ep_j] = min(wall_joins[j][ep_j], -ti / 2.0)
+            for ep_i, (px, py) in ((0, (ax1, ay1)), (1, (ax2, ay2))):
+                s_proj = (px - bx1) * uxj + (py - by1) * uyj
+                perp = abs((px - bx1) * (-uyj) + (py - by1) * uxj)
+                if 0.02 < s_proj < len_j - 0.02 and perp <= tj / 2.0 + 0.02:
+                    wall_joins[i][ep_i] = min(wall_joins[i][ep_i], -tj / 2.0)
+
     # Walls & Children
-    for wall in resolved.walls:
+    for w_idx, wall in enumerate(resolved.walls):
         dx = wall.end_point[0] - wall.start_point[0]
         dy = wall.end_point[1] - wall.start_point[1]
         angle = math.atan2(dy, dx)
@@ -1112,7 +1174,66 @@ def generate_viewer_html(
         is_glass = "glass" in mat_str or "glass" in tag_str or "กระจก" in mat_str or "กระจก" in tag_str
 
         is_curved = getattr(wall, "is_curved", False) and wall.arc_center is not None and wall.arc_radius is not None
-        if is_curved:
+        top_profile = getattr(wall, "top_profile", None)
+        is_sloped_profile = (
+            top_profile
+            and len(top_profile) >= 2
+            and not is_curved
+            and wall.length > 1e-6
+            and (max(h for _, h in top_profile) - min(h for _, h in top_profile)) > 1e-4
+        )
+        if is_sloped_profile:
+            ux = dx / wall.length
+            uy = dy / wall.length
+            nx = -uy * (wall.thickness / 2.0)
+            ny = ux * (wall.thickness / 2.0)
+            z0 = wall.start_point[2]
+            verts: List[List[float]] = []
+            faces: List[List[int]] = []
+            for s_pt, h_pt in top_profile:
+                px = wall.start_point[0] + ux * s_pt
+                py = wall.start_point[1] + uy * s_pt
+                # 4 vertices per station: 0=front-bot(-n), 1=front-top(-n), 2=back-top(+n), 3=back-bot(+n)
+                verts.append([round(px - nx, 5), round(py - ny, 5), round(z0, 5)])
+                verts.append([round(px - nx, 5), round(py - ny, 5), round(z0 + h_pt, 5)])
+                verts.append([round(px + nx, 5), round(py + ny, 5), round(z0 + h_pt, 5)])
+                verts.append([round(px + nx, 5), round(py + ny, 5), round(z0, 5)])
+            n_st = len(top_profile)
+            # 1-based indices for Three.js triangulated_mesh (viewer subtracts 1)
+            # Start cap (normal -u)
+            faces.append([1, 2, 3])
+            faces.append([1, 3, 4])
+            for i in range(n_st - 1):
+                a = i * 4 + 1
+                b = (i + 1) * 4 + 1
+                # Front face (-n)
+                faces.append([a + 0, b + 0, b + 1])
+                faces.append([a + 0, b + 1, a + 1])
+                # Back face (+n)
+                faces.append([a + 3, a + 2, b + 2])
+                faces.append([a + 3, b + 2, b + 3])
+                # Top sloped face (+z)
+                faces.append([a + 1, b + 1, b + 2])
+                faces.append([a + 1, b + 2, a + 2])
+                # Bottom face (-z)
+                faces.append([a + 0, a + 3, b + 3])
+                faces.append([a + 0, b + 3, b + 0])
+            # End cap (normal +u)
+            e = (n_st - 1) * 4 + 1
+            faces.append([e + 0, e + 3, e + 2])
+            faces.append([e + 0, e + 2, e + 1])
+            wall_dict = {
+                "tag": wall.tag,
+                "class": "IfcWall",
+                "material": wall.element.material,
+                "geometry_type": "triangulated_mesh",
+                "vertices": verts,
+                "faces": faces,
+                "color": "#00FFFF" if is_glass else "#D3D3D3",
+                "layer": wall.layer,
+                "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
+            }
+        elif is_curved:
             from debim.geometry.arc import ArcGeometry, arc_wall_footprint
             arc = ArcGeometry(
                 center=wall.arc_center,
@@ -1141,18 +1262,32 @@ def generate_viewer_html(
                 "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
             }
         else:
+            start_ext, end_ext = wall_joins.get(w_idx, (0.0, 0.0))
+            eff_len = wall.length + start_ext + end_ext
+            if eff_len <= 1e-4 or wall.length <= 1e-6:
+                start_ext, end_ext = 0.0, 0.0
+                eff_len = wall.length
+            ux_w = dx / wall.length if wall.length > 1e-6 else 0.0
+            uy_w = dy / wall.length if wall.length > 1e-6 else 0.0
+            adj_sx = wall.start_point[0] - ux_w * start_ext
+            adj_sy = wall.start_point[1] - uy_w * start_ext
+            adj_ex = wall.end_point[0] + ux_w * end_ext
+            adj_ey = wall.end_point[1] + uy_w * end_ext
+            adj_cx = (adj_sx + adj_ex) / 2.0
+            adj_cy = (adj_sy + adj_ey) / 2.0
+
             openings = []
             for ch in wall.children:
                 if isinstance(ch, (ResolvedDoor, ResolvedWindow)):
                     sill_z = getattr(ch, "sill_height", 0.0) or 0.0
                     openings.append({
-                        "offset": round(ch.offset_distance, 4),
+                        "offset": round(ch.offset_distance + start_ext, 4),
                         "width": round(ch.width, 4),
                         "height": round(ch.height, 4),
                         "sill": round(sill_z, 4),
                     })
             wall_dims = {
-                "length": wall.length,
+                "length": round(eff_len, 5),
                 "thickness": wall.thickness,
                 "height": wall.height,
             }
@@ -1162,7 +1297,7 @@ def generate_viewer_html(
                 "tag": wall.tag,
                 "class": "IfcWall",
                 "material": wall.element.material,
-                "position": [cx, cy, cz],
+                "position": [adj_cx, adj_cy, cz],
                 "rotation": [0, 0, angle],
                 "dimensions": wall_dims,
                 "color": "#00FFFF" if is_glass else "#D3D3D3",
@@ -1205,7 +1340,7 @@ def generate_viewer_html(
                 elements_data.append({
                     "tag": child.tag,
                     "class": "IfcWindow",
-                    "material": "Glass",
+                    "material": getattr(child.element, "material", None) or "Glass",
                     "position": [
                         child.position[0],
                         child.position[1],
@@ -1216,6 +1351,8 @@ def generate_viewer_html(
                         "width": child.width,
                         "thickness": wall.thickness * 1.08,
                         "height": child.height,
+                        "frame_width": child.frame_width,
+                        "operation_type": child.operation_type or "",
                     },
                     "color": "#00FFFF",
                     "transparent": True,
@@ -2705,7 +2842,51 @@ def generate_viewer_html(
                 })
 
     # MEP Elements: Pipes
+    # Precompute clean L-corner butt-joins for rain gutters (extend winner +w/2, trim loser -w/2 with open end)
+    gutter_joins: Dict[str, Dict[str, Any]] = {}
+    gutter_info: List[Tuple[Any, float, float, float, float]] = []
+    for p in resolved.pipes:
+        if "GUTTER" in (p.tag or "").upper() and p.waypoints and len(p.waypoints) >= 2:
+            p0, p1 = p.waypoints[0], p.waypoints[-1]
+            dx_g, dy_g = p1[0] - p0[0], p1[1] - p0[1]
+            glen = math.hypot(dx_g, dy_g)
+            if glen > 1e-4:
+                gw = p.nominal_diameter or 0.40
+                gutter_joins[p.tag] = {"start_ext": 0.0, "end_ext": 0.0, "open_start": False, "open_end": False}
+                gutter_info.append((p, dx_g / glen, dy_g / glen, glen, gw))
+
+    for a_i in range(len(gutter_info)):
+        pa, uxa, uya, lena, wa = gutter_info[a_i]
+        a0, a1 = pa.waypoints[0], pa.waypoints[-1]
+        for b_i in range(a_i + 1, len(gutter_info)):
+            pb, uxb, uyb, lenb, wb = gutter_info[b_i]
+            if abs(a0[2] - pb.waypoints[0][2]) > 0.15:
+                continue
+            if abs(uxa * uxb + uya * uyb) > 0.7:
+                continue
+            b0, b1 = pb.waypoints[0], pb.waypoints[-1]
+            for ep_a, pta in ((0, a0), (1, a1)):
+                for ep_b, ptb in ((0, b0), (1, b1)):
+                    if math.hypot(pta[0] - ptb[0], pta[1] - ptb[1]) <= 0.05:
+                        key_a = "start_ext" if ep_a == 0 else "end_ext"
+                        key_b = "start_ext" if ep_b == 0 else "end_ext"
+                        open_b = "open_start" if ep_b == 0 else "open_end"
+                        gutter_joins[pa.tag][key_a] = max(gutter_joins[pa.tag][key_a], wb / 2.0)
+                        gutter_joins[pb.tag][key_b] = min(gutter_joins[pb.tag][key_b], -wa / 2.0)
+                        gutter_joins[pb.tag][open_b] = True
+
     for pipe in resolved.pipes:
+        pipe_pts = [list(pt) for pt in pipe.waypoints] if pipe.waypoints else []
+        gj = gutter_joins.get(pipe.tag)
+        if gj and len(pipe_pts) >= 2:
+            p0, p1 = pipe_pts[0], pipe_pts[-1]
+            dx_g, dy_g = p1[0] - p0[0], p1[1] - p0[1]
+            glen = math.hypot(dx_g, dy_g)
+            if glen > 1e-4:
+                ux_g, uy_g = dx_g / glen, dy_g / glen
+                s_ext, e_ext = gj["start_ext"], gj["end_ext"]
+                pipe_pts[0] = [p0[0] - ux_g * s_ext, p0[1] - uy_g * s_ext, p0[2]]
+                pipe_pts[-1] = [p1[0] + ux_g * e_ext, p1[1] + uy_g * e_ext, p1[2]]
         sys_th = {
             "COLD_WATER": "Cold Water",
             "HOT_WATER": "Hot Water",
@@ -2721,7 +2902,9 @@ def generate_viewer_html(
             "tag": pipe.tag,
             "class": "IfcPipeSegment",
             "geometry_type": "line",
-            "points": pipe.waypoints,
+            "points": pipe_pts,
+            "open_start": bool(gj and gj["open_start"]),
+            "open_end": bool(gj and gj["open_end"]),
             "color": pipe.color,
             "linewidth": 4,
             "layer": pipe.layer,
@@ -4776,7 +4959,7 @@ def generate_viewer_html(
                 return;
             }} else if (data.class === "IfcSanitaryTerminal") {{
                 const w = dim.width || 0.5, d = dim.depth || 0.5, h = dim.height || 0.5;
-                const ft = ((data.fixture_type || data.predefined_type || data.tag || "") + " " + (data.fixture_name_th || "")).trim();
+                const ft = [data.fixture_type, data.predefined_type, data.tag, data.fixture_name_th].filter(Boolean).join(" ").trim();
                 let sanGroup;
                 if (debimLowPoly) {{
                     sanGroup = debimLowPoly.createSanitary(ft, w, d, h, data);
@@ -4841,7 +5024,48 @@ def generate_viewer_html(
                 pickableObjects.push(mGroup);
                 return;
             }} else if (data.class === "IfcWindow") {{
-                geometry = new THREE.BoxGeometry(dim.width, dim.thickness, dim.height);
+                const fw = dim.frame_width || 0.05;
+                const op = (dim.operation_type || "").toUpperCase();
+                const isVoidOpening = op.includes("VOID") || op.includes("OPENING");
+                const hasCenterMullion = !isVoidOpening && (op.includes("DOUBLE") || op.includes("MULLION"));
+                const winGroup = new THREE.Group();
+                const frameMat = new THREE.MeshStandardMaterial({{ color: 0x334155, roughness: 0.35, metalness: 0.7 }});
+                const fDepth = dim.thickness;
+                const effFw = isVoidOpening ? 0.02 : fw;
+                // Outer frame (left, right, top, bottom)
+                const vFrame = new THREE.BoxGeometry(effFw, fDepth, dim.height);
+                const hFrame = new THREE.BoxGeometry(Math.max(0.05, dim.width - 2 * effFw), fDepth, effFw);
+                const fL = new THREE.Mesh(vFrame, frameMat); fL.position.set(-dim.width / 2 + effFw / 2, 0, 0); winGroup.add(fL);
+                const fR = new THREE.Mesh(vFrame, frameMat); fR.position.set(dim.width / 2 - effFw / 2, 0, 0); winGroup.add(fR);
+                const fT = new THREE.Mesh(hFrame, frameMat); fT.position.set(0, 0, dim.height / 2 - effFw / 2); winGroup.add(fT);
+                const fB = new THREE.Mesh(hFrame, frameMat); fB.position.set(0, 0, -dim.height / 2 + effFw / 2); winGroup.add(fB);
+                if (hasCenterMullion) {{
+                    const mC = new THREE.Mesh(new THREE.BoxGeometry(effFw, fDepth * 0.9, Math.max(0.05, dim.height - 2 * effFw)), frameMat);
+                    winGroup.add(mC);
+                }}
+                if (!isVoidOpening) {{
+                    const glassMat = new THREE.MeshStandardMaterial({{
+                        color: new THREE.Color(data.color || "#00FFFF"),
+                        transparent: true,
+                        opacity: data.opacity || 0.45,
+                        roughness: 0.15,
+                        metalness: 0.1
+                    }});
+                    const glass = new THREE.Mesh(
+                        new THREE.BoxGeometry(Math.max(0.05, dim.width - 2 * effFw), 0.015, Math.max(0.05, dim.height - 2 * effFw)),
+                        glassMat
+                    );
+                    winGroup.add(glass);
+                }}
+                if (data.position) winGroup.position.set(...data.position);
+                if (data.rotation) winGroup.rotation.set(data.rotation[0], data.rotation[1], data.rotation[2]);
+                winGroup.userData = data;
+                let wLayerPath = data.layer || "general/other";
+                if (!wLayerPath.includes("/")) wLayerPath = "general/" + wLayerPath;
+                winGroup.userData.layer = wLayerPath;
+                scene.add(winGroup);
+                pickableObjects.push(winGroup);
+                return;
             }} else if (dim.shape === "CYLINDER") {{
                 const r = dim.radius || 0.5;
                 const h = dim.height || 1.0;
@@ -5040,7 +5264,7 @@ def generate_viewer_html(
                 const isGutter = (data.tag || "").toUpperCase().includes("GUTTER");
                 const pipeDiam = (data.dimensions && data.dimensions.diameter) ? data.dimensions.diameter : 0.05;
                 object3D = isGutter
-                    ? debimLowPoly.createRainGutter(data.points, {{ width: pipeDiam, color: data.color }})
+                    ? debimLowPoly.createRainGutter(data.points, {{ width: pipeDiam, color: data.color, open_start: data.open_start, open_end: data.open_end }})
                     : debimLowPoly.createPipeRun(data.points, {{ diameter: pipeDiam, system_type: data.system_type, color: data.color }});
             }} else if (data.geometry_type === "line" || data.geometry_type === "line_loop") {{
                 const points = data.points.map(p => new THREE.Vector3(...p));

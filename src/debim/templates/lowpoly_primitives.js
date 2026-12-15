@@ -544,11 +544,11 @@
         addPart(segGrp, unitBox, matGutter, 0, 0, -gh * 0.5 + wallT * 0.5, len, gw, wallT);
         addPart(segGrp, unitBox, matGutter, 0, -gw * 0.5 + wallT * 0.5, 0, len, wallT, gh);
         addPart(segGrp, unitBox, matGutter, 0, gw * 0.5 - wallT * 0.5, 0, len, wallT, gh);
-        // End caps at start and end
-        if (i === 0) {
+        // End caps at start and end (unless open_start / open_end is set for corner joins)
+        if (i === 0 && !optsExtra.open_start) {
           addPart(segGrp, unitBox, matGutter, -len * 0.5 + wallT * 0.5, 0, 0, wallT, gw, gh);
         }
-        if (i === pts.length - 2) {
+        if (i === pts.length - 2 && !optsExtra.open_end) {
           addPart(segGrp, unitBox, matGutter, len * 0.5 - wallT * 0.5, 0, 0, wallT, gw, gh);
         }
         // Mounting brackets every ~0.90m

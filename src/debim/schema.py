@@ -1229,6 +1229,16 @@ class IfcWall(BaseModel):
     material: Optional[str] = None
     thickness: Optional[float] = Field(default=None, description="Wall thickness in meters. Anchor: BOTTOM-START-CENTERLINE")
     height: Optional[float] = Field(default=None, description="Wall height in meters. Anchor: BOTTOM-START-CENTERLINE (inherits storey height if omitted)")
+    height_start: Optional[float] = Field(default=None, description="Optional wall height at start_point (s=0) for sloped walls.")
+    height_end: Optional[float] = Field(default=None, description="Optional wall height at end_point (s=length) for sloped walls.")
+    top_profile: Optional[List[Tuple[float, float]]] = Field(
+        default=None,
+        description="Optional piecewise-linear wall top profile [(s, height), ...] along wall length (0..length).",
+    )
+    clip_to_roof: Optional[str] = Field(
+        default=None,
+        description="Optional IfcRoof tag to automatically trim the wall top profile against roof planes.",
+    )
     placement: WallPlacement
     children: List[WallChild] = Field(default_factory=list)
     finishes: Optional[WallFinishesConfig] = None

@@ -112,6 +112,7 @@ To eliminate AI ambiguity when synthesizing or modifying BIM elements, debim enf
 ### 3. Dimension Keys Per Class (ป้องกัน AI สับสน)
 * **`IfcWall`:** `[thickness, height]` — *ห้ามใส่ length หรือ width* (ความยาวคำนวณจากระยะกริตหรือความยาวส่วนโค้งอัตโนมัติ).
   - **Curved Wall (`placement`):** รองรับผนังโค้งโดยเพิ่ม `radius` (+ `arc_direction: ccw|cw`, `large_arc: true|false`), `bulge` ($\tan(\Delta\theta/4)$), หรือ `mid_grid`/`mid_pos` (3-point arc) และ `arc_segments` (default `24`). ต้องให้ `radius >= chord / 2` และ `offset_distance` ของ `IfcDoor`/`IfcWindow` ภายในผนังโค้งวัดตามระยะเส้นโค้ง (arc length). ใน Python ใช้ `debim.geometry.create_curved_wall(...)` ได้.
+  - **Sloped / Gable Wall & Auto-Trim-to-Roof:** สำหรับผนังเอียงหรือผนังหน้าจั่วใต้หลังคา ให้ใช้ `height_start` / `height_end`, `top_profile: [[s, height], ...]` ตามความยาวผนัง `[0..length]`, หรือ `clip_to_roof: "<ROOF-TAG>"` เพื่อให้ระบบตัดยอดผนังเข้ากับระนาบ `IfcRoof` อัตโนมัติ (คำนวณจุดยอดจั่ว, พื้นที่ QTO, 3D mesh และ IFC4 extrusion ให้อัตโนมัติในผนังชิ้นเดียว).
 * **`IfcBeam`:** `[width, depth]` — *ห้ามใช้ height* (width = ความกว้างหน้าคาน, depth = ความลึกคานในแนวดิ่ง).
 * **`IfcColumn`:** `[width, depth]` — มิติหน้าตัดตามแกน $X \times Y$.
 * **`IfcSlab`:** `[thickness]` — ความหนาแผ่นพื้น.
