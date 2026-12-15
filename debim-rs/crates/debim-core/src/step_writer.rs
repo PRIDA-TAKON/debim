@@ -620,6 +620,51 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         storey_elements.entry(sid).or_default().push(stair_id);
     }
 
+    // 5b-bis. Railings
+    for rail in &resolved.railings {
+        let (pos, len, rot_deg) = if let (Some(first), Some(last)) = (rail.rails.first(), rail.rails.last()) {
+            let p0 = first.0;
+            let p1 = last.1;
+            let dx = p1[0] - p0[0];
+            let dy = p1[1] - p0[1];
+            let l = (dx * dx + dy * dy).sqrt().max(0.1);
+            let mid = [
+                (p0[0] + p1[0]) * 0.5,
+                (p0[1] + p1[1]) * 0.5,
+                rail.posts.first().map(|p| p.0[2]).unwrap_or(0.0),
+            ];
+            (mid, l, dy.atan2(dx).to_degrees())
+        } else if let Some(post) = rail.posts.first() {
+            (post.0, 1.0, 0.0)
+        } else {
+            ([0.0, 0.0, 0.0], 1.0, 0.0)
+        };
+        let (loc, prod_shape) = write_box_product(
+            &mut out,
+            &mut id,
+            pos,
+            len,
+            0.05,
+            rail.height.max(0.1),
+            rot_deg,
+            "RailingProfile",
+        );
+        let rail_id = id; id += 1;
+        let tag = escape_step_str(&rail.tag);
+        let rail_enum = match rail.predefined_type.to_uppercase().as_str() {
+            "HANDRAIL" => ".HANDRAIL.",
+            "GUARDRAIL" => ".GUARDRAIL.",
+            "BALUSTRADE" => ".BALUSTRADE.",
+            _ => ".NOTDEFINED.",
+        };
+        let _ = writeln!(
+            out,
+            "#{}=IFCRAILING('{}',#{},'{}',$,$,#{},#{},'{}',{});",
+            rail_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag, rail_enum
+        );
+        storey_elements.entry(default_storey_id).or_default().push(rail_id);
+    }
+
     // 5c. Furniture
     for furn in &resolved.furniture {
         let (loc, prod_shape) = write_box_product(

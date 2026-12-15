@@ -595,7 +595,7 @@ def test_terminal_placement_schema_validation():
     # Neither grid nor wall provided -> raise ValueError
     with pytest.raises(ValidationError) as exc:
         TerminalPlacement()
-    assert "Either grid or wall must be provided" in str(exc.value)
+    assert "Either grid, wall, or position must be provided" in str(exc.value)
 
     # Valid grid placement
     p_grid = TerminalPlacement(grid=("1", "A"), storey="L1", offset_z=0.5)
