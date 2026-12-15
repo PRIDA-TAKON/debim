@@ -94,7 +94,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    MAIN["เสาไฟฟ้าไม้กลม (POLE-ELEC-WOOD-01)<br/>มิเตอร์ไฟฟ้า (ELEC-METER-01)"] -->|"ท่อร้อยสายไฟฝังดิน (-0.50 ม.)<br/>ELEC-MAIN-POLE-DROP -> UG-FRONT -> UG-WEST -> WALL-RISER"| DB["ตู้ไฟหลัก DB-FL1-MAIN<br/>(Consumer Unit 14 วงจร, โถงชั้น 1)"]
+    MAIN["เสาไฟฟ้าไม้กลม (POLE-ELEC-WOOD-01)<br/>มิเตอร์ไฟฟ้า (ELEC-METER-01)"] -->|"ท่อร้อยสายไฟฝังดิน (-0.50 ม., THW 2x16 sq.mm.)<br/>ELEC-MAIN-POLE-DROP -> UG-FRONT -> UG-WEST -> WALL-RISER"| DB["ตู้ไฟหลัก DB-FL1-MAIN<br/>(Consumer Unit 14 วงจร, โถงชั้น 1)"]
 
     %% ชั้น 1: แสงสว่าง & พัดลมดูดอากาศ
     DB -->|"วงจรแสงสว่าง L1 (FL1)"| SW_LIV["SW-FL1-LIVING<br/>(3 gangs)"]
@@ -131,7 +131,7 @@ flowchart LR
     DB -->|"วงจรเต้ารับ P1 (FL1)"| OUT_FL1["เต้ารับชั้น 1<br/>OUT-FL1-LIV-TV (4g), LIV-SOFA (2g),<br/>DIN (2g), KIT-FRIDGE (2g),<br/>KIT-COUNTER (3g), BATH1 (1g WP)"]
     DB -->|"วงจรเต้ารับ P2 (FL2)"| OUT_FL2["เต้ารับชั้น 2<br/>OUT-FL2-BED1 (2g), BED3 (2g),<br/>BED4 (2g), BATH2 (1g WP)"]
     DB -->|"วงจรแอร์ AC1-AC4"| AC_UNITS["เครื่องปรับอากาศ<br/>AC-FL1-LIVING (18k BTU)<br/>AC-FL2-BED1/3/4 (12k BTU × 3)"]
-    DB -->|"COND-FL1-TO-PUMP<br/>วงจรปั๊มน้ำ"| OUT_PUMP["เต้ารับกันน้ำหลังบ้าน<br/>OUT-GND-PUMP (1g WP)"] --> PUMP_E["ปั๊มน้ำอัตโนมัติ 250W<br/>PUMP-GND-AUTO-01"]
+    DB -->|"COND-FL1-TO-PUMP-STUB -> TO-PUMP -> DROP<br/>วงจรปั๊มน้ำ"| OUT_PUMP["เต้ารับกันน้ำหลังบ้าน<br/>OUT-GND-PUMP (1g WP)"] --> PUMP_E["ปั๊มน้ำอัตโนมัติ 250W<br/>PUMP-GND-AUTO-01"]
 ```
 
 ---
@@ -142,26 +142,26 @@ flowchart LR
 flowchart TD
     %% น้ำดี (Cold Water)
     WTR_MAIN["ประปาหลัก 4 นิ้ว (WTR-MAIN-4IN)"] --> WTR_METER["มิเตอร์น้ำ 2 นิ้ว (WTR-METER-01)"]
-    WTR_METER -->|"PIPE-CW-MAIN-WEST-YARD (X=1.50 ข้างบ้าน)<br/>-> TURN-TANK"| TANK_W["ถังเก็บน้ำสำเร็จรูป 1,500L<br/>(TANK-GND-WATER-1500L)"]
+    WTR_METER -->|"WTR-STUB-2IN -> PIPE-CW-MAIN-DROP<br/>-> WEST-YARD (X=1.50) -> TURN-TANK"| TANK_W["ถังเก็บน้ำสำเร็จรูป 1,500L<br/>(TANK-GND-WATER-1500L)"]
     TANK_W -->|"PIPE-CW-TANK-TO-PUMP"| PUMP_W["ปั๊มน้ำอัตโนมัติ 250W<br/>(PUMP-GND-AUTO-01)"]
-    PUMP_W -->|"PIPE-CW-PUMP-TO-FL1-BATH"| FL1_BATH["ห้องน้ำ 1: WC, Basin, Shower"]
+    PUMP_W -->|"PIPE-CW-PUMP-TO-WEST -> TO-FL1-BATH (+0.90)"| FL1_BATH["ห้องน้ำ 1: WC, Basin, Shower"]
     FL1_BATH -->|"PIPE-CW-FL1-KITCHEN-BRANCH"| FL1_KIT["ห้องครัว: ซิงค์ล้างจาน (SAN-FL1-KIT-SINK)"]
-    FL1_BATH -->|"PIPE-CW-RISER-FL1-FL2"| FL2_BATH["ห้องน้ำ 2: WC, Basin, Shower"]
+    FL1_BATH -->|"PIPE-CW-RISER-FL1-FL2 -> HEADER (+3.90) -> SHOWER-RISER (+4.45)"| FL2_BATH["ห้องน้ำ 2: WC, Basin, Shower"]
 
     %% น้ำโสโครก (Soil / Blackwater)
-    FL2_WC["ชักโครกชั้น 2 (SAN-FL2-BATH2-WC)"] -->|"PIPE-SOIL-FL2-WC-STACK (Ø100)"| FL1_WC["ชักโครกชั้น 1 (SAN-FL1-BATH1-WC)"]
-    FL1_WC -->|"PIPE-SOIL-FL1-WC-TO-SAT (Ø100)"| SAT["ถังแซทฝังดิน 1,600L<br/>(TANK-GND-SEPTIC-1600L)"]
-    SAT -->|"PIPE-SOIL-SAT-TO-MH01 (Ø100)"| MH01["บ่อพักระบายน้ำสาธารณะ<br/>(DRAIN-MH-01)"]
+    FL2_WC["ชักโครกชั้น 2 (SAN-FL2-BATH2-WC)"] -->|"BRANCH -> PIPE-SOIL-FL2-WC-STACK (Ø100)"| FL1_WC["ชักโครกชั้น 1 (SAN-FL1-BATH1-WC)"]
+    FL1_WC -->|"BRANCH -> PIPE-SOIL-FL1-WC-TO-SAT (Ø100)"| SAT["ถังแซทฝังดิน 1,600L<br/>(TANK-GND-SEPTIC-1600L)"]
+    SAT -->|"PIPE-SOIL-SAT-TO-WEST (X=1.35 พ้นฐานราก) -> TO-MH01 (Ø100, slope ≥ 1%)"| MH01["บ่อพักระบายน้ำสาธารณะ<br/>(DRAIN-MH-01)"]
 
     %% น้ำทิ้ง (Waste / Greywater)
-    FL2_WASTE["อ่างล้างหน้า + ฝักบัว + Floor Drain ชั้น 2 (SAN-FL2-BATH2-FD)"] -->|"PIPE-WASTE-FL2-STACK (Ø75)"| FL1_WASTE["อ่างล้างหน้า + ฝักบัว + Floor Drain ชั้น 1 (SAN-FL1-BATH1-FD)"]
-    FL1_KIT_W["ซิงค์ล้างจานครัว"] -->|"PIPE-WASTE-KITCHEN-TO-WEST (Ø50)"| WASTE_LINE["ท่อน้ำทิ้งรวมฝั่งซ้าย"]
+    FL2_WASTE["อ่างล้างหน้า + ฝักบัว + Floor Drain ชั้น 2 (SAN-FL2-BATH2-FD)"] -->|"PIPE-WASTE-FL2-STACK (Ø75) -> STACK-OUT"| FL1_WASTE["อ่างล้างหน้า + ฝักบัว + Floor Drain ชั้น 1 (SAN-FL1-BATH1-FD)"]
+    FL1_KIT_W["ซิงค์ล้างจานครัว"] -->|"KITCHEN-DROP -> KITCHEN-TO-WEST (Ø50, slope 2%)"| WASTE_LINE["ท่อน้ำทิ้งรวมฝั่งซ้าย"]
     FL1_WASTE --> WASTE_LINE
     WASTE_LINE -->|"PIPE-WASTE-BATH-TO-MH01 (Ø75)"| MH01
 
     %% น้ำฝน (Stormwater / Rain Gutters & Balcony Drains)
-    ROOF_GUTTERS["รางน้ำฝน 0.40 ม. รอบหลังคาหลัก (ชายคา 1.30 ม.) & จั่วหน้า (ชายคา 0.90 ม.)<br/>GUTTER-MAIN-* / GUTTER-FRONT-*"] -->|"ท่อน้ำฝนหัก 45° ทะลุระเบียง<br/>RW-DS-*"| RW_DRAIN["ท่อระบายน้ำฝนคอนกรีต Ø0.30 ม.<br/>+ บ่อพักทุก 10 ม. & บ่อพัก Y2_7 (RW-MH-*)"]
-    BALC_FD["เดรนพื้นระเบียง 1–4<br/>SAN-FL2-BALC1..4-FD"] -->|"ฝากเข้าท่อน้ำฝนแนวดิ่ง"| RW_DRAIN
+    ROOF_GUTTERS["รางน้ำฝน 0.40 ม. รอบหลังคาหลัก (ชายคา 1.30 ม.) & จั่วหน้า (ชายคา 0.90 ม.)<br/>GUTTER-MAIN-* / GUTTER-FRONT-*"] -->|"ท่อน้ำฝนหัก 45° เกาะอาคาร (X=1.82 / 8.18)<br/>RW-DS-*"| RW_DRAIN["ท่อระบายน้ำฝนคอนกรีต Ø0.30 ม. (slope ≥ 1%)<br/>+ บ่อพักทุก 10 ม. & บ่อพัก Y2_7 (RW-MH-*)"]
+    BALC_FD["เดรนพื้นระเบียง 1–4<br/>SAN-FL2-BALC1..4-FD"] -->|"PIPE-WASTE-BALC1..4-FD (Ø50)"| RW_DRAIN
     RW_DRAIN --> MH01
 ```
 
@@ -175,4 +175,16 @@ flowchart LR
     AC2_IN["AC-FL2-BED1-IN (12k BTU, z=+2.12)"] <-->|"REF-FL2-BED1 (Ø13mm ท่อทองแดง)"| AC2_OUT["AC-FL2-BED1-OUT (z=+0.60)"]
     AC3_IN["AC-FL2-BED3-IN (12k BTU, z=+2.12)"] <-->|"REF-FL2-BED3 (Ø13mm ท่อทองแดง)"| AC3_OUT["AC-FL2-BED3-OUT (z=+0.60)"]
     AC4_IN["AC-FL2-BED4-IN (12k BTU, z=+2.12)"] <-->|"REF-FL2-BED4 (Ø13mm ท่อทองแดง)"| AC4_OUT["AC-FL2-BED4-OUT (z=+0.60)"]
+```
+
+---
+
+## 7. HVAC Condensate Drain Diagram (ไดอะแกรมท่อน้ำทิ้งแอร์ Ø20mm)
+
+```mermaid
+flowchart LR
+    AC1_IN -->|"CONDENSATE-FL1-LIVING (Ø20mm, slope 2%)"| DRAIN_E["ท่อระบายน้ำฝั่งขวา"]
+    AC2_IN -->|"CONDENSATE-FL2-BED1 (Ø20mm, slope 2%)"| RW_SW["RW-DS-MAIN-SW-VERT (X=1.82)"]
+    AC3_IN -->|"CONDENSATE-FL2-BED3 (Ø20mm, slope 2%)"| RW_NW["RW-DS-MAIN-NW-VERT (X=1.82)"]
+    AC4_IN -->|"CONDENSATE-FL2-BED4 (Ø20mm, slope 2%)"| RW_NE["RW-DS-MAIN-NE-VERT (X=8.18)"]
 ```

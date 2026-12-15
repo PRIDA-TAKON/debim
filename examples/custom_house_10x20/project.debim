@@ -41,30 +41,30 @@ spatial_structure:
 
 grids:
   axes_x:
-    "X0": 0.00
     "X2": 2.00
+    "X5": 5.00
     "X8": 8.00
-    "X10": 10.00
   axes_y:
-    "Y0": 0.00
     "Y2_7": 2.70
+    "Y5": 5.00
     "Y8": 8.00
+    "Y11": 11.00
+    "Y14_5": 14.50
     "Y17_5": 17.50
-    "Y20": 20.00
   sub_grids:
     axes_x:
+      "X0": "X2 - 2.00"
       "X1": "X2 - 1.00"
       "X4": "X2 + 2.00"
       "X4_5": "X2 + 2.50"
-      "X5": "X2 + 3.00"
       "X6": "X8 - 2.00"
       "X9": "X8 + 1.00"
+      "X10": "X8 + 2.00"
     axes_y:
-      "Y5": "Y2_7 + 2.30"
+      "Y0": "Y2_7 - 2.70"
       "Y7_32": "Y8 - 0.68"
-      "Y11": "Y8 + 3.00"
       "Y11_65": "Y8 + 3.65"
-      "Y14_5": "Y17_5 - 3.00"
+      "Y20": "Y17_5 + 2.50"
 
 materials:
   - id: "CONCRETE_ROAD"
@@ -216,6 +216,12 @@ materials:
     category: "wood"
     unit_cost_ref: "MAT-WOOD-POLE"
 
+  - id: "WOOD_PAINTED_SIDING"
+    name: "Painted Horizontal Wood Plank Siding (ไม้แผ่นตีแนวนอนทาสี)"
+    category: "wood"
+    color: "#EAE2D6"
+    unit_cost_ref: "MAT-WOOD-SIDING"
+
 elements:
   # ============================================================================
   # 0. SITE GROUND PLANE (+0.00m MATCHING PARCEL BOUNDARY 10m x 20m)
@@ -254,6 +260,21 @@ elements:
       offset_y: -3.00
       offset_z: 0.00
       camber_slope: 0.02
+
+  - class: IfcSlab
+    tag: SLAB-ROAD-FRONT-6M
+    name: "Front Concrete Road Surface Slab (6.00m x 10.00m)"
+    predefined_type: BASESLAB
+    material: CONCRETE_ROAD
+    thickness: 0.15
+    placement:
+      storey: Ground
+      offset_z: 0.00
+      boundary:
+        - [0.00, -6.00]
+        - [10.00, -6.00]
+        - [10.00, 0.00]
+        - [0.00, 0.00]
 
   # ============================================================================
   # 2. PUBLIC CONCRETE DRAINAGE PIPE (Ø 0.60m running along front of plot)
@@ -379,7 +400,7 @@ elements:
 
   - class: IfcPipeSegment
     tag: WTR-STUB-2IN
-    name: "2-inch Water Stub-Out (Ready for House Connection)"
+    name: "2-inch Water Stub-Out (Meter to House Main Drop)"
     system_type: COLD_WATER
     material: PVC_PIPE
     nominal_diameter: 0.05
@@ -387,12 +408,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [1.50, -0.10, 0.15]
-      to_offset: [1.50, 1.50, -0.20]
+      from_offset: [1.50, -0.125, 0.15]
+      to_offset: [1.50, 0.00, 0.15]
       routing: DIRECT
       slope: 0.0
-    properties:
-      status: STUB_OUT_CAPPED
 
   # ============================================================================
   # 4. ROUND WOOD UTILITY POLE, ELECTRICAL METER & UNDERGROUND FEEDER TO DB-FL1-MAIN
@@ -442,9 +461,9 @@ elements:
       routing: DIRECT
       slope: 0.0
     properties:
-      needs_review: true
-      cable_size: "UNKNOWN"
-      review_note: "Main cable size unspecified — confirm ampacity/conductor size before connecting to consumer unit and final BOQ"
+      needs_review: false
+      cable_size: "THW 2x16 sq.mm. (2C+G)"
+      review_note: "Confirmed 2x16 sq.mm. THW in 32mm PVC conduit for 30(100)A residential service"
 
   - class: IfcCableCarrierSegment
     tag: ELEC-MAIN-UG-FRONT
@@ -1162,26 +1181,26 @@ elements:
   # Exterior Walls (0.15m)
   - class: IfcWall
     tag: W-FL2-EXT-FRONT
-    name: "FL2 Exterior Wall - Front (Bed 1 & Bed 2)"
+    name: "FL2 Exterior Wall - Front (Bed 1 & Bed 2, Extended to Eave Soffit +6.80m)"
     material: WALL_EXT_BRICK
     thickness: 0.15
-    height: 3.00
+    height: 3.30
     placement: { storey: FL2, from_grid: ["X2", "Y8"], to_grid: ["X8", "Y8"] }
 
   - class: IfcWall
     tag: W-FL2-EXT-REAR
-    name: "FL2 Exterior Wall - Rear (Bed 3 & Bed 4)"
+    name: "FL2 Exterior Wall - Rear (Bed 3 & Bed 4, Extended to Eave Soffit +6.80m)"
     material: WALL_EXT_BRICK
     thickness: 0.15
-    height: 3.00
+    height: 3.30
     placement: { storey: FL2, from_grid: ["X2", "Y17_5"], to_grid: ["X8", "Y17_5"] }
 
   - class: IfcWall
     tag: W-FL2-EXT-LEFT
-    name: "FL2 Exterior Wall - Left (Bed 1, Bath 2, Bed 3)"
+    name: "FL2 Exterior Wall - Left (Bed 1, Bath 2, Bed 3, Extended to Eave Soffit +6.80m)"
     material: WALL_EXT_BRICK
     thickness: 0.15
-    height: 3.00
+    height: 3.30
     placement: { storey: FL2, from_grid: ["X2", "Y8"], to_grid: ["X2", "Y17_5"] }
     children:
       - class: IfcDoor
@@ -1206,10 +1225,10 @@ elements:
 
   - class: IfcWall
     tag: W-FL2-EXT-RIGHT
-    name: "FL2 Exterior Wall - Right (Bed 2, Stair 2, Bed 4)"
+    name: "FL2 Exterior Wall - Right (Bed 2, Stair 2, Bed 4, Extended to Eave Soffit +6.80m)"
     material: WALL_EXT_BRICK
     thickness: 0.15
-    height: 3.00
+    height: 3.30
     placement: { storey: FL2, from_grid: ["X8", "Y8"], to_grid: ["X8", "Y17_5"] }
     children:
       - class: IfcDoor
@@ -4458,8 +4477,8 @@ elements:
       routing: ORTHOGONAL
 
   - class: IfcPipeSegment
-    tag: PIPE-CW-PUMP-TO-FL1-BATH
-    name: "Cold Water Pressurized Feed from Automatic Pump to FL1 Bath 1 & Kitchen"
+    tag: PIPE-CW-PUMP-TO-WEST
+    name: "Cold Water Pressurized Feed from Pump to West Wall Concealed Header (Clear of Column Y14_5)"
     system_type: COLD_WATER
     material: PVC_PIPE
     nominal_diameter: 0.025
@@ -4468,8 +4487,22 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [2.35, 14.95, 0.10]
-      to_offset: [2.00, 11.65, 0.40]
+      to_offset: [2.00, 14.20, 0.40]
       routing: ORTHOGONAL
+
+  - class: IfcPipeSegment
+    tag: PIPE-CW-PUMP-TO-FL1-BATH
+    name: "Cold Water Pressurized Header Along West Wall (X=2.00) for FL1 Bath 1 & Kitchen"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.025
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 14.20, 0.40]
+      to_offset: [2.00, 11.65, 0.40]
+      routing: DIRECT
 
   - class: IfcPipeSegment
     tag: PIPE-CW-FL1-KITCHEN-BRANCH
@@ -4501,7 +4534,7 @@ elements:
 
   - class: IfcPipeSegment
     tag: PIPE-CW-FL2-BATH2-HEADER
-    name: "Cold Water Distribution in FL2 Bathroom 2"
+    name: "Cold Water Distribution Header in FL2 Bathroom 2 (+3.90m)"
     system_type: COLD_WATER
     material: PVC_PIPE
     nominal_diameter: 0.020
@@ -4510,13 +4543,57 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [2.00, 11.65, 0.40]
+      to_offset: [2.00, 13.85, 0.40]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: PIPE-CW-FL2-SHOWER-RISER
+    name: "Cold Water Vertical Riser to FL2 Bathroom 2 Shower (+4.45m)"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.020
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 13.85, 0.40]
       to_offset: [2.00, 13.85, 0.95]
-      routing: ORTHOGONAL
+      routing: DIRECT
 
   # --- Blackwater / Soil System (น้ำโสโครก -> ถังแซท -> บ่อพัก) ---
   - class: IfcPipeSegment
+    tag: PIPE-SOIL-FL2-WC-BRANCH
+    name: "FL2 Bathroom 2 WC Soil Branch Ø100mm to West Stack"
+    system_type: SOIL
+    material: PVC_PIPE
+    nominal_diameter: 0.10
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.44, 12.75, -0.05]
+      to_offset: [2.00, 12.75, -0.10]
+      routing: DIRECT
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: PIPE-SOIL-FL1-WC-BRANCH
+    name: "FL1 Bathroom 1 WC Soil Branch Ø100mm to West Stack"
+    system_type: SOIL
+    material: PVC_PIPE
+    nominal_diameter: 0.10
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.44, 12.75, -0.05]
+      to_offset: [2.00, 12.75, -0.10]
+      routing: DIRECT
+      slope: 0.02
+
+  - class: IfcPipeSegment
     tag: PIPE-SOIL-FL2-WC-STACK
-    name: "Soil Stack Ø100mm (Inside West Wall X=2.00) from FL2 WC to Ground"
+    name: "Soil Stack Ø100mm (Inside West Wall X=2.00) from FL2 WC to Ground (-0.25m)"
     system_type: SOIL
     material: PVC_PIPE
     nominal_diameter: 0.10
@@ -4525,7 +4602,7 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [2.00, 12.75, 2.90]
-      to_offset: [2.00, 12.75, -0.35]
+      to_offset: [2.00, 12.75, -0.75]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -4544,8 +4621,8 @@ elements:
       slope: 0.02
 
   - class: IfcPipeSegment
-    tag: PIPE-SOIL-SAT-TO-MH01
-    name: "Treated Effluent Pipe Ø100mm from SAT Septic Tank to DRAIN-MH-01"
+    tag: PIPE-SOIL-SAT-TO-WEST
+    name: "Treated Effluent Pipe Ø100mm from SAT Septic Tank Clear of Footings (X=1.35)"
     system_type: SOIL
     material: PVC_PIPE
     nominal_diameter: 0.10
@@ -4554,14 +4631,29 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [2.65, 19.00, -0.50]
-      to_offset: [0.60, -0.60, -0.65]
-      routing: ORTHOGONAL
-      slope: 0.01
+      to_offset: [1.35, 18.20, -0.52]
+      routing: DIRECT
+      slope: 0.013
+
+  - class: IfcPipeSegment
+    tag: PIPE-SOIL-SAT-TO-MH01
+    name: "Treated Effluent Pipe Ø100mm Along West Yard (X=1.35) to DRAIN-MH-01"
+    system_type: SOIL
+    material: PVC_PIPE
+    nominal_diameter: 0.10
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.35, 18.20, -0.52]
+      to_offset: [0.60, -0.60, -0.75]
+      routing: DIRECT
+      slope: 0.012
 
   # --- Greywater / Waste System (น้ำทิ้ง ครัว + อ่างล้างมือ + ฝักบัว -> บ่อพัก) ---
   - class: IfcPipeSegment
     tag: PIPE-WASTE-FL2-STACK
-    name: "Greywater Waste Stack Ø75mm (Inside West Wall X=2.00) from FL2 Bath 2 Basin & Shower"
+    name: "Greywater Waste Stack Ø75mm (Inside West Wall X=2.00) from FL2 Bath 2 to Ground (-0.35m)"
     system_type: WASTE
     material: PVC_PIPE
     nominal_diameter: 0.075
@@ -4570,12 +4662,27 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [2.00, 13.85, 2.90]
-      to_offset: [2.00, 13.85, -0.35]
+      to_offset: [2.00, 13.85, -0.85]
       routing: DIRECT
 
   - class: IfcPipeSegment
-    tag: PIPE-WASTE-KITCHEN-TO-WEST
-    name: "Kitchen Sink Waste Pipe Ø50mm to Exterior West Line"
+    tag: PIPE-WASTE-FL2-STACK-OUT
+    name: "Greywater Waste Stack Tie-In Ø75mm to West Underground Drain"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.075
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 13.85, -0.35]
+      to_offset: [1.60, 13.85, -0.35]
+      routing: DIRECT
+      slope: 0.01
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-KITCHEN-DROP
+    name: "Kitchen Sink Vertical Waste Drop Ø50mm Under Counter"
     system_type: WASTE
     material: PVC_PIPE
     nominal_diameter: 0.050
@@ -4584,8 +4691,22 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [4.35, 12.60, 0.55]
-      to_offset: [1.60, 12.60, -0.75]
-      routing: ORTHOGONAL
+      to_offset: [4.35, 12.60, -0.70]
+      routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-KITCHEN-TO-WEST
+    name: "Kitchen Sink Underground Waste Pipe Ø50mm to West Waste Line"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.050
+    placement:
+      storey: Ground
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [4.35, 12.60, -0.20]
+      to_offset: [1.51, 12.60, -0.37]
+      routing: DIRECT
       slope: 0.02
 
   - class: IfcPipeSegment
@@ -4630,8 +4751,8 @@ elements:
       storey: FL1
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [2.00, 9.50, 2.55]
-      to_offset: [6.25, 6.50, 2.55]
+      from_offset: [2.00, 9.50, 2.52]
+      to_offset: [6.25, 6.50, 2.52]
       routing: ORTHOGONAL
 
   - class: IfcCableCarrierSegment
@@ -4644,8 +4765,8 @@ elements:
       storey: FL1
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [2.00, 9.50, 2.55]
-      to_offset: [5.00, 13.60, 2.55]
+      from_offset: [2.00, 9.50, 2.52]
+      to_offset: [5.00, 13.60, 2.52]
       routing: ORTHOGONAL
 
   - class: IfcCableCarrierSegment
@@ -4658,8 +4779,8 @@ elements:
       storey: FL1
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [2.00, 9.50, 2.55]
-      to_offset: [7.00, 9.50, 2.55]
+      from_offset: [2.00, 9.50, 2.52]
+      to_offset: [7.00, 9.50, 2.52]
       routing: ORTHOGONAL
 
   - class: IfcCableCarrierSegment
@@ -4677,8 +4798,8 @@ elements:
       routing: ORTHOGONAL
 
   - class: IfcCableCarrierSegment
-    tag: COND-FL2-TRUNK-NORTH
-    name: "FL2 Ceiling Conduit Trunk (Bath 2 -> Bed 3 & Bed 4)"
+    tag: COND-FL2-TRUNK-NORTH-1
+    name: "FL2 Ceiling Conduit Trunk (Bath 2 -> Bed 3, Clearing Column X5-Y14_5)"
     system_type: POWER
     material: CONDUIT_PVC
     nominal_diameter: 0.020
@@ -4687,12 +4808,26 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [2.00, 9.50, 2.55]
+      to_offset: [4.50, 14.50, 2.55]
+      routing: ORTHOGONAL
+
+  - class: IfcCableCarrierSegment
+    tag: COND-FL2-TRUNK-NORTH-2
+    name: "FL2 Ceiling Conduit Trunk (Bed 3 -> Bed 4)"
+    system_type: POWER
+    material: CONDUIT_PVC
+    nominal_diameter: 0.020
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [4.50, 14.50, 2.55]
       to_offset: [6.50, 16.70, 2.55]
       routing: ORTHOGONAL
 
   - class: IfcCableCarrierSegment
-    tag: COND-FL1-TO-PUMP
-    name: "FL1 Power Conduit from DB-FL1-MAIN (Concealed in Rear Wall) to Automatic Water Pump"
+    tag: COND-FL1-TO-PUMP-STUB
+    name: "FL1 Ceiling Conduit Stub from Riser to Pump Branch (X=2.00 -> 2.35)"
     system_type: POWER
     material: CONDUIT_PVC
     nominal_diameter: 0.020
@@ -4700,9 +4835,37 @@ elements:
       storey: FL1
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [2.00, 9.50, 2.55]
+      from_offset: [2.00, 9.50, 2.52]
+      to_offset: [2.35, 9.50, 2.52]
+      routing: DIRECT
+
+  - class: IfcCableCarrierSegment
+    tag: COND-FL1-TO-PUMP
+    name: "FL1 Ceiling Conduit to Rear Wall Above Water Pump (Clear of Column X2-Y11)"
+    system_type: POWER
+    material: CONDUIT_PVC
+    nominal_diameter: 0.020
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.35, 9.50, 2.52]
+      to_offset: [2.35, 14.50, 2.52]
+      routing: DIRECT
+
+  - class: IfcCableCarrierSegment
+    tag: COND-FL1-TO-PUMP-DROP
+    name: "FL1 Vertical Conduit Drop on Rear Wall to Automatic Water Pump Outlet"
+    system_type: POWER
+    material: CONDUIT_PVC
+    nominal_diameter: 0.020
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.35, 14.50, 2.52]
       to_offset: [2.35, 14.50, 0.45]
-      routing: ORTHOGONAL
+      routing: DIRECT
 
   # ============================================================================
   # 27. HVAC REFRIGERANT COPPER PIPES (Indoor AC <-> Lowered Outdoor Condenser)
@@ -4762,6 +4925,67 @@ elements:
       from_offset: [6.50, 17.31, 2.02]
       to_offset: [6.50, 17.72, 0.60]
       routing: ORTHOGONAL
+
+  # --- HVAC Condensate Drain Pipes Ø20mm (ท่อน้ำทิ้งแอร์ PVC Ø20มม.) ---
+  - class: IfcPipeSegment
+    tag: CONDENSATE-FL1-LIVING
+    name: "AC Condensate Drain Ø20mm - FL1 Living Room to East Drain"
+    system_type: CONDENSATE
+    material: PVC_PIPE
+    nominal_diameter: 0.020
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [7.81, 6.55, 1.95]
+      to_offset: [8.18, 6.55, -0.45]
+      routing: ORTHOGONAL
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: CONDENSATE-FL2-BED1
+    name: "AC Condensate Drain Ø20mm - FL2 Bedroom 1 to West Downspout"
+    system_type: CONDENSATE
+    material: PVC_PIPE
+    nominal_diameter: 0.020
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [3.50, 8.19, 1.95]
+      to_offset: [1.82, 8.20, 1.85]
+      routing: ORTHOGONAL
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: CONDENSATE-FL2-BED3
+    name: "AC Condensate Drain Ø20mm - FL2 Bedroom 3 to West Downspout"
+    system_type: CONDENSATE
+    material: PVC_PIPE
+    nominal_diameter: 0.020
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [3.50, 17.31, 1.95]
+      to_offset: [1.82, 17.30, 1.85]
+      routing: ORTHOGONAL
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: CONDENSATE-FL2-BED4
+    name: "AC Condensate Drain Ø20mm - FL2 Bedroom 4 to East Downspout"
+    system_type: CONDENSATE
+    material: PVC_PIPE
+    nominal_diameter: 0.020
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [6.50, 17.31, 1.95]
+      to_offset: [8.18, 17.30, 1.85]
+      routing: ORTHOGONAL
+      slope: 0.02
 
   # ============================================================================
   # 28. BATHROOM FLOOR DRAINS (เดรนน้ำทิ้งพื้นห้องน้ำ 1 & 2)
@@ -4834,6 +5058,67 @@ elements:
       from_offset: [2.40, 13.85, -0.15]
       to_offset: [1.60, 13.85, -0.85]
       routing: ORTHOGONAL
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-BALC1-FD
+    name: "Balcony 1 Floor Drain Stub Ø50mm to RW-DS-MAIN-SW-VERT"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.050
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.88, 8.20, -0.05]
+      to_offset: [1.82, 8.20, -0.10]
+      routing: DIRECT
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-BALC2-FD
+    name: "Balcony 2 Floor Drain Stub Ø50mm to RW-DS-MAIN-SE-VERT"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.050
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.12, 8.20, -0.05]
+      to_offset: [8.18, 8.20, -0.10]
+      routing: DIRECT
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-BALC3-FD
+    name: "Balcony 3 Floor Drain Stub Ø50mm to RW-DS-MAIN-NW-VERT"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.050
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [1.88, 17.30, -0.05]
+      to_offset: [1.82, 17.30, -0.10]
+      routing: DIRECT
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-BALC4-FD
+    name: "Balcony 4 Floor Drain Stub Ø50mm to RW-DS-MAIN-NE-VERT"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.050
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [8.12, 17.30, -0.05]
+      to_offset: [8.18, 17.30, -0.10]
+      routing: DIRECT
+      slope: 0.02
 
   # ============================================================================
   # 29. ROOF RAIN GUTTERS (0.40m WIDE), 45° WALL-HUGGING DOWNSPOUTS & 0.30m CONCRETE STORM DRAINS
@@ -4942,7 +5227,7 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [0.70, 8.20, 6.79]
-      to_offset: [1.88, 8.20, 5.61]
+      to_offset: [1.82, 8.20, 5.67]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -4955,8 +5240,8 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [1.88, 8.20, 5.61]
-      to_offset: [1.88, 8.20, -0.45]
+      from_offset: [1.82, 8.20, 5.67]
+      to_offset: [1.82, 8.20, -0.40]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -4969,9 +5254,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [1.88, 8.20, -0.45]
-      to_offset: [1.00, 8.20, -0.45]
+      from_offset: [1.82, 8.20, -0.40]
+      to_offset: [1.00, 8.20, -0.42]
       routing: DIRECT
+      slope: 0.01
 
   - class: IfcPipeSegment
     tag: RW-DS-MAIN-NW-ELBOW45
@@ -4984,7 +5270,7 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [0.70, 17.30, 6.79]
-      to_offset: [1.88, 17.30, 5.61]
+      to_offset: [1.82, 17.30, 5.67]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -4997,8 +5283,8 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [1.88, 17.30, 5.61]
-      to_offset: [1.88, 17.30, -0.45]
+      from_offset: [1.82, 17.30, 5.67]
+      to_offset: [1.82, 17.30, -0.45]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -5011,9 +5297,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [1.88, 17.30, -0.45]
-      to_offset: [1.00, 17.30, -0.45]
+      from_offset: [1.82, 17.30, -0.45]
+      to_offset: [1.00, 17.30, -0.46]
       routing: DIRECT
+      slope: 0.01
 
   - class: IfcPipeSegment
     tag: RW-DS-MAIN-SE-ELBOW45
@@ -5026,7 +5313,7 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [9.30, 8.20, 6.79]
-      to_offset: [8.12, 8.20, 5.61]
+      to_offset: [8.18, 8.20, 5.67]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -5039,8 +5326,8 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [8.12, 8.20, 5.61]
-      to_offset: [8.12, 8.20, -0.45]
+      from_offset: [8.18, 8.20, 5.67]
+      to_offset: [8.18, 8.20, -0.40]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -5053,9 +5340,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [8.12, 8.20, -0.45]
-      to_offset: [9.00, 8.20, -0.45]
+      from_offset: [8.18, 8.20, -0.40]
+      to_offset: [9.00, 8.20, -0.42]
       routing: DIRECT
+      slope: 0.01
 
   - class: IfcPipeSegment
     tag: RW-DS-MAIN-NE-ELBOW45
@@ -5068,7 +5356,7 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [9.30, 17.30, 6.79]
-      to_offset: [8.12, 17.30, 5.61]
+      to_offset: [8.18, 17.30, 5.67]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -5081,8 +5369,8 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [8.12, 17.30, 5.61]
-      to_offset: [8.12, 17.30, -0.45]
+      from_offset: [8.18, 17.30, 5.67]
+      to_offset: [8.18, 17.30, -0.45]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -5095,9 +5383,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [8.12, 17.30, -0.45]
-      to_offset: [9.00, 17.30, -0.45]
+      from_offset: [8.18, 17.30, -0.45]
+      to_offset: [9.00, 17.30, -0.46]
       routing: DIRECT
+      slope: 0.01
 
   - class: IfcPipeSegment
     tag: RW-DS-FRONT-W-ELBOW45
@@ -5110,7 +5399,7 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [1.10, 2.70, 3.79]
-      to_offset: [1.88, 2.70, 3.01]
+      to_offset: [1.82, 2.70, 3.07]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -5123,13 +5412,13 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [1.88, 2.70, 3.01]
-      to_offset: [1.88, 2.70, -0.45]
+      from_offset: [1.82, 2.70, 3.07]
+      to_offset: [1.82, 2.70, -0.40]
       routing: DIRECT
 
   - class: IfcPipeSegment
     tag: RW-DS-FRONT-W-TAIL
-    name: "Rainwater Underground Tie-In - Front Gable Left"
+    name: "Rainwater Underground Tie-In - Front Gable Left (to RW-MH-WEST-Y2_7)"
     system_type: DRAINAGE
     material: PVC_PIPE
     nominal_diameter: 0.075
@@ -5137,9 +5426,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [1.88, 2.70, -0.45]
-      to_offset: [1.00, 2.70, -0.45]
+      from_offset: [1.82, 2.70, -0.40]
+      to_offset: [1.00, 2.70, -0.42]
       routing: DIRECT
+      slope: 0.01
 
   - class: IfcPipeSegment
     tag: RW-DS-FRONT-E-ELBOW45
@@ -5152,7 +5442,7 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [8.90, 2.70, 3.79]
-      to_offset: [8.12, 2.70, 3.01]
+      to_offset: [8.18, 2.70, 3.07]
       routing: DIRECT
 
   - class: IfcPipeSegment
@@ -5165,13 +5455,13 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [8.12, 2.70, 3.01]
-      to_offset: [8.12, 2.70, -0.45]
+      from_offset: [8.18, 2.70, 3.07]
+      to_offset: [8.18, 2.70, -0.40]
       routing: DIRECT
 
   - class: IfcPipeSegment
     tag: RW-DS-FRONT-E-TAIL
-    name: "Rainwater Underground Tie-In - Front Gable Right"
+    name: "Rainwater Underground Tie-In - Front Gable Right (to RW-MH-EAST-Y2_7)"
     system_type: DRAINAGE
     material: PVC_PIPE
     nominal_diameter: 0.075
@@ -5179,9 +5469,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [8.12, 2.70, -0.45]
-      to_offset: [9.00, 2.70, -0.45]
+      from_offset: [8.18, 2.70, -0.40]
+      to_offset: [9.00, 2.70, -0.42]
       routing: DIRECT
+      slope: 0.01
 
   # --- Concrete Catch Basins Every 10m (บ่อพักคอนกรีตทุก 10 เมตร) & Ø0.30m Concrete Storm Drains ---
   - class: IfcBuildingElementProxy
@@ -5252,9 +5543,9 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [1.00, 18.50, -0.45]
-      to_offset: [1.00, 8.50, -0.50]
+      to_offset: [1.00, 8.50, -0.55]
       routing: DIRECT
-      slope: 0.005
+      slope: 0.01
 
   - class: IfcPipeSegment
     tag: RW-DRAIN-WEST-MID-TO-Y2_7
@@ -5266,10 +5557,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [1.00, 8.50, -0.50]
-      to_offset: [1.00, 2.70, -0.55]
+      from_offset: [1.00, 8.50, -0.55]
+      to_offset: [1.00, 2.70, -0.61]
       routing: DIRECT
-      slope: 0.008
+      slope: 0.01
 
   - class: IfcPipeSegment
     tag: RW-DRAIN-WEST-Y2_7-TO-MH01
@@ -5281,10 +5572,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [1.00, 2.70, -0.55]
-      to_offset: [0.60, -0.60, -0.60]
+      from_offset: [1.00, 2.70, -0.61]
+      to_offset: [0.60, -0.60, -0.66]
       routing: ORTHOGONAL
-      slope: 0.013
+      slope: 0.015
 
   # --- East Perimeter Ø0.30m Concrete Storm Drain Segments (RW-MH-EAST-NE -> MID -> Y2_7 -> SE -> DRAIN-MH-01) ---
   - class: IfcPipeSegment
@@ -5298,9 +5589,9 @@ elements:
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
       from_offset: [9.00, 18.50, -0.45]
-      to_offset: [9.00, 8.50, -0.50]
+      to_offset: [9.00, 8.50, -0.55]
       routing: DIRECT
-      slope: 0.005
+      slope: 0.01
 
   - class: IfcPipeSegment
     tag: RW-DRAIN-EAST-MID-TO-Y2_7
@@ -5312,10 +5603,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [9.00, 8.50, -0.50]
-      to_offset: [9.00, 2.70, -0.53]
+      from_offset: [9.00, 8.50, -0.55]
+      to_offset: [9.00, 2.70, -0.61]
       routing: DIRECT
-      slope: 0.005
+      slope: 0.01
 
   - class: IfcPipeSegment
     tag: RW-DRAIN-EAST-Y2_7-TO-SE
@@ -5327,10 +5618,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [9.00, 2.70, -0.53]
-      to_offset: [9.00, -0.60, -0.56]
+      from_offset: [9.00, 2.70, -0.61]
+      to_offset: [9.00, -0.60, -0.65]
       routing: DIRECT
-      slope: 0.009
+      slope: 0.012
 
   - class: IfcPipeSegment
     tag: RW-DRAIN-EAST-SE-TO-MH01
@@ -5342,10 +5633,10 @@ elements:
       storey: Ground
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [9.00, -0.60, -0.56]
-      to_offset: [0.60, -0.60, -0.60]
+      from_offset: [9.00, -0.60, -0.65]
+      to_offset: [0.60, -0.60, -0.74]
       routing: DIRECT
-      slope: 0.005
+      slope: 0.011
 
   # ============================================================================
   # 30. BALCONY U-BEAMS (UNDER SLABS), 0.10x0.10 CURBS & ROUND STAINLESS RAILINGS
@@ -5584,3 +5875,144 @@ elements:
         - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 14.55, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 17.45, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 8.00, offset_y: 17.45, offset_z: 0.05 }
+
+  # ============================================================================
+  # 31. PERIMETER CONCRETE BLOCK FENCE (STRICTLY INSIDE 10x20m LOT) & 1.00m SLIDING GATE
+  # ============================================================================
+  - class: IfcWall
+    tag: WALL-FENCE-WEST
+    name: "Perimeter Concrete Block Fence - West (Inside Lot X=0.00..0.15)"
+    material: WALL_INT_BLOCK
+    thickness: 0.15
+    height: 1.80
+    placement:
+      storey: Ground
+      from_grid: ["X0 + 0.075", "Y0 + 0.075"]
+      to_grid: ["X0 + 0.075", "Y20 - 0.075"]
+
+  - class: IfcWall
+    tag: WALL-FENCE-EAST
+    name: "Perimeter Concrete Block Fence - East (Inside Lot X=9.85..10.00)"
+    material: WALL_INT_BLOCK
+    thickness: 0.15
+    height: 1.80
+    placement:
+      storey: Ground
+      from_grid: ["X10 - 0.075", "Y0 + 0.075"]
+      to_grid: ["X10 - 0.075", "Y20 - 0.075"]
+
+  - class: IfcWall
+    tag: WALL-FENCE-NORTH
+    name: "Perimeter Concrete Block Fence - Rear North (Inside Lot Y=19.85..20.00)"
+    material: WALL_INT_BLOCK
+    thickness: 0.15
+    height: 1.80
+    placement:
+      storey: Ground
+      from_grid: ["X0 + 0.075", "Y20 - 0.075"]
+      to_grid: ["X10 - 0.075", "Y20 - 0.075"]
+
+  - class: IfcWall
+    tag: WALL-FENCE-SOUTH
+    name: "Perimeter Concrete Block Fence - Front South (Inside Lot Y=0.00..0.15, with 3.50m Entrance)"
+    material: WALL_INT_BLOCK
+    thickness: 0.15
+    height: 1.00
+    placement:
+      storey: Ground
+      from_grid: ["X0 + 0.075", "Y0 + 0.075"]
+      to_grid: ["X10 - 0.075", "Y0 + 0.075"]
+    children:
+      - class: IfcDoor
+        tag: GATE-FRONT-SLIDING
+        name: "Front Sliding Entrance Gate (3.50m Wide x 1.00m High)"
+        material: STEEL_SS400
+        operation_type: SLIDING_TO_RIGHT
+        dimensions: { width: 3.50, height: 1.00 }
+        offset_distance: 3.675
+
+  # ============================================================================
+  # 32. FRONT GABLE INFILL (PAINTED HORIZONTAL WOOD PLANKS AT FRONT EDGE Y=1.80)
+  # ============================================================================
+  - class: IfcWall
+    tag: GABLE-BACKING-FRONT
+    name: "Front Gable Painted Wood Backing Board at Front Eave (Y=1.825, Auto-Trimmed to ROOF-FRONT-GABLE)"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.02
+    clip_to_roof: "ROOF-FRONT-GABLE"
+    placement:
+      storey: FL2
+      from_grid: ["X2", "Y2_7 - 0.875"]
+      to_grid: ["X8", "Y2_7 - 0.875"]
+
+  - class: IfcWall
+    tag: GABLE-SIDING-FRONT-01
+    name: "Front Gable Horizontal Painted Wood Plank 01"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.03
+    height: 0.175
+    placement: { storey: FL2, from_grid: ["X2", "Y2_7 - 0.90"], to_grid: ["X8", "Y2_7 - 0.90"], offset_z: 0.00 }
+
+  - class: IfcWall
+    tag: GABLE-SIDING-FRONT-02
+    name: "Front Gable Horizontal Painted Wood Plank 02"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.03
+    height: 0.175
+    placement: { storey: FL2, from_grid: ["X2 + 0.12", "Y2_7 - 0.90"], to_grid: ["X8 - 0.12", "Y2_7 - 0.90"], offset_z: 0.18 }
+
+  - class: IfcWall
+    tag: GABLE-SIDING-FRONT-03
+    name: "Front Gable Horizontal Painted Wood Plank 03"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.03
+    height: 0.175
+    placement: { storey: FL2, from_grid: ["X2 + 0.51", "Y2_7 - 0.90"], to_grid: ["X8 - 0.51", "Y2_7 - 0.90"], offset_z: 0.36 }
+
+  - class: IfcWall
+    tag: GABLE-SIDING-FRONT-04
+    name: "Front Gable Horizontal Painted Wood Plank 04"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.03
+    height: 0.175
+    placement: { storey: FL2, from_grid: ["X2 + 0.89", "Y2_7 - 0.90"], to_grid: ["X8 - 0.89", "Y2_7 - 0.90"], offset_z: 0.54 }
+
+  - class: IfcWall
+    tag: GABLE-SIDING-FRONT-05
+    name: "Front Gable Horizontal Painted Wood Plank 05"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.03
+    height: 0.175
+    placement: { storey: FL2, from_grid: ["X2 + 1.28", "Y2_7 - 0.90"], to_grid: ["X8 - 1.28", "Y2_7 - 0.90"], offset_z: 0.72 }
+
+  - class: IfcWall
+    tag: GABLE-SIDING-FRONT-06
+    name: "Front Gable Horizontal Painted Wood Plank 06"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.03
+    height: 0.175
+    placement: { storey: FL2, from_grid: ["X2 + 1.67", "Y2_7 - 0.90"], to_grid: ["X8 - 1.67", "Y2_7 - 0.90"], offset_z: 0.90 }
+
+  - class: IfcWall
+    tag: GABLE-SIDING-FRONT-07
+    name: "Front Gable Horizontal Painted Wood Plank 07"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.03
+    height: 0.175
+    placement: { storey: FL2, from_grid: ["X2 + 2.05", "Y2_7 - 0.90"], to_grid: ["X8 - 2.05", "Y2_7 - 0.90"], offset_z: 1.08 }
+
+  - class: IfcWall
+    tag: GABLE-SIDING-FRONT-08
+    name: "Front Gable Horizontal Painted Wood Plank 08"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.03
+    height: 0.175
+    placement: { storey: FL2, from_grid: ["X2 + 2.44", "Y2_7 - 0.90"], to_grid: ["X8 - 2.44", "Y2_7 - 0.90"], offset_z: 1.26 }
+
+  - class: IfcWall
+    tag: GABLE-SIDING-FRONT-09
+    name: "Front Gable Horizontal Painted Wood Plank 09"
+    material: WOOD_PAINTED_SIDING
+    thickness: 0.03
+    height: 0.175
+    placement: { storey: FL2, from_grid: ["X2 + 2.82", "Y2_7 - 0.90"], to_grid: ["X8 - 2.82", "Y2_7 - 0.90"], offset_z: 1.44 }

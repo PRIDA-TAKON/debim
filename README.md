@@ -41,16 +41,16 @@
       </td>
       <td width="50%" align="center" valign="top">
         <b>🌐 Zero-Install 3D Web Viewer (<a href="https://prida-takon.github.io/debim/">Try Live Demo</a>)</b><br>
-        <a href="https://prida-takon.github.io/debim/"><img src="docs/assets/viewer_preview.png" alt="debim 3D HTML Viewer - Farnsworth House (1951)" width="100%" /></a>
+        <a href="https://prida-takon.github.io/debim/"><img src="docs/assets/custom_house_10x20_preview.png" alt="debim 3D HTML Viewer - Custom Design Residence (10m x 20m)" width="100%" /></a>
       </td>
     </tr>
   </table>
-  <sub>🏛️ <i>Showcase: Ludwig Mies van der Rohe's iconic <b>Farnsworth House (1951)</b> — compiled from declarative .debim (<a href="examples/farnsworth_house/project.debim">examples/farnsworth_house/project.debim</a>) into standard IFC4 and rendered in real-time in a lightweight 3D web viewer.</i></sub>
+  <sub>🏛️ <i>Official Single Example Project: <b>Custom Design Residence (10m × 20m, 2-Storey House + Full MEP &amp; Infrastructure)</b> — compiled from declarative .debim (<a href="examples/custom_house_10x20/project.debim">examples/custom_house_10x20/project.debim</a>) into standard IFC4 and rendered in real-time in a lightweight 3D web viewer.</i></sub>
 </p>
 
 > [!TIP]
-> **🤖 Authored 100% by AI Agent (Antigravity powered by Gemini 3.8 Flash):**  
-> This iconic architectural masterpiece was **not coded by hand line-by-line!** Instead, an **autonomous AI Coding Agent (Google Antigravity powered by Gemini 3.8 Flash)** researched historical blueprints, structural grids, and architectural dimensions of the Farnsworth House, synthesized the declarative .debim specification (`project.debim`), computed material quantities (QTO), and compiled standard IFC4 building models in seconds — proving that **humans don't need to manually code YAML when assisted by AI agents!**
+> **🤖 Authored &amp; Audited by AI Agent (Antigravity):**  
+> This complete 2-storey residential building (`examples/custom_house_10x20/project.debim`) — including architectural spaces, RC structure &amp; piles, roof framing, full MEP (Electrical, Plumbing, Sanitary, Stormwater, HVAC), perimeter fence, and front road — was authored and verified deterministically using `debim validate`, `debim physics`, `debim audit`, and `debim view`. Other directories under `examples/` are retained solely as internal `pytest` regression fixtures and are no longer showcased as user examples.
 
 ---
 
@@ -321,31 +321,31 @@ pip install -e ".[all,dev]"
 debim init my-project
 
 # Validate schema syntax, structural continuity & bounding-box clash detection
-debim validate -m examples/farnsworth_house/project.debim
+debim validate -m examples/custom_house_10x20/project.debim
 
 # Run automated building code compliance checks (pytest)
 debim test
 
 # Calculate Quantitative Take-Off (Concrete m3, formwork m2, rebar kg)
-debim qto -m examples/farnsworth_house/project.debim
+debim qto -m examples/custom_house_10x20/project.debim
 
 # Generate official Thai Government BOQ (CGD ว480 with Factor F & steel density)
-debim boq --rules cg-v480 --province nakhon_ratchasima -m project.debim -o dist/boq_v480.csv
+debim boq --rules cg-v480 --province nakhon_ratchasima -m examples/custom_house_10x20/project.debim -o dist/boq_v480.csv
 
 # Generate project-scoped price template with international classifications
-debim cost template -m examples/farnsworth_house/project.debim -o prices.template.yaml
+debim cost template -m examples/custom_house_10x20/project.debim -o prices.template.yaml
 
 # Estimate project budget & export commercial BOQ to CSV
-debim cost -m examples/farnsworth_house/project.debim -p examples/farnsworth_house/prices.yaml -o dist/boq.csv
+debim cost -m examples/custom_house_10x20/project.debim -p prices.template.yaml -o dist/boq.csv
 
 # Scaffold a new BIM element class boilerplate
 debim scaffold element IfcRailing
 
 # Preview 3D model in your browser (Three.js with Hierarchical Layer Explorer)
-debim view -m examples/farnsworth_house/project.debim
+debim view -m examples/custom_house_10x20/project.debim
 
 # Compile declarative YAML to standard IFC4 building model
-debim compile -m examples/farnsworth_house/project.debim -o dist/farnsworth_house.ifc
+debim compile -m examples/custom_house_10x20/project.debim -o dist/custom_house_10x20.ifc
 
 # Ingest Open GIS (Overpass BBox or GeoJSON) into native .debim urban model
 debim urban ingest --bbox "13.734,100.558,13.742,100.566" -o dist/asoke.debim

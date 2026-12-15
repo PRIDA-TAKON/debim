@@ -703,12 +703,35 @@ def generate_viewer_html(
         })
 
     # Beams
-    # Collect column XY positions and straight beam endpoints for clean free-corner beam joins
-    col_xy = [((c.start_point[0] + c.end_point[0]) * 0.5, (c.start_point[1] + c.end_point[1]) * 0.5) for c in resolved.columns]
+    # Collect column geometries and straight beam endpoints for clean beam-column & corner joins
+    col_records = []
+    for c in resolved.columns:
+        cdim = extract_profile_viewer_dim(c.element.profile, c.height, is_column=True)
+        col_records.append((
+            (c.start_point[0] + c.end_point[0]) * 0.5,
+            (c.start_point[1] + c.end_point[1]) * 0.5,
+            min(c.start_point[2], c.end_point[2]),
+            max(c.start_point[2], c.end_point[2]),
+            float(cdim.get("width", cdim.get("diameter", 0.20)) or 0.20),
+            float(cdim.get("depth", cdim.get("diameter", 0.20)) or 0.20),
+        ))
     straight_beams = [b for b in resolved.beams if not (b.waypoints and len(b.waypoints) > 2)]
 
     def _has_col_near(x, y):
-        return any(math.hypot(x - cx, y - cy) < 0.15 for cx, cy in col_xy)
+        return any(math.hypot(x - cx, y - cy) < 0.15 for cx, cy, *_ in col_records)
+
+    def _column_trim(pt, ux, uy, b_depth):
+        """Return half-width of an intersecting column along (ux, uy) so the beam stops at the column face."""
+        bz_top = pt[2]
+        bz_bot = pt[2] - b_depth
+        best = 0.0
+        for cx, cy, cz_min, cz_max, cw, cd in col_records:
+            if math.hypot(pt[0] - cx, pt[1] - cy) < 0.15:
+                if cz_max >= bz_bot - 0.05 and cz_min <= bz_top + 0.05:
+                    half_ext = 0.5 * (abs(ux) * cw + abs(uy) * cd)
+                    if half_ext > best:
+                        best = half_ext
+        return best
 
     def _corner_extension(beam, pt):
         if _has_col_near(pt[0], pt[1]):
@@ -751,24 +774,29 @@ def generate_viewer_html(
         else:
             sx, sy, sz = beam.start_point
             ex, ey, ez = beam.end_point
+            b_depth = getattr(prof, "depth", getattr(prof, "overall_depth", 0.3))
             dx, dy = ex - sx, ey - sy
             span_2d = math.hypot(dx, dy)
+            trim_s = 0.0
+            trim_e = 0.0
             if span_2d > 1e-4:
+                ux, uy = dx / span_2d, dy / span_2d
                 ext_s = _corner_extension(beam, beam.start_point)
                 ext_e = _corner_extension(beam, beam.end_point)
                 if ext_s > 0.0 or ext_e > 0.0:
-                    ux, uy = dx / span_2d, dy / span_2d
                     sx -= ux * ext_s
                     sy -= uy * ext_s
                     ex += ux * ext_e
                     ey += uy * ext_e
                     dim = dict(dim)
                     dim["length"] = math.hypot(ex - sx, ey - sy)
+                else:
+                    trim_s = _column_trim(beam.start_point, ux, uy, b_depth)
+                    trim_e = _column_trim(beam.end_point, ux, uy, b_depth)
             cx = (sx + ex) / 2.0
             cy = (sy + ey) / 2.0
-            b_depth = getattr(prof, "depth", getattr(prof, "overall_depth", 0.3))
             cz = (sz + ez) / 2.0 - b_depth / 2.0
-            elements_data.append({
+            elem_payload = {
                 "tag": beam.tag,
                 "class": "IfcBeam",
                 "material": beam.element.material,
@@ -778,7 +806,15 @@ def generate_viewer_html(
                 "dimensions": dim,
                 "color": "#9A9A9A",
                 "layer": beam.layer,
-            })
+            }
+            if (trim_s > 0.0 or trim_e > 0.0) and span_2d > trim_s + trim_e + 0.05:
+                vsx = sx + ux * trim_s
+                vsy = sy + uy * trim_s
+                vex = ex - ux * trim_e
+                vey = ey - uy * trim_e
+                elem_payload["visual_position"] = [(vsx + vex) / 2.0, (vsy + vey) / 2.0, cz]
+                elem_payload["visual_length"] = math.hypot(vex - vsx, vey - vsy)
+            elements_data.append(elem_payload)
 
     # Slabs
     for slab in resolved.slabs:
@@ -4510,15 +4546,16 @@ def generate_viewer_html(
                     geometry = new THREE.BoxGeometry(dim.width, dim.depth, dim.height);
                 }}
             }} else if (data.class === "IfcBeam" || data.class === "IfcRoofFraming" || data.class === "IfcFasciaBoard") {{
-                if (dim.shape === "CIRCULAR" || dim.shape === "CHS") {{
-                    geometry = new THREE.CylinderGeometry(dim.radius, dim.radius, dim.length, 32);
+                const beamDim = (data.visual_length !== undefined) ? Object.assign({{}}, dim, {{ length: data.visual_length }}) : dim;
+                if (beamDim.shape === "CIRCULAR" || beamDim.shape === "CHS") {{
+                    geometry = new THREE.CylinderGeometry(beamDim.radius, beamDim.radius, beamDim.length, 32);
                     geometry.rotateZ(-Math.PI / 2);
-                }} else if (dim.shape === "ELLIPSE") {{
-                    geometry = new THREE.CylinderGeometry(1, 1, dim.length, 32);
+                }} else if (beamDim.shape === "ELLIPSE") {{
+                    geometry = new THREE.CylinderGeometry(1, 1, beamDim.length, 32);
                     geometry.rotateZ(-Math.PI / 2);
-                    geometry.scale(1, dim.semi_major_axis, dim.semi_minor_axis);
-                }} else if (dim.shape === "RHS" || dim.shape === "SHS" || dim.shape === "RECTANGLE_HOLLOW" || dim.shape === "BOX_HOLLOW") {{
-                    const d = dim.depth || 0.10, w = dim.width || 0.05, t = dim.wall_thickness || dim.thickness || 0.0032;
+                    geometry.scale(1, beamDim.semi_major_axis, beamDim.semi_minor_axis);
+                }} else if (beamDim.shape === "RHS" || beamDim.shape === "SHS" || beamDim.shape === "RECTANGLE_HOLLOW" || beamDim.shape === "BOX_HOLLOW") {{
+                    const d = beamDim.depth || 0.10, w = beamDim.width || 0.05, t = beamDim.wall_thickness || beamDim.thickness || 0.0032;
                     const s = new THREE.Shape();
                     s.moveTo(-w/2, -d/2); s.lineTo(w/2, -d/2); s.lineTo(w/2, d/2); s.lineTo(-w/2, d/2); s.closePath();
                     if (t > 0 && t < Math.min(w, d) / 2) {{
@@ -4526,15 +4563,15 @@ def generate_viewer_html(
                         hole.moveTo(-w/2 + t, -d/2 + t); hole.lineTo(w/2 - t, -d/2 + t); hole.lineTo(w/2 - t, d/2 - t); hole.lineTo(-w/2 + t, d/2 - t); hole.closePath();
                         s.holes.push(hole);
                     }}
-                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
+                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: beamDim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
                     geometry.rotateX(Math.PI / 2);
-                }} else if (dim.shape === "ISHAPE" || dim.shape === "I" || dim.shape === "H") {{
-                    const w = dim.overall_width || dim.width || 0.2;
-                    const d = dim.overall_depth || dim.depth || 0.2;
-                    const tw = dim.web_thickness || 0.008;
-                    const tf = dim.flange_thickness || 0.012;
+                }} else if (beamDim.shape === "ISHAPE" || beamDim.shape === "I" || beamDim.shape === "H") {{
+                    const w = beamDim.overall_width || beamDim.width || 0.2;
+                    const d = beamDim.overall_depth || beamDim.depth || 0.2;
+                    const tw = beamDim.web_thickness || 0.008;
+                    const tf = beamDim.flange_thickness || 0.012;
                     const s = new THREE.Shape();
                     const x1 = -w/2, x2 = -tw/2, x3 = tw/2, x4 = w/2;
                     const y1 = -d/2, y2 = -d/2 + tf, y3 = d/2 - tf, y4 = d/2;
@@ -4542,55 +4579,55 @@ def generate_viewer_html(
                     s.lineTo(x3, y3); s.lineTo(x4, y3); s.lineTo(x4, y4); s.lineTo(x1, y4);
                     s.lineTo(x1, y3); s.lineTo(x2, y3); s.lineTo(x2, y2); s.lineTo(x1, y2);
                     s.closePath();
-                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
+                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: beamDim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
                     geometry.rotateX(Math.PI / 2);
-                }} else if (dim.shape === "LSHAPE" || dim.shape === "L") {{
-                    const d = dim.depth || 0.05, w = dim.width || 0.05, t = dim.thickness || 0.005;
+                }} else if (beamDim.shape === "LSHAPE" || beamDim.shape === "L") {{
+                    const d = beamDim.depth || 0.05, w = beamDim.width || 0.05, t = beamDim.thickness || 0.005;
                     const s = new THREE.Shape();
                     s.moveTo(-w/2, -d/2); s.lineTo(w/2, -d/2); s.lineTo(w/2, -d/2 + t);
                     s.lineTo(-w/2 + t, -d/2 + t); s.lineTo(-w/2 + t, d/2); s.lineTo(-w/2, d/2);
                     s.closePath();
-                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
+                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: beamDim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
                     geometry.rotateX(Math.PI / 2);
-                }} else if (dim.shape === "USHAPE" || dim.shape === "U" || dim.shape === "CSHAPE" || dim.shape === "C") {{
-                    const d = dim.depth || 0.15, bf = dim.flange_width || dim.width || 0.075;
-                    const tw = dim.web_thickness || 0.0065, tf = dim.flange_thickness || 0.01;
+                }} else if (beamDim.shape === "USHAPE" || beamDim.shape === "U" || beamDim.shape === "CSHAPE" || beamDim.shape === "C") {{
+                    const d = beamDim.depth || 0.15, bf = beamDim.flange_width || beamDim.width || 0.075;
+                    const tw = beamDim.web_thickness || 0.0065, tf = beamDim.flange_thickness || 0.01;
                     const s = new THREE.Shape();
                     s.moveTo(-bf/2, -d/2); s.lineTo(bf/2, -d/2); s.lineTo(bf/2, -d/2 + tf);
                     s.lineTo(-bf/2 + tw, -d/2 + tf); s.lineTo(-bf/2 + tw, d/2 - tf); s.lineTo(bf/2, d/2 - tf);
                     s.lineTo(bf/2, d/2); s.lineTo(-bf/2, d/2);
                     s.closePath();
-                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
+                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: beamDim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
                     geometry.rotateX(Math.PI / 2);
-                }} else if (dim.shape === "TSHAPE" || dim.shape === "T") {{
-                    const d = dim.depth || 0.15, bf = dim.flange_width || dim.width || 0.15;
-                    const tw = dim.web_thickness || 0.006, tf = dim.flange_thickness || 0.009;
+                }} else if (beamDim.shape === "TSHAPE" || beamDim.shape === "T") {{
+                    const d = beamDim.depth || 0.15, bf = beamDim.flange_width || beamDim.width || 0.15;
+                    const tw = beamDim.web_thickness || 0.006, tf = beamDim.flange_thickness || 0.009;
                     const s = new THREE.Shape();
                     s.moveTo(-bf/2, d/2); s.lineTo(bf/2, d/2); s.lineTo(bf/2, d/2 - tf);
                     s.lineTo(tw/2, d/2 - tf); s.lineTo(tw/2, -d/2); s.lineTo(-tw/2, -d/2);
                     s.lineTo(-tw/2, d/2 - tf); s.lineTo(-bf/2, d/2 - tf);
                     s.closePath();
-                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
+                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: beamDim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
                     geometry.rotateX(Math.PI / 2);
-                }} else if (dim.shape === "BOX" || dim.shape === "RECTANGLE" || dim.shape === "SQUARE") {{
-                    const w = dim.width || 0.2, d = dim.depth || 0.4;
+                }} else if (beamDim.shape === "BOX" || beamDim.shape === "RECTANGLE" || beamDim.shape === "SQUARE") {{
+                    const w = beamDim.width || 0.2, d = beamDim.depth || 0.4;
                     const s = new THREE.Shape();
                     s.moveTo(-w/2, -d/2); s.lineTo(w/2, -d/2); s.lineTo(w/2, d/2); s.lineTo(-w/2, d/2);
                     s.closePath();
-                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
+                    geometry = new THREE.ExtrudeGeometry(s, {{ depth: beamDim.length, bevelEnabled: false }});
                     geometry.center();
                     geometry.rotateY(Math.PI / 2);
                     geometry.rotateX(Math.PI / 2);
-                }} else if (dim.shape === "ARBITRARY" || dim.shape === "ARBITRARY_CLOSED" || dim.shape === "POLYGON" || dim.shape === "ARBITRARY_WITH_VOIDS") {{
-                    const pts = dim.points || [];
+                }} else if (beamDim.shape === "ARBITRARY" || beamDim.shape === "ARBITRARY_CLOSED" || beamDim.shape === "POLYGON" || beamDim.shape === "ARBITRARY_WITH_VOIDS") {{
+                    const pts = beamDim.points || [];
                     if (pts.length >= 3) {{
                         const s = new THREE.Shape();
                         s.moveTo(pts[0][0], pts[0][1]);
@@ -4598,7 +4635,7 @@ def generate_viewer_html(
                             s.lineTo(pts[i][0], pts[i][1]);
                         }}
                         s.closePath();
-                        const voids = dim.voids || [];
+                        const voids = beamDim.voids || [];
                         for (let v = 0; v < voids.length; v++) {{
                             const vpts = voids[v];
                             if (vpts && vpts.length >= 3) {{
@@ -4611,15 +4648,15 @@ def generate_viewer_html(
                                 s.holes.push(hole);
                             }}
                         }}
-                        geometry = new THREE.ExtrudeGeometry(s, {{ depth: dim.length, bevelEnabled: false }});
+                        geometry = new THREE.ExtrudeGeometry(s, {{ depth: beamDim.length, bevelEnabled: false }});
                         geometry.center();
                         geometry.rotateY(Math.PI / 2);
                         geometry.rotateX(Math.PI / 2);
                     }} else {{
-                        geometry = new THREE.BoxGeometry(dim.length, dim.width || 0.05, dim.depth || 0.15);
+                        geometry = new THREE.BoxGeometry(beamDim.length, beamDim.width || 0.05, beamDim.depth || 0.15);
                     }}
                 }} else {{
-                    geometry = new THREE.BoxGeometry(dim.length, dim.width || dim.thickness || 0.02, dim.height || dim.depth || 0.20);
+                    geometry = new THREE.BoxGeometry(beamDim.length, beamDim.width || beamDim.thickness || 0.02, beamDim.height || beamDim.depth || 0.20);
                 }}
             }} else if (data.class === "IfcSlab" || data.class === "IfcCovering" || data.class === "IfcSpace") {{
                 if (dim.polygon && dim.polygon.length >= 3) {{
@@ -5089,7 +5126,8 @@ def generate_viewer_html(
             const material = new THREE.MeshStandardMaterial(matOptions);
             const mesh = new THREE.Mesh(geometry, material);
 
-            if (data.position) mesh.position.set(...data.position);
+            if (data.visual_position) mesh.position.set(...data.visual_position);
+            else if (data.position) mesh.position.set(...data.position);
             if (data.direction_vector_3d) {{
                 const d = data.direction_vector_3d;
                 const dir = new THREE.Vector3(d[0], d[1], d[2]).normalize();
@@ -5225,7 +5263,8 @@ def generate_viewer_html(
                     metalness: 0.55
                 }});
                 const mesh = new THREE.Mesh(geom, mat);
-                if (data.position) mesh.position.set(...data.position);
+                if (data.visual_position) mesh.position.set(...data.visual_position);
+            else if (data.position) mesh.position.set(...data.position);
                 object3D = mesh;
             }} else if (data.geometry_type === "swept_disk") {{
                 const points = data.points.map(p => new THREE.Vector3(...p));
