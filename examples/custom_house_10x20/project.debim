@@ -127,6 +127,30 @@ materials:
     name: "Aluminum Sliding Glass Door (1 Sliding + 1 Fixed, 2.0x2.0m)"
     category: "glass"
     unit_cost_ref: "MAT-DOOR-ALUM-GLASS"
+  - id: "CERAMIC_SANITARY"
+    name: "Vitreous China Sanitary Ware (White Ceramic)"
+    category: "plumbing"
+    unit_cost_ref: "MAT-SANITARY-CERAMIC"
+  - id: "CHROME_BRASS"
+    name: "Chrome-Plated Brass Plumbing Fixture (Shower / Bidet / Faucet)"
+    category: "plumbing"
+    unit_cost_ref: "MAT-CHROME-FIXTURE"
+  - id: "PLYWOOD_MARINE"
+    name: "Moisture-Resistant Plywood Backing 18mm (ไม้อัดกันชื้น 18 มม.)"
+    category: "wood"
+    unit_cost_ref: "MAT-PLYWOOD-18MM"
+  - id: "MIRROR_GLASS"
+    name: "Silvered Mirror Glass 6mm (กระจกเงา 6 มม.)"
+    category: "glass"
+    unit_cost_ref: "MAT-MIRROR-6MM"
+  - id: "GRANITO_TILE_60X60"
+    name: "Granitto Floor Tile 60x60cm (กระเบื้องแกรนิตโต้พื้น 60x60 ซม.)"
+    category: "finish"
+    unit_cost_ref: "MAT-TILE-GRANITO-60X60"
+  - id: "GRANITO_TILE_30X60"
+    name: "Granitto Wall Tile 30x60cm (กระเบื้องแกรนิตโต้ผนัง 30x60 ซม.)"
+    category: "finish"
+    unit_cost_ref: "MAT-TILE-GRANITO-30X60"
 
 elements:
   # ============================================================================
@@ -2368,3 +2392,287 @@ elements:
       bottom_transverse: "RB9 @ 0.20m"
       step_bent_bars: "RB9 @ 0.20m"
       step_transverse_bars: "RB9"
+
+  # ============================================================================
+  # 17. BATHROOM 1 (FL1 +0.50m) — FLOOR & WALL TILES + SANITARY FIXTURES
+  #     Clear interior: X = 2.075..3.950 (1.875m), Y = 11.050..14.425 (3.375m)
+  #     Floor Tile: Granitto 60x60cm | Wall Tile: Granitto 30x60cm (H = 2.50m)
+  # ============================================================================
+  - class: IfcCovering
+    tag: COV-FL1-BATH1-FLOOR
+    name: "FL1 Bathroom 1 Floor Tile - Granitto 60x60cm"
+    covering_type: FLOORING
+    material: GRANITO_TILE_60X60
+    thickness: 0.012
+    placement:
+      storey: FL1
+      offset_z: 0.00
+      boundary_points:
+        - [2.075, 11.050]
+        - [3.950, 11.050]
+        - [3.950, 14.425]
+        - [2.075, 14.425]
+    properties:
+      tile_size: "60x60cm"
+      net_area_m2: 6.33
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL1-BATH1-WALL-LEFT
+    name: "FL1 Bathroom 1 Wall Tile - Left (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 0.012, depth: 3.351, height: 2.50 }
+    placement: { storey: FL1, position: [2.081, 12.7375, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 8.38 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL1-BATH1-WALL-RIGHT
+    name: "FL1 Bathroom 1 Wall Tile - Right (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 0.012, depth: 3.351, height: 2.50 }
+    placement: { storey: FL1, position: [3.944, 12.7375, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 8.38 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL1-BATH1-WALL-NORTH
+    name: "FL1 Bathroom 1 Wall Tile - North (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 1.851, depth: 0.012, height: 2.50 }
+    placement: { storey: FL1, position: [3.0125, 14.419, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 4.63 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL1-BATH1-WALL-SOUTH-L
+    name: "FL1 Bathroom 1 Wall Tile - South Left of Door (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 0.513, depth: 0.012, height: 2.50 }
+    placement: { storey: FL1, position: [2.3435, 11.056, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 1.28 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL1-BATH1-WALL-SOUTH-R
+    name: "FL1 Bathroom 1 Wall Tile - South Right of Door (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 0.538, depth: 0.012, height: 2.50 }
+    placement: { storey: FL1, position: [3.669, 11.056, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 1.35 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL1-BATH1-WALL-SOUTH-TOP
+    name: "FL1 Bathroom 1 Wall Tile - South Above Door (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 0.800, depth: 0.012, height: 0.40 }
+    placement: { storey: FL1, position: [3.000, 11.056, 2.10] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 0.32 }
+
+  # FL1 Bathroom 1 Sanitary Ware, Plywood Backing & Mirror (Left Plumbing Wall X=2.087)
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL1-BATH1-BASIN
+    name: "FL1 Bathroom 1 Wall-Hung Washbasin (อ่างล้างมือแขวนผนัง)"
+    terminal_type: WASHHANDBASIN
+    predefined_type: WASHHANDBASIN
+    material: CERAMIC_SANITARY
+    dimensions: { width: 0.45, depth: 0.55, height: 0.22 }
+    placement: { storey: FL1, grid: ["X2", "Y11"], offset_x: 0.312, offset_y: 0.65, offset_z: 0.63 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcPlate
+    tag: PLY-FL1-BATH1-BACKING
+    name: "FL1 Bathroom 1 Plywood Backing 18mm (แผ่นไม้อัดติดผนังรองกระจก)"
+    material: PLYWOOD_MARINE
+    dimensions: { width: 0.018, depth: 0.80, height: 1.20 }
+    placement: { storey: FL1, position: [2.096, 11.65, 0.90] }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcBuildingElementProxy
+    tag: MIR-FL1-BATH1-MIRROR
+    name: "FL1 Bathroom 1 Wall Mirror on Plywood (กระจกเงาวางทับบนแผ่นไม้อัด)"
+    material: MIRROR_GLASS
+    dimensions: { width: 0.006, depth: 0.70, height: 1.00 }
+    placement: { storey: FL1, position: [2.108, 11.65, 1.00] }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL1-BATH1-WC
+    name: "FL1 Bathroom 1 Water Closet / Toilet (ชักโครก)"
+    terminal_type: WATER_CLOSET
+    predefined_type: WATERCLOSET
+    material: CERAMIC_SANITARY
+    dimensions: { width: 0.70, depth: 0.40, height: 0.78 }
+    placement: { storey: FL1, grid: ["X2", "Y11"], offset_x: 0.437, offset_y: 1.75, offset_z: 0.012 }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL1-BATH1-BIDET
+    name: "FL1 Bathroom 1 Bidet Spray (สายฉีดชำระ)"
+    terminal_type: BIDET
+    predefined_type: BIDET
+    material: CHROME_BRASS
+    dimensions: { width: 0.08, depth: 0.12, height: 0.22 }
+    placement: { storey: FL1, grid: ["X2", "Y11"], offset_x: 0.127, offset_y: 1.35, offset_z: 0.50 }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL1-BATH1-SHOWER
+    name: "FL1 Bathroom 1 Shower Set (ฝักบัว)"
+    terminal_type: SHOWER
+    predefined_type: SHOWER
+    material: CHROME_BRASS
+    dimensions: { width: 0.35, depth: 0.22, height: 1.25 }
+    placement: { storey: FL1, grid: ["X2", "Y11"], offset_x: 0.262, offset_y: 2.85, offset_z: 0.95 }
+
+  # ============================================================================
+  # 18. BATHROOM 2 (FL2 +3.50m) — FLOOR & WALL TILES + SANITARY FIXTURES
+  #     Clear interior: X = 2.075..3.950 (1.875m), Y = 11.050..14.450 (3.400m)
+  #     Floor Tile: Granitto 60x60cm | Wall Tile: Granitto 30x60cm (H = 2.50m)
+  # ============================================================================
+  - class: IfcCovering
+    tag: COV-FL2-BATH2-FLOOR
+    name: "FL2 Bathroom 2 Floor Tile - Granitto 60x60cm"
+    covering_type: FLOORING
+    material: GRANITO_TILE_60X60
+    thickness: 0.012
+    placement:
+      storey: FL2
+      offset_z: 0.00
+      boundary_points:
+        - [2.075, 11.050]
+        - [3.950, 11.050]
+        - [3.950, 14.450]
+        - [2.075, 14.450]
+    properties:
+      tile_size: "60x60cm"
+      net_area_m2: 6.38
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL2-BATH2-WALL-LEFT
+    name: "FL2 Bathroom 2 Wall Tile - Left (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 0.012, depth: 3.376, height: 2.50 }
+    placement: { storey: FL2, position: [2.081, 12.750, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 8.44 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL2-BATH2-WALL-SOUTH
+    name: "FL2 Bathroom 2 Wall Tile - South (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 1.851, depth: 0.012, height: 2.50 }
+    placement: { storey: FL2, position: [3.0125, 11.056, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 4.63 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL2-BATH2-WALL-NORTH
+    name: "FL2 Bathroom 2 Wall Tile - North (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 1.851, depth: 0.012, height: 2.50 }
+    placement: { storey: FL2, position: [3.0125, 14.444, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 4.63 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL2-BATH2-WALL-RIGHT-S
+    name: "FL2 Bathroom 2 Wall Tile - Right South of Door (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 0.012, depth: 1.288, height: 2.50 }
+    placement: { storey: FL2, position: [3.944, 11.706, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 3.22 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL2-BATH2-WALL-RIGHT-N
+    name: "FL2 Bathroom 2 Wall Tile - Right North of Door (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 0.012, depth: 1.288, height: 2.50 }
+    placement: { storey: FL2, position: [3.944, 13.794, 0.012] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 3.22 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcCovering
+    predefined_type: CLADDING
+    tag: TILE-FL2-BATH2-WALL-RIGHT-TOP
+    name: "FL2 Bathroom 2 Wall Tile - Right Above Door (Granitto 30x60cm, H=2.50m)"
+    material: GRANITO_TILE_30X60
+    dimensions: { width: 0.012, depth: 0.800, height: 0.40 }
+    placement: { storey: FL2, position: [3.944, 12.750, 2.10] }
+    properties:
+      Pset_CoveringCommon: { tile_size: "30x60cm", tile_height_m: 2.50, surface_area_m2: 0.32 }
+
+  # FL2 Bathroom 2 Sanitary Ware, Plywood Backing & Mirror (Left Plumbing Wall X=2.087)
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL2-BATH2-BASIN
+    name: "FL2 Bathroom 2 Wall-Hung Washbasin (อ่างล้างมือแขวนผนัง)"
+    terminal_type: WASHHANDBASIN
+    predefined_type: WASHHANDBASIN
+    material: CERAMIC_SANITARY
+    dimensions: { width: 0.45, depth: 0.55, height: 0.22 }
+    placement: { storey: FL2, grid: ["X2", "Y11"], offset_x: 0.312, offset_y: 0.65, offset_z: 0.63 }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcPlate
+    tag: PLY-FL2-BATH2-BACKING
+    name: "FL2 Bathroom 2 Plywood Backing 18mm (แผ่นไม้อัดติดผนังรองกระจก)"
+    material: PLYWOOD_MARINE
+    dimensions: { width: 0.018, depth: 0.80, height: 1.20 }
+    placement: { storey: FL2, position: [2.096, 11.65, 0.90] }
+
+  - class: IfcBuildingElementProxy
+    ifc_class: IfcBuildingElementProxy
+    tag: MIR-FL2-BATH2-MIRROR
+    name: "FL2 Bathroom 2 Wall Mirror on Plywood (กระจกเงาวางทับบนแผ่นไม้อัด)"
+    material: MIRROR_GLASS
+    dimensions: { width: 0.006, depth: 0.70, height: 1.00 }
+    placement: { storey: FL2, position: [2.108, 11.65, 1.00] }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL2-BATH2-WC
+    name: "FL2 Bathroom 2 Water Closet / Toilet (ชักโครก)"
+    terminal_type: WATER_CLOSET
+    predefined_type: WATERCLOSET
+    material: CERAMIC_SANITARY
+    dimensions: { width: 0.70, depth: 0.40, height: 0.78 }
+    placement: { storey: FL2, grid: ["X2", "Y11"], offset_x: 0.437, offset_y: 1.75, offset_z: 0.012 }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL2-BATH2-BIDET
+    name: "FL2 Bathroom 2 Bidet Spray (สายฉีดชำระ)"
+    terminal_type: BIDET
+    predefined_type: BIDET
+    material: CHROME_BRASS
+    dimensions: { width: 0.08, depth: 0.12, height: 0.22 }
+    placement: { storey: FL2, grid: ["X2", "Y11"], offset_x: 0.127, offset_y: 1.35, offset_z: 0.50 }
+
+  - class: IfcSanitaryTerminal
+    tag: SAN-FL2-BATH2-SHOWER
+    name: "FL2 Bathroom 2 Shower Set (ฝักบัว)"
+    terminal_type: SHOWER
+    predefined_type: SHOWER
+    material: CHROME_BRASS
+    dimensions: { width: 0.35, depth: 0.22, height: 1.25 }
+    placement: { storey: FL2, grid: ["X2", "Y11"], offset_x: 0.262, offset_y: 2.85, offset_z: 0.95 }

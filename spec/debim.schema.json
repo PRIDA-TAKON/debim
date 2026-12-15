@@ -5148,12 +5148,26 @@
             }
           ],
           "default": null
+        },
+        "radial": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RadialGrid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "radial_grids": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RadialGrid"
+          },
+          "title": "Radial Grids",
+          "type": "object"
         }
       },
-      "required": [
-        "axes_x",
-        "axes_y"
-      ],
       "title": "Grids",
       "type": "object"
     },
@@ -6346,10 +6360,7 @@
         },
         "properties": {
           "type": "object",
-          "additionalProperties": {
-            "additionalProperties": true,
-            "type": "object"
-          },
+          "additionalProperties": true,
           "title": "Properties"
         },
         "ports": {
@@ -6602,10 +6613,7 @@
         },
         "properties": {
           "type": "object",
-          "additionalProperties": {
-            "additionalProperties": true,
-            "type": "object"
-          },
+          "additionalProperties": true,
           "title": "Properties"
         },
         "layer": {
@@ -8763,10 +8771,7 @@
         },
         "properties": {
           "type": "object",
-          "additionalProperties": {
-            "additionalProperties": true,
-            "type": "object"
-          },
+          "additionalProperties": true,
           "title": "Properties"
         },
         "layer": {
@@ -9109,10 +9114,7 @@
         },
         "properties": {
           "type": "object",
-          "additionalProperties": {
-            "additionalProperties": true,
-            "type": "object"
-          },
+          "additionalProperties": true,
           "title": "Properties"
         },
         "layer": {
@@ -9274,10 +9276,7 @@
         },
         "properties": {
           "type": "object",
-          "additionalProperties": {
-            "additionalProperties": true,
-            "type": "object"
-          },
+          "additionalProperties": true,
           "title": "Properties"
         },
         "layer": {
@@ -9374,10 +9373,7 @@
         },
         "properties": {
           "type": "object",
-          "additionalProperties": {
-            "additionalProperties": true,
-            "type": "object"
-          },
+          "additionalProperties": true,
           "title": "Properties"
         },
         "layer": {
@@ -11300,6 +11296,62 @@
           "default": null,
           "title": "Handrail Profile"
         },
+        "post_asset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Post Asset"
+        },
+        "post_scale": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Post Scale"
+        },
+        "infill_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "MID_RAIL",
+                "BALUSTER",
+                "GLASS",
+                "CABLE",
+                "NONE"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Infill Type"
+        },
         "placement": {
           "$ref": "#/$defs/RailingPlacement"
         },
@@ -11948,6 +12000,7 @@
             "BIDET",
             "SINK",
             "WATER_CLOSET",
+            "WASH_HAND_BASIN",
             "LAVATORY",
             "KITCHEN_SINK",
             "FLOOR_DRAIN",
@@ -16395,6 +16448,44 @@
       "title": "ProxyPlacement",
       "type": "object"
     },
+    "RadialGrid": {
+      "properties": {
+        "origin": {
+          "default": [
+            0.0,
+            0.0
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Origin",
+          "type": "array"
+        },
+        "axes_r": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Axes R",
+          "type": "object"
+        },
+        "axes_theta": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Axes Theta",
+          "type": "object"
+        }
+      },
+      "title": "RadialGrid",
+      "type": "object"
+    },
     "RailingPlacement": {
       "properties": {
         "storey": {
@@ -18705,6 +18796,62 @@
           ],
           "title": "Layout",
           "type": "string"
+        },
+        "post_asset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Post Asset"
+        },
+        "post_scale": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Post Scale"
+        },
+        "infill_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "MID_RAIL",
+                "BALUSTER",
+                "GLASS",
+                "CABLE",
+                "NONE"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Infill Type"
         }
       },
       "title": "StairRailingConfig",
@@ -19203,6 +19350,21 @@
           ],
           "default": null,
           "title": "Grid"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Position"
         },
         "storey": {
           "anyOf": [

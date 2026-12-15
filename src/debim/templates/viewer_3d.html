@@ -101,6 +101,10 @@
       Roofs: new THREE.Group(),
       Stairs: new THREE.Group(),
       Railings: new THREE.Group(),
+      Coverings: new THREE.Group(),
+      Sanitary: new THREE.Group(),
+      Furniture: new THREE.Group(),
+      Proxies: new THREE.Group(),
       Spaces: new THREE.Group(),
     };
     Object.values(groups).forEach(g => scene.add(g));
@@ -116,6 +120,14 @@
     const matPurlin = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 });
     const matHipRafter = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 });
     const matSpace = new THREE.MeshStandardMaterial({ color: 0x22c55e, transparent: true, opacity: 0.22, depthWrite: false });
+    const matTileFloor = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1 });
+    const matTileWall = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 });
+    const matCeramic = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
+    const matChrome = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.75 });
+    const matPlywood = new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.75 });
+    const matMirror = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.08, metalness: 0.7 });
+    const matFurnWood = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.7 });
+    const matProxy = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65, transparent: true, opacity: 0.85 });
 
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
     const dummy = new THREE.Object3D();
@@ -695,6 +707,159 @@
     });
 
     (resolved.railings || []).forEach(r => renderRailing3D(r, groups.Railings));
+
+    // 7. Coverings (Floor Tiles / Ceilings — low-overhead extruded polygons or InstancedMesh)
+    (resolved.coverings || []).forEach(cov => {
+      const m = (cov.material || '').toUpperCase();
+      const mat = m.includes('GYPSUM') || m.includes('CEILING') ? matWall : matTileFloor;
+      const info = { class: 'IfcCovering', tag: cov.tag, info: `${cov.material} Area=${(cov.area || 0).toFixed(2)}m² t=${cov.thickness}m (${cov.storey})` };
+      if (cov.boundary && cov.boundary.length >= 3) {
+        extrudePoly(cov.boundary, cov.elevation, cov.thickness || 0.012, mat, info, groups.Coverings);
+      } else if (cov.position) {
+        const mesh = new THREE.Mesh(unitBox, mat);
+        const t = cov.thickness || 0.012;
+        mesh.position.set(cov.position[0], cov.position[2] + t / 2, -cov.position[1]);
+        mesh.scale.set(cov.width || 1, t, cov.depth || 1);
+        mesh.userData = info;
+        groups.Coverings.add(mesh);
+        pickables.push(mesh);
+      }
+    });
+
+    // 8. Low-Poly Procedural Primitive Helpers (PS1/low-poly style, ~15-50 tris, unit 1x1x1 bounds)
+    function makePart(geo, mat, sx, sy, sz, px, py, pz) {
+      const m = new THREE.Mesh(geo, mat);
+      m.scale.set(sx, sy, sz);
+      m.position.set(px, py, pz);
+      return m;
+    }
+    const cyl8 = new THREE.CylinderGeometry(0.5, 0.42, 1, 8);
+    const cyl8Flat = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
+
+    function createLowPolySanitary(subtype, w, d, h) {
+      const g = new THREE.Group();
+      const s = (subtype || '').toLowerCase();
+      if (s.includes('wc') || s.includes('closet') || s.includes('toilet') || s.includes('ชักโครก')) {
+        // Low-poly One-Piece Skirted Toilet (Y-up in Three.js)
+        const seatH = h * 0.578;
+        const rearX = -w * 0.50, frontX = w * 0.50, midX = -w * 0.12, halfD = d * 0.50;
+        const uShape = new THREE.Shape();
+        uShape.moveTo(midX, -halfD * 0.96);
+        uShape.lineTo(w * 0.18, -halfD * 0.92);
+        uShape.lineTo(w * 0.38, -halfD * 0.72);
+        uShape.lineTo(frontX, -halfD * 0.35);
+        uShape.lineTo(frontX, halfD * 0.35);
+        uShape.lineTo(w * 0.38, halfD * 0.72);
+        uShape.lineTo(w * 0.18, halfD * 0.92);
+        uShape.lineTo(midX, halfD * 0.96);
+        uShape.closePath();
+
+        const bowlGeo = new THREE.ExtrudeGeometry(uShape, { depth: seatH, bevelEnabled: false });
+        bowlGeo.rotateX(-Math.PI / 2);
+        g.add(makePart(bowlGeo, matCeramic, 1, 1, 1, 0, -h * 0.50, 0));
+
+        const lidGeo = new THREE.ExtrudeGeometry(uShape, { depth: Math.max(0.025, h * 0.045), bevelEnabled: false });
+        lidGeo.rotateX(-Math.PI / 2);
+        g.add(makePart(lidGeo, matCeramic, 0.95, 1, 0.92, w * 0.01, -h * 0.50 + seatH, 0));
+
+        const tankW = w * 0.36;
+        g.add(makePart(unitBox, matCeramic, tankW, h * 0.96, d, rearX + tankW * 0.5, -h * 0.02, 0));
+        g.add(makePart(unitBox, matCeramic, tankW * 1.02, h * 0.04, d * 1.02, rearX + tankW * 0.5, h * 0.48, 0));
+        g.add(makePart(unitBox, matChrome, 0.045, 0.015, 0.045, rearX + tankW * 0.5, h * 0.505, 0));
+        g.add(makePart(unitBox, matChrome, 0.025, 0.025, 0.015, rearX + tankW * 0.45, h * 0.38, d * 0.505));
+      } else if (s.includes('basin') || s.includes('lavatory') || s.includes('sink') || s.includes('อ่าง')) {
+        // Low-poly Recessed Wall-Hung Washbasin (Y-up in Three.js)
+        const rimH = h * 0.44, floorT = h * 0.16;
+        const rimSide = Math.min(0.05, d * 0.12), rimFront = Math.min(0.05, w * 0.12), rimBack = Math.min(0.11, w * 0.26);
+        const outer = new THREE.Shape();
+        outer.moveTo(-w * 0.48, -d * 0.48); outer.lineTo(w * 0.48, -d * 0.48);
+        outer.lineTo(w * 0.48, d * 0.48); outer.lineTo(-w * 0.48, d * 0.48); outer.closePath();
+        const hole = new THREE.Path();
+        const hx0 = -w * 0.48 + rimBack, hx1 = w * 0.48 - rimFront, hy0 = -d * 0.48 + rimSide, hy1 = d * 0.48 - rimSide;
+        hole.moveTo(hx0, hy0); hole.lineTo(hx0, hy1); hole.lineTo(hx1, hy1); hole.lineTo(hx1, hy0); hole.closePath();
+        outer.holes.push(hole);
+
+        const rimGeo = new THREE.ExtrudeGeometry(outer, { depth: rimH, bevelEnabled: false });
+        rimGeo.rotateX(-Math.PI / 2);
+        g.add(makePart(rimGeo, matCeramic, 1, 1, 1, 0, -h * 0.30, 0));
+        g.add(makePart(unitBox, matCeramic, w * 0.92, floorT, d * 0.92, 0, -h * 0.30 - floorT * 0.5, 0));
+        g.add(makePart(cyl8Flat, matChrome, 0.044, 0.008, 0.044, (hx0 + hx1) * 0.5, -h * 0.30 + 0.004, 0));
+        const tapX = -w * 0.48 + rimBack * 0.5;
+        g.add(makePart(cyl8Flat, matChrome, 0.036, h * 0.36, 0.036, tapX, -h * 0.30 + rimH + h * 0.18, 0));
+        g.add(makePart(unitBox, matChrome, w * 0.24, 0.026, 0.030, tapX + w * 0.10, -h * 0.30 + rimH + h * 0.35, 0));
+      } else if (s.includes('shower') || s.includes('ฝักบัว')) {
+        // Vertical chrome riser + mixer + top arm + 8-sided shower head
+        g.add(makePart(cyl8Flat, matChrome, 0.03, h * 0.92, 0.03, -w * 0.38, -h * 0.02, 0));
+        g.add(makePart(unitBox, matChrome, 0.08, 0.08, d * 0.65, -w * 0.36, -h * 0.42, 0));
+        g.add(makePart(unitBox, matChrome, w * 0.72, 0.03, 0.03, -w * 0.02, h * 0.44, 0));
+        g.add(makePart(cyl8Flat, matChrome, Math.min(w, 0.22), 0.04, Math.min(d, 0.22), w * 0.30, h * 0.40, 0));
+      } else if (s.includes('bidet') || s.includes('ฉีด')) {
+        g.add(makePart(unitBox, matChrome, w * 0.5, h * 0.45, d * 0.45, -w * 0.2, 0, 0));
+        g.add(makePart(cyl8, matChrome, w * 0.4, h * 0.7, d * 0.4, w * 0.15, 0, 0));
+      } else {
+        g.add(makePart(unitBox, matCeramic, w, h, d, 0, 0, 0));
+      }
+      return g;
+    }
+
+    function createLowPolyFurniture(subtype, w, d, h) {
+      const g = new THREE.Group();
+      const s = (subtype || '').toLowerCase();
+      if (s.includes('table') || s.includes('desk') || s.includes('โต๊ะ')) {
+        const topT = Math.min(0.06, h * 0.12);
+        const legW = Math.min(0.07, Math.min(w, d) * 0.12);
+        g.add(makePart(unitBox, matFurnWood, w, topT, d, 0, h * 0.5 - topT * 0.5, 0));
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+          g.add(makePart(unitBox, matFurnWood, legW, h - topT, legW, sx * (w * 0.45 - legW * 0.5), -topT * 0.5, sz * (d * 0.45 - legW * 0.5)));
+        });
+      } else if (s.includes('bed') || s.includes('เตียง')) {
+        g.add(makePart(unitBox, matFurnWood, w, h * 0.35, d, 0, -h * 0.325, 0));
+        g.add(makePart(unitBox, matCeramic, w * 0.94, h * 0.28, d * 0.94, 0, -h * 0.01, 0));
+        g.add(makePart(unitBox, matFurnWood, w, h * 0.95, Math.min(0.10, d * 0.08), 0, 0, -d * 0.46));
+      } else {
+        g.add(makePart(unitBox, matFurnWood, w, h, d, 0, 0, 0));
+      }
+      return g;
+    }
+
+    // 9. Furniture
+    (resolved.furniture || []).forEach(f => {
+      const w = f.width || 0.8, d = f.depth || 0.8, h = f.height || 0.8;
+      const g = createLowPolyFurniture(`${f.name} ${f.tag}`, w, d, h);
+      g.position.set(f.position[0], f.position[2] + h / 2, -f.position[1]);
+      g.rotation.y = THREE.MathUtils.degToRad(f.rotation_deg || 0);
+      const info = { class: f.class || 'IfcFurniture', tag: f.tag, info: `${f.name || f.tag} ${w}x${d}x${h}m (${f.storey})` };
+      g.traverse(ch => { if (ch.isMesh) { ch.userData = info; pickables.push(ch); } });
+      groups.Furniture.add(g);
+    });
+
+    // 10. Sanitary Terminals & Proxies (Wall Tiles, Plywood, Mirror, MEP)
+    (resolved.proxies || []).forEach(px => {
+      const cls = px.class || 'IfcBuildingElementProxy';
+      const w = px.width || 0.5, d = px.depth || 0.5, h = px.height || 0.5;
+      const info = { class: cls, tag: px.tag, info: `${px.name || px.tag} (${px.material || ''}) (${px.storey})` };
+      if (cls === 'IfcSanitaryTerminal') {
+        const g = createLowPolySanitary(`${px.name} ${px.tag}`, w, d, h);
+        g.position.set(px.position[0], px.position[2] + h / 2, -px.position[1]);
+        g.traverse(ch => { if (ch.isMesh) { ch.userData = info; pickables.push(ch); } });
+        groups.Sanitary.add(g);
+      } else if (px.boundary && px.boundary.length >= 3) {
+        extrudePoly(px.boundary, px.elevation - (px.thickness || 0.02), px.thickness || 0.02, matProxy, info, groups.Proxies);
+      } else {
+        const matKey = `${px.material || ''} ${px.tag || ''} ${px.name || ''}`.toUpperCase();
+        let mat = matProxy;
+        let targetGrp = groups.Proxies;
+        if (matKey.includes('MIRROR')) { mat = matMirror; targetGrp = groups.Sanitary; }
+        else if (matKey.includes('PLYWOOD')) { mat = matPlywood; targetGrp = groups.Sanitary; }
+        else if (matKey.includes('TILE') || matKey.includes('GRANITO')) { mat = matTileWall; targetGrp = groups.Coverings; }
+        const mesh = new THREE.Mesh(unitBox, mat);
+        mesh.position.set(px.position[0], px.position[2] + h / 2, -px.position[1]);
+        mesh.scale.set(w, h, d);
+        mesh.userData = info;
+        targetGrp.add(mesh);
+        pickables.push(mesh);
+      }
+    });
 
     // Layer toggles
     const togglesEl = document.getElementById('layer-toggles');

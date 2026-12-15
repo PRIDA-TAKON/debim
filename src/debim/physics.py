@@ -456,8 +456,10 @@ def extract_physics_bodies(resolved: ResolvedManifest) -> List[PhysicsBody]:
         zs: List[float] = []
         for step in stair.steps:
             sx, sy, sz = step.position
-            pts.extend([(sx - step.width / 2, sy - step.tread_depth / 2), (sx + step.width / 2, sy + step.tread_depth / 2)])
-            zs.extend([sz, sz + step.riser_height])
+            td = getattr(step, "tread_depth", getattr(step, "tread", 0.25))
+            rh = getattr(step, "riser_height", getattr(step, "riser", 0.18))
+            pts.extend([(sx - step.width / 2, sy - td / 2), (sx + step.width / 2, sy + td / 2)])
+            zs.extend([sz, sz + rh])
         if pts and zs:
             xs = [p[0] for p in pts]
             ys = [p[1] for p in pts]

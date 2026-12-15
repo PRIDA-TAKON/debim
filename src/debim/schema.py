@@ -2014,7 +2014,7 @@ class IfcFurniture(BaseModel):
     material: Optional[str] = None
     dimensions: Optional[Dimensions] = None
     placement: FurniturePlacement
-    properties: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    properties: Dict[str, Any] = Field(default_factory=dict)
     layer: Optional[str] = None
 
 
@@ -2189,7 +2189,7 @@ class IfcBuildingElementProxy(BaseModel):
     geometry: Optional[Union[ProxyGeometry, Dict[str, Any], List[float]]] = None
     dimensions: Optional[Dimensions] = None
     placement: ProxyPlacement
-    properties: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    properties: Dict[str, Any] = Field(default_factory=dict)
     ports: Optional[List[IfcDistributionPort]] = Field(default_factory=list)
     layer: Optional[str] = None
 
@@ -2270,7 +2270,7 @@ class IfcChimney(BaseModel):
     predefined_type: Optional[str] = None
     dimensions: Optional[Dimensions] = None
     placement: ChimneyPlacement = Field(default_factory=ChimneyPlacement)
-    properties: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    properties: Dict[str, Any] = Field(default_factory=dict)
     layer: Optional[str] = "architecture/chimneys"
 
 
@@ -2378,7 +2378,7 @@ HvacEquipmentType = Literal[
 ]
 SanitaryTerminalType = Literal[
     "WATERCLOSET", "WASHHANDBASIN", "URINAL", "SHOWER", "BATH", "BIDET", "SINK",
-    "WATER_CLOSET", "LAVATORY", "KITCHEN_SINK",
+    "WATER_CLOSET", "WASH_HAND_BASIN", "LAVATORY", "KITCHEN_SINK",
     "FLOOR_DRAIN", "GREASE_TRAP", "SEPTIC_TANK", "WATER_TANK", "WATER_PUMP",
     "USERDEFINED", "NOTDEFINED"
 ]
@@ -2493,8 +2493,9 @@ class TerminalDimensions(BaseModel):
 
 # MEP Terminal placement & elements
 class TerminalPlacement(BaseModel):
-    # Existing grid-based fields (Optional when wall is specified)
+    # Existing grid-based fields (Optional when wall or position is specified)
     grid: Optional[Tuple[str, str]] = None
+    position: Optional[List[float]] = None
     storey: Optional[str] = None  # Optional if wall is provided (inherits from wall's storey)
     offset_x: float = 0.0
     offset_y: float = 0.0
@@ -2530,8 +2531,8 @@ class TerminalPlacement(BaseModel):
 
     @model_validator(mode="after")
     def check_grid_or_wall(self) -> "TerminalPlacement":
-        if not self.grid and not self.wall:
-            raise ValueError("Either grid or wall must be provided for TerminalPlacement.")
+        if not self.grid and not self.wall and not self.position:
+            raise ValueError("Either grid, wall, or position must be provided for TerminalPlacement.")
         return self
 
 
@@ -2563,6 +2564,7 @@ class IfcSanitaryTerminal(BaseModel):
                 "WATERCLOSET": "WATERCLOSET",
                 "LAVATORY": "WASHHANDBASIN",
                 "WASHHANDBASIN": "WASHHANDBASIN",
+                "WASH_HAND_BASIN": "WASHHANDBASIN",
                 "URINAL": "URINAL",
                 "SHOWER": "SHOWER",
                 "BATH": "BATH",
@@ -2935,7 +2937,7 @@ class IfcEnergyConversionDevice(BaseModel):
     material: Optional[str] = None
     dimensions: Optional[Dimensions] = None
     placement: EnergyConversionPlacement = Field(default_factory=EnergyConversionPlacement)
-    properties: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    properties: Dict[str, Any] = Field(default_factory=dict)
     layer: Optional[str] = "mep/energy_conversion"
 
 
@@ -2982,7 +2984,7 @@ class IfcFlowMovingDevice(BaseModel):
     material: Optional[str] = None
     dimensions: Optional[Dimensions] = None
     placement: FlowMovingPlacement = Field(default_factory=FlowMovingPlacement)
-    properties: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    properties: Dict[str, Any] = Field(default_factory=dict)
     layer: Optional[str] = "mep/flow_moving"
 
 
