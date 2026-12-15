@@ -134,6 +134,12 @@
     const dummy = new THREE.Object3D();
     const pickables = [];
 
+    // Low-Poly Procedural Primitives (loaded from shared lowpoly_primitives.js)
+    __LOWPOLY_PRIMITIVES_JS__
+    const debimLowPoly = typeof createDebimLowPolyFactory === 'function'
+      ? createDebimLowPolyFactory(THREE, { upAxis: 'Y', showEdges: false })
+      : null;
+
     // 1. InstancedMesh for Columns (1 draw call for thousands of columns)
     const columns = resolved.columns || [];
     if (columns.length > 0) {
@@ -440,6 +446,9 @@
         };
         addSash(-pw/4 + ov/4, -0.02);
         addSash(pw/4 - ov/4, 0.02);
+        if (debimLowPoly) {
+          og.add(debimLowPoly.createDoorHardware(w, fd, h, { operation_type: 'SLIDING' }));
+        }
         og.position.set(op.position[0], op.position[2] + op.height / 2, -op.position[1]);
         og.rotation.set(0, (op.rotation_deg || 0) * Math.PI / 180, 0);
         og.userData = { class: op.class, tag: op.tag, info: `${op.width}x${op.height}m Sliding Glass (${op.storey})` };
@@ -473,6 +482,9 @@
             matGlass
           );
           winGroup.add(glass);
+          if (debimLowPoly) {
+            winGroup.add(debimLowPoly.createWindowHardware(w, fDepth, h, op));
+          }
         }
         winGroup.position.set(op.position[0], op.position[2] + op.height / 2, -op.position[1]);
         winGroup.rotation.set(0, (op.rotation_deg || 0) * Math.PI / 180, 0);
@@ -482,12 +494,19 @@
         groups.Openings.add(winGroup);
         return;
       }
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(op.width, op.height, Math.min(0.06, op.thickness || 0.05)), matDoor);
-      mesh.position.set(op.position[0], op.position[2] + op.height / 2, -op.position[1]);
-      mesh.rotation.set(0, (op.rotation_deg || 0) * Math.PI / 180, 0);
-      mesh.userData = { class: op.class, tag: op.tag, info: `${op.width}x${op.height}m (${op.storey})` };
-      groups.Openings.add(mesh);
-      pickables.push(mesh);
+      const doorGrp = new THREE.Group();
+      const doorLeafD = Math.min(0.06, op.thickness || 0.05);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(op.width, op.height, doorLeafD), matDoor);
+      doorGrp.add(mesh);
+      if (debimLowPoly && op.class === 'IfcDoor') {
+        doorGrp.add(debimLowPoly.createDoorHardware(op.width, doorLeafD, op.height, op));
+      }
+      doorGrp.position.set(op.position[0], op.position[2] + op.height / 2, -op.position[1]);
+      doorGrp.rotation.set(0, (op.rotation_deg || 0) * Math.PI / 180, 0);
+      const doorInfo = { class: op.class, tag: op.tag, info: `${op.width}x${op.height}m (${op.storey})` };
+      doorGrp.userData = doorInfo;
+      doorGrp.traverse(ch => { if (ch.isMesh) { ch.userData = doorInfo; pickables.push(ch); } });
+      groups.Openings.add(doorGrp);
     });
     curvedWalls.forEach(w => {
       const [cx, cy] = w.arc_center;
@@ -933,16 +952,25 @@
       }
     });
 
-    // 8. Low-Poly Procedural Primitives (loaded from shared lowpoly_primitives.js)
-    __LOWPOLY_PRIMITIVES_JS__
-    const debimLowPoly = typeof createDebimLowPolyFactory === 'function'
-      ? createDebimLowPolyFactory(THREE, { upAxis: 'Y', showEdges: false })
-      : null;
+    // 8. Footings & Curtain Walls (if present in IR)
+    (resolved.footings || []).forEach(ft => {
+      const info = { class: 'IfcFooting', tag: ft.tag, info: `${ft.width}x${ft.depth}x${ft.thickness}m (${ft.storey})` };
+      if (ft.boundary && ft.boundary.length >= 3) {
+        extrudePoly(ft.boundary, ft.position[2], ft.thickness, matSlab, info, groups.Slabs);
+      } else {
+        const mesh = new THREE.Mesh(unitBox, matSlab);
+        mesh.position.set(ft.position[0], ft.position[2] + ft.thickness / 2, -ft.position[1]);
+        mesh.scale.set(ft.width || 1.2, ft.thickness || 0.4, ft.depth || 1.2);
+        mesh.userData = info;
+        groups.Slabs.add(mesh);
+        pickables.push(mesh);
+      }
+    });
 
     // 9. Furniture
     (resolved.furniture || []).forEach(f => {
       const w = f.width || 0.8, d = f.depth || 0.8, h = f.height || 0.8;
-      const g = debimLowPoly ? debimLowPoly.createFurniture(`${f.name} ${f.tag}`, w, d, h) : new THREE.Group();
+      const g = debimLowPoly ? debimLowPoly.createFurniture(`${f.name || ''} ${f.tag || ''} ${f.predefined_type || ''}`, w, d, h, f) : new THREE.Group();
       g.position.set(f.position[0], f.position[2] + h / 2, -f.position[1]);
       g.rotation.y = THREE.MathUtils.degToRad(f.rotation_deg || 0);
       const info = { class: f.class || 'IfcFurniture', tag: f.tag, info: `${f.name || f.tag} ${w}x${d}x${h}m (${f.storey})` };
@@ -950,13 +978,14 @@
       groups.Furniture.add(g);
     });
 
-    // 10. Sanitary Terminals & Proxies (Wall Tiles, Plywood, Mirror, MEP)
+    // 10. Sanitary Terminals, MEP, Architectural & Civil Proxies
     (resolved.proxies || []).forEach(px => {
       const cls = px.class || 'IfcBuildingElementProxy';
       const w = px.width || 0.5, d = px.depth || 0.5, h = px.height || 0.5;
       const info = { class: cls, tag: px.tag, info: `${px.name || px.tag} (${px.material || ''}) (${px.storey})` };
-      if (cls === 'IfcSanitaryTerminal') {
-        const ft = [px.fixture_type, px.predefined_type, px.tag, px.fixture_name_th, px.name].filter(Boolean).join(' ').trim();
+      const ft = [px.fixture_type, px.predefined_type, px.tag, px.fixture_name_th, px.name].filter(Boolean).join(' ').trim();
+      const matKey = `${px.material || ''} ${px.tag || ''} ${px.name || ''}`.toUpperCase();
+      if (cls === 'IfcSanitaryTerminal' || cls === 'IfcWasteTerminal') {
         const g = debimLowPoly ? debimLowPoly.createSanitary(ft, w, d, h, px) : new THREE.Group();
         g.position.set(px.position[0], px.position[2] + h / 2, -px.position[1]);
         if (px.rotation_deg) g.rotation.y = THREE.MathUtils.degToRad(px.rotation_deg);
@@ -964,18 +993,32 @@
         groups.Sanitary.add(g);
       } else if (px.boundary && px.boundary.length >= 3) {
         extrudePoly(px.boundary, px.elevation - (px.thickness || 0.02), px.thickness || 0.02, matProxy, info, groups.Proxies);
-      } else {
-        const matKey = `${px.material || ''} ${px.tag || ''} ${px.name || ''}`.toUpperCase();
+      } else if (matKey.includes('MIRROR') || matKey.includes('PLYWOOD') || matKey.includes('TILE') || matKey.includes('GRANITO')) {
         let mat = matProxy;
         let targetGrp = groups.Proxies;
         if (matKey.includes('MIRROR')) { mat = matMirror; targetGrp = groups.Sanitary; }
         else if (matKey.includes('PLYWOOD')) { mat = matPlywood; targetGrp = groups.Sanitary; }
-        else if (matKey.includes('TILE') || matKey.includes('GRANITO')) { mat = matTileWall; targetGrp = groups.Coverings; }
+        else { mat = matTileWall; targetGrp = groups.Coverings; }
         const mesh = new THREE.Mesh(unitBox, mat);
         mesh.position.set(px.position[0], px.position[2] + h / 2, -px.position[1]);
         mesh.scale.set(w, h, d);
+        if (px.rotation_deg) mesh.rotation.y = THREE.MathUtils.degToRad(px.rotation_deg);
         mesh.userData = info;
         targetGrp.add(mesh);
+        pickables.push(mesh);
+      } else if (debimLowPoly) {
+        const g = debimLowPoly.createForClass(cls, ft, w, d, h, px);
+        g.position.set(px.position[0], px.position[2] + h / 2, -px.position[1]);
+        if (px.rotation_deg) g.rotation.y = THREE.MathUtils.degToRad(px.rotation_deg);
+        g.traverse(ch => { if (ch.isMesh) { ch.userData = info; pickables.push(ch); } });
+        const targetGrp = (cls === 'IfcFurniture' || cls === 'IfcFurnishingElement') ? groups.Furniture : groups.Proxies;
+        targetGrp.add(g);
+      } else {
+        const mesh = new THREE.Mesh(unitBox, matProxy);
+        mesh.position.set(px.position[0], px.position[2] + h / 2, -px.position[1]);
+        mesh.scale.set(w, h, d);
+        mesh.userData = info;
+        groups.Proxies.add(mesh);
         pickables.push(mesh);
       }
     });

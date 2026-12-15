@@ -816,6 +816,25 @@ def generate_viewer_html(
                 elem_payload["visual_length"] = math.hypot(vex - vsx, vey - vsy)
             elements_data.append(elem_payload)
 
+    # Structural Members (IfcMember)
+    for mem in getattr(resolved, "members", []) or []:
+        prof = mem.element.profile
+        dim = extract_profile_viewer_dim(prof, mem.span_length, is_column=False)
+        cx = (mem.start_point[0] + mem.end_point[0]) / 2.0
+        cy = (mem.start_point[1] + mem.end_point[1]) / 2.0
+        cz = (mem.start_point[2] + mem.end_point[2]) / 2.0
+        elements_data.append({
+            "tag": mem.tag,
+            "class": "IfcMember",
+            "material": mem.element.material,
+            "position": [cx, cy, cz],
+            "direction_vector_3d": mem.direction_vector_3d,
+            "rotation": [0, 0, mem.rotation_angle],
+            "dimensions": dim,
+            "color": "#64748B",
+            "layer": mem.layer,
+        })
+
     # Slabs
     for slab in resolved.slabs:
         xs = [pt[0] for pt in slab.polygon]
@@ -2141,6 +2160,121 @@ def generate_viewer_html(
             "layer": br.layer,
         })
 
+    # Civil Pavements, Kerbs, Impact Protection, Facility Parts & Marine Facilities (IFC4.3)
+    for pav in getattr(resolved, "pavements", []) or []:
+        if pav.polygon and len(pav.polygon) >= 3:
+            elements_data.append({
+                "tag": pav.tag,
+                "class": "IfcPavement",
+                "predefined_type": pav.predefined_type,
+                "material": pav.element.material or "Asphalt / Concrete Pavement",
+                "geometry_type": "polygon",
+                "points": pav.polygon,
+                "color": "#334155" if pav.predefined_type == "FLEXIBLE" else "#94A3B8",
+                "layer": pav.layer,
+                "dimensions": {"width": pav.width, "depth": pav.length, "thickness": pav.thickness},
+            })
+        elif pav.centerline_points and len(pav.centerline_points) >= 2:
+            p1, p2 = pav.centerline_points[0], pav.centerline_points[-1]
+            dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+            seg_len = math.hypot(dx, dy) or pav.length or 10.0
+            elements_data.append({
+                "tag": pav.tag,
+                "class": "IfcPavement",
+                "predefined_type": pav.predefined_type,
+                "material": pav.element.material or "Pavement",
+                "position": [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5, (p1[2] + p2[2]) * 0.5 + pav.thickness * 0.5],
+                "rotation": [0, 0, math.atan2(dy, dx)],
+                "dimensions": {"width": seg_len, "depth": pav.width or 7.0, "height": pav.thickness or 0.10},
+                "color": "#334155",
+                "layer": pav.layer,
+            })
+
+    for kerb in getattr(resolved, "kerbs", []) or []:
+        pts = kerb.centerline_points
+        if pts and len(pts) >= 2:
+            elements_data.append({
+                "tag": kerb.tag,
+                "class": "IfcKerb",
+                "predefined_type": kerb.predefined_type,
+                "material": kerb.element.material or "Precast Concrete Kerb",
+                "geometry_type": "line",
+                "points": pts,
+                "color": "#CBD5E1",
+                "layer": kerb.layer,
+                "dimensions": {"width": kerb.width, "height": kerb.height, "length": kerb.length},
+            })
+
+    for ip in getattr(resolved, "impact_protection_devices", []) or []:
+        pts = ip.centerline_points
+        if pts and len(pts) >= 2:
+            elements_data.append({
+                "tag": ip.tag,
+                "class": "IfcImpactProtectionDevice",
+                "predefined_type": ip.predefined_type,
+                "material": ip.element.material or "Galvanized Steel / Elastomer",
+                "geometry_type": "line",
+                "points": pts,
+                "color": "#F59E0B",
+                "layer": ip.layer,
+                "dimensions": {"width": ip.width, "height": ip.height, "length": ip.length},
+            })
+
+    for fp in getattr(resolved, "facility_parts", []) or []:
+        fp_cls = getattr(fp.element, "class_", "IfcFacilityPart")
+        elements_data.append({
+            "tag": fp.tag,
+            "class": fp_cls,
+            "predefined_type": fp.predefined_type,
+            "material": getattr(fp.element, "material", None) or "Civil Facility Part",
+            "position": [fp.position[0], fp.position[1], fp.position[2] + 0.10],
+            "rotation": [0, 0, math.radians(fp.rotation_angle or 0.0)],
+            "dimensions": {"width": 6.0, "depth": 3.0, "height": 0.20},
+            "color": "#64748B",
+            "layer": fp.layer,
+        })
+
+    for mf in getattr(resolved, "marine_facilities", []) or []:
+        if mf.boundary_coordinates and len(mf.boundary_coordinates) >= 3:
+            elements_data.append({
+                "tag": mf.tag,
+                "class": "IfcMarineFacility",
+                "predefined_type": mf.predefined_type,
+                "material": "Marine Facility",
+                "geometry_type": "polygon",
+                "points": mf.boundary_coordinates,
+                "color": "#0284C7",
+                "transparent": True,
+                "opacity": 0.35,
+                "layer": mf.layer,
+                "dimensions": {"thickness": 0.30},
+            })
+        else:
+            elements_data.append({
+                "tag": mf.tag,
+                "class": "IfcMarineFacility",
+                "predefined_type": mf.predefined_type,
+                "material": "Marine Facility",
+                "position": [mf.position[0], mf.position[1], mf.position[2] + 0.5],
+                "rotation": [0, 0, 0],
+                "dimensions": {"width": 12.0, "depth": 8.0, "height": 1.0},
+                "color": "#0284C7",
+                "layer": mf.layer,
+            })
+
+    for dc in getattr(resolved, "distribution_chamber_elements", []) or []:
+        elements_data.append({
+            "tag": dc.tag,
+            "class": "IfcDistributionChamberElement",
+            "predefined_type": dc.predefined_type,
+            "material": dc.element.material or "Precast Concrete",
+            "position": [dc.position[0], dc.position[1], dc.position[2] + dc.height / 2.0],
+            "rotation": [0, 0, 0],
+            "dimensions": {"width": dc.width, "depth": dc.length, "height": dc.height},
+            "color": "#9CA3AF",
+            "layer": dc.layer,
+        })
+
     # Stormwater Box & Drainage Culverts (IFC4.3 IfcDistributionFlowElement)
     for dfe in getattr(resolved, "distribution_flow_elements", []) or []:
         cx = (dfe.start_point[0] + dfe.end_point[0]) / 2.0
@@ -3381,6 +3515,50 @@ def generate_viewer_html(
             "fixture_name_th": eq_th,
         })
 
+    # Architectural Chimneys (IfcChimney)
+    for ch in getattr(resolved, "chimneys", []) or []:
+        w, d, h = ch.dimensions
+        elements_data.append({
+            "tag": ch.tag,
+            "class": "IfcChimney",
+            "predefined_type": ch.element.predefined_type,
+            "material": ch.element.material or "Masonry / Flue",
+            "position": [ch.position[0], ch.position[1], ch.position[2] + h / 2.0],
+            "rotation": list(ch.rotation) if ch.rotation else [0.0, 0.0, 0.0],
+            "dimensions": {"width": w, "depth": d, "height": h},
+            "color": "#9A3412",
+            "layer": ch.layer,
+        })
+
+    # MEP Energy Conversion & Flow Moving Devices
+    for ecd in getattr(resolved, "energy_conversion_devices", []) or []:
+        w, d, h = ecd.dimensions
+        elements_data.append({
+            "tag": ecd.tag,
+            "class": "IfcEnergyConversionDevice",
+            "predefined_type": ecd.element.predefined_type,
+            "material": ecd.element.material or "HVAC / Energy Equipment",
+            "position": [ecd.position[0], ecd.position[1], ecd.position[2] + h / 2.0],
+            "rotation": list(ecd.rotation) if ecd.rotation else [0.0, 0.0, 0.0],
+            "dimensions": {"width": w, "depth": d, "height": h},
+            "color": "#10B981",
+            "layer": ecd.layer,
+        })
+
+    for fmd in getattr(resolved, "flow_moving_devices", []) or []:
+        w, d, h = fmd.dimensions
+        elements_data.append({
+            "tag": fmd.tag,
+            "class": "IfcFlowMovingDevice",
+            "predefined_type": fmd.element.predefined_type,
+            "material": fmd.element.material or "Pump / Fan",
+            "position": [fmd.position[0], fmd.position[1], fmd.position[2] + h / 2.0],
+            "rotation": list(fmd.rotation) if fmd.rotation else [0.0, 0.0, 0.0],
+            "dimensions": {"width": w, "depth": d, "height": h},
+            "color": "#0284C7",
+            "layer": fmd.layer,
+        })
+
     ports_data: List[Dict[str, Any]] = []
     for p in getattr(resolved, "resolved_ports", []) or []:
         ports_data.append({
@@ -4560,7 +4738,7 @@ def generate_viewer_html(
                 }} else {{
                     geometry = new THREE.BoxGeometry(dim.width, dim.depth, dim.height);
                 }}
-            }} else if (data.class === "IfcBeam" || data.class === "IfcRoofFraming" || data.class === "IfcFasciaBoard") {{
+            }} else if (data.class === "IfcBeam" || data.class === "IfcMember" || data.class === "IfcRoofFraming" || data.class === "IfcFasciaBoard") {{
                 const beamDim = (data.visual_length !== undefined) ? Object.assign({{}}, dim, {{ length: data.visual_length }}) : dim;
                 if (beamDim.shape === "CIRCULAR" || beamDim.shape === "CHS") {{
                     geometry = new THREE.CylinderGeometry(beamDim.radius, beamDim.radius, beamDim.length, 32);
@@ -4875,6 +5053,11 @@ def generate_viewer_html(
                     panelMesh.position.set(0, 0, -f_w/2);
                     doorGroup.add(panelMesh);
                 }}
+                if (debimLowPoly) {{
+                    const hwGroup = debimLowPoly.createDoorHardware(p_w, p_t, p_h, {{ operation_type: opType }});
+                    hwGroup.position.set(0, 0, -f_w / 2);
+                    doorGroup.add(hwGroup);
+                }}
 
                 if (data.position) doorGroup.position.set(...data.position);
                 if (data.rotation) doorGroup.rotation.set(data.rotation[0], data.rotation[1], data.rotation[2]);
@@ -4886,194 +5069,6 @@ def generate_viewer_html(
 
                 scene.add(doorGroup);
                 pickableObjects.push(doorGroup);
-                return;
-            }} else if (data.furniture_type === "table" || ((data.class === "IfcFurnishingElement" || data.class === "IfcFurniture") && (data.tag || "").toLowerCase().includes("table"))) {{
-                const w = dim.width || 1.4;
-                const d = dim.depth || 0.8;
-                const h = dim.height || 0.75;
-                const topThick = Math.min(0.04, h * 0.08);
-                const legThick = Math.min(0.06, Math.min(w, d) * 0.1);
-                const legH = h - topThick;
-
-                const tableGroup = new THREE.Group();
-                const woodMat = new THREE.MeshStandardMaterial({{
-                    color: new THREE.Color(data.color || "#C18C5D"),
-                    roughness: 0.6,
-                    metalness: 0.1
-                }});
-                const legMat = new THREE.MeshStandardMaterial({{
-                    color: new THREE.Color("#27272A"),
-                    roughness: 0.4,
-                    metalness: 0.3
-                }});
-
-                // Top
-                const topGeom = new THREE.BoxGeometry(w, d, topThick);
-                const topMesh = new THREE.Mesh(topGeom, woodMat);
-                topMesh.position.set(0, 0, h/2 - topThick/2);
-                const topEdges = new THREE.LineSegments(new THREE.EdgesGeometry(topGeom), new THREE.LineBasicMaterial({{ color: 0x222222 }}));
-                topMesh.add(topEdges);
-                tableGroup.add(topMesh);
-
-                // 4 Legs
-                const offX = w/2 - legThick/2 - 0.04;
-                const offY = d/2 - legThick/2 - 0.04;
-                const legGeom = new THREE.BoxGeometry(legThick, legThick, legH);
-                const legEdgesGeom = new THREE.EdgesGeometry(legGeom);
-
-                [[-offX, -offY], [offX, -offY], [-offX, offY], [offX, offY]].forEach(pt => {{
-                    const legMesh = new THREE.Mesh(legGeom, legMat);
-                    legMesh.position.set(pt[0], pt[1], -h/2 + legH/2);
-                    legMesh.add(new THREE.LineSegments(legEdgesGeom, new THREE.LineBasicMaterial({{ color: 0x111111 }})));
-                    tableGroup.add(legMesh);
-                }});
-
-                if (data.position) tableGroup.position.set(...data.position);
-                if (data.rotation) {{
-                    const rx = Math.abs(data.rotation[0]) > 6.29 ? data.rotation[0] * Math.PI / 180 : data.rotation[0];
-                    const ry = Math.abs(data.rotation[1]) > 6.29 ? data.rotation[1] * Math.PI / 180 : data.rotation[1];
-                    const rz = Math.abs(data.rotation[2]) > 6.29 ? data.rotation[2] * Math.PI / 180 : data.rotation[2];
-                    tableGroup.rotation.set(rx, ry, rz);
-                }}
-
-                tableGroup.userData = data;
-                let layerPath = data.layer || "interior/furniture";
-                if (!layerPath.includes("/")) layerPath = "interior/" + layerPath;
-                tableGroup.userData.layer = layerPath;
-
-                scene.add(tableGroup);
-                pickableObjects.push(tableGroup);
-                return;
-            }} else if (data.furniture_type === "chair" || ((data.class === "IfcFurnishingElement" || data.class === "IfcFurniture") && (data.tag || "").toLowerCase().includes("chair"))) {{
-                const w = dim.width || 0.45;
-                const d = dim.depth || 0.45;
-                const h = dim.height || 0.85;
-                const seatH = Math.min(0.48, h * 0.55);
-                const seatThick = 0.04;
-                const legThick = 0.035;
-                const legH = seatH - seatThick;
-                const backH = h - seatH;
-
-                const chairGroup = new THREE.Group();
-                const seatMat = new THREE.MeshStandardMaterial({{
-                    color: new THREE.Color(data.color || "#4B5563"),
-                    roughness: 0.7,
-                    metalness: 0.1
-                }});
-                const frameMat = new THREE.MeshStandardMaterial({{
-                    color: new THREE.Color("#1E293B"),
-                    roughness: 0.4,
-                    metalness: 0.3
-                }});
-
-                // Seat
-                const seatGeom = new THREE.BoxGeometry(w, d, seatThick);
-                const seatMesh = new THREE.Mesh(seatGeom, seatMat);
-                seatMesh.position.set(0, 0, -h/2 + seatH - seatThick/2);
-                seatMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(seatGeom), new THREE.LineBasicMaterial({{ color: 0x222222 }})));
-                chairGroup.add(seatMesh);
-
-                // 4 Legs
-                const offX = w/2 - legThick/2 - 0.02;
-                const offY = d/2 - legThick/2 - 0.02;
-                const legGeom = new THREE.BoxGeometry(legThick, legThick, legH);
-                const legEdges = new THREE.EdgesGeometry(legGeom);
-
-                [[-offX, -offY], [offX, -offY], [-offX, offY], [offX, offY]].forEach(pt => {{
-                    const legMesh = new THREE.Mesh(legGeom, frameMat);
-                    legMesh.position.set(pt[0], pt[1], -h/2 + legH/2);
-                    legMesh.add(new THREE.LineSegments(legEdges, new THREE.LineBasicMaterial({{ color: 0x111111 }})));
-                    chairGroup.add(legMesh);
-                }});
-
-                // Backrest (at rear of seat)
-                const backGeom = new THREE.BoxGeometry(w * 0.9, 0.03, backH);
-                const backMesh = new THREE.Mesh(backGeom, seatMat);
-                backMesh.position.set(0, -d/2 + 0.015, -h/2 + seatH + backH/2);
-                backMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(backGeom), new THREE.LineBasicMaterial({{ color: 0x222222 }})));
-                chairGroup.add(backMesh);
-
-                if (data.position) chairGroup.position.set(...data.position);
-                if (data.rotation) {{
-                    const rx = Math.abs(data.rotation[0]) > 6.29 ? data.rotation[0] * Math.PI / 180 : data.rotation[0];
-                    const ry = Math.abs(data.rotation[1]) > 6.29 ? data.rotation[1] * Math.PI / 180 : data.rotation[1];
-                    const rz = Math.abs(data.rotation[2]) > 6.29 ? data.rotation[2] * Math.PI / 180 : data.rotation[2];
-                    chairGroup.rotation.set(rx, ry, rz);
-                }}
-
-                chairGroup.userData = data;
-                let layerPath = data.layer || "interior/furniture";
-                if (!layerPath.includes("/")) layerPath = "interior/" + layerPath;
-                chairGroup.userData.layer = layerPath;
-
-                scene.add(chairGroup);
-                pickableObjects.push(chairGroup);
-                return;
-            }} else if (data.class === "IfcSanitaryTerminal") {{
-                const w = dim.width || 0.5, d = dim.depth || 0.5, h = dim.height || 0.5;
-                const ft = [data.fixture_type, data.predefined_type, data.tag, data.fixture_name_th].filter(Boolean).join(" ").trim();
-                let sanGroup;
-                if (debimLowPoly) {{
-                    sanGroup = debimLowPoly.createSanitary(ft, w, d, h, data);
-                }} else {{
-                    sanGroup = new THREE.Group();
-                    sanGroup.add(new THREE.Mesh(new THREE.BoxGeometry(w, d, h), new THREE.MeshStandardMaterial({{ color: 0xffffff }})));
-                }}
-
-                if (data.position) sanGroup.position.set(...data.position);
-                if (data.rotation) {{
-                    const rx = Math.abs(data.rotation[0]) > 6.29 ? data.rotation[0] * Math.PI / 180 : data.rotation[0];
-                    const ry = Math.abs(data.rotation[1]) > 6.29 ? data.rotation[1] * Math.PI / 180 : data.rotation[1];
-                    const rz = Math.abs(data.rotation[2]) > 6.29 ? data.rotation[2] * Math.PI / 180 : data.rotation[2];
-                    sanGroup.rotation.set(rx, ry, rz);
-                }}
-
-                sanGroup.userData = data;
-                let layerPath = data.layer || "mep/sanitary";
-                if (!layerPath.includes("/")) layerPath = "mep/" + layerPath;
-                sanGroup.userData.layer = layerPath;
-
-                scene.add(sanGroup);
-                pickableObjects.push(sanGroup);
-                return;
-            }} else if (debimLowPoly && (data.furniture_type === "bed" || data.furniture_type === "sofa" || ((data.class === "IfcFurnishingElement" || data.class === "IfcFurniture") && /(bed|sofa|couch|fridge|refrig|เตียง|โซฟา|ตู้เย็น)/i.test((data.tag || "") + " " + (data.predefined_type || ""))))) {{
-                const w = dim.width || 1.2, d = dim.depth || 0.9, h = dim.height || 0.8;
-                const ft = ((data.furniture_type || "") + " " + (data.predefined_type || "") + " " + (data.tag || "")).trim();
-                const fGroup = debimLowPoly.createFurniture(ft, w, d, h);
-                if (data.position) fGroup.position.set(...data.position);
-                if (data.rotation) {{
-                    const rx = Math.abs(data.rotation[0]) > 6.29 ? data.rotation[0] * Math.PI / 180 : data.rotation[0];
-                    const ry = Math.abs(data.rotation[1]) > 6.29 ? data.rotation[1] * Math.PI / 180 : data.rotation[1];
-                    const rz = Math.abs(data.rotation[2]) > 6.29 ? data.rotation[2] * Math.PI / 180 : data.rotation[2];
-                    fGroup.rotation.set(rx, ry, rz);
-                }}
-                fGroup.userData = data;
-                let layerPath = data.layer || "interior/furniture";
-                if (!layerPath.includes("/")) layerPath = "interior/" + layerPath;
-                fGroup.userData.layer = layerPath;
-                scene.add(fGroup);
-                pickableObjects.push(fGroup);
-                return;
-            }} else if (debimLowPoly && (data.class === "IfcUnitaryEquipment" || data.class === "IfcOutlet" || data.class === "IfcSwitchingDevice" || data.class === "IfcDistributionBoard" || data.class === "IfcFan" || data.class === "IfcTank" || data.class === "IfcPump" || data.class === "IfcFlowMeter" || data.class === "IfcDistributionChamberElement" || data.class === "IfcFlowMovingDevice" || data.class === "IfcFlowStorageDevice" || (data.class === "IfcBuildingElementProxy" && /(ac_indoor|ac_outdoor|condenser|exhaust_fan|water_tank|septic|kitchen_sink|distribution_board|outlet|switch|pump|meter|manhole|catch_basin|chamber)/i.test((data.tag || "") + " " + (data.ifc_class || "") + " " + (data.equipment_type || ""))))) {{
-                const w = dim.width || 0.5, d = dim.depth || 0.4, h = dim.height || 0.4;
-                const ft = ((data.equipment_type || data.outlet_type || data.board_type || data.fan_type || data.tank_type || data.predefined_type || data.class || "") + " " + (data.tag || "") + " " + (data.fixture_name_th || "")).trim();
-                const isSink = /(kitchen|dish|counter_sink|ล้างจาน)/i.test(ft);
-                const mGroup = isSink
-                    ? debimLowPoly.createSanitary(ft, w, d, h, data)
-                    : debimLowPoly.createMEP(ft, w, d, h, data);
-                if (data.position) mGroup.position.set(...data.position);
-                if (data.rotation) {{
-                    const rx = Math.abs(data.rotation[0]) > 6.29 ? data.rotation[0] * Math.PI / 180 : data.rotation[0];
-                    const ry = Math.abs(data.rotation[1]) > 6.29 ? data.rotation[1] * Math.PI / 180 : data.rotation[1];
-                    const rz = Math.abs(data.rotation[2]) > 6.29 ? data.rotation[2] * Math.PI / 180 : data.rotation[2];
-                    mGroup.rotation.set(rx, ry, rz);
-                }}
-                mGroup.userData = data;
-                let layerPath = data.layer || "mep/equipment";
-                if (!layerPath.includes("/")) layerPath = "mep/" + layerPath;
-                mGroup.userData.layer = layerPath;
-                scene.add(mGroup);
-                pickableObjects.push(mGroup);
                 return;
             }} else if (data.class === "IfcWindow") {{
                 const fw = dim.frame_width || 0.05;
@@ -5108,6 +5103,9 @@ def generate_viewer_html(
                         glassMat
                     );
                     winGroup.add(glass);
+                    if (debimLowPoly) {{
+                        winGroup.add(debimLowPoly.createWindowHardware(dim.width, fDepth, dim.height, {{ operation_type: op }}));
+                    }}
                 }}
                 if (data.position) winGroup.position.set(...data.position);
                 if (data.rotation) winGroup.rotation.set(data.rotation[0], data.rotation[1], data.rotation[2]);
@@ -5118,6 +5116,66 @@ def generate_viewer_html(
                 scene.add(winGroup);
                 pickableObjects.push(winGroup);
                 return;
+            }} else if (debimLowPoly && dim.shape !== "CYLINDER" && (
+                data.class === "IfcSanitaryTerminal" || data.class === "IfcWasteTerminal" ||
+                data.class === "IfcFurniture" || data.class === "IfcFurnishingElement" || data.furniture_type ||
+                data.class === "IfcChimney" || data.class === "IfcDiscreteAccessory" ||
+                data.class === "IfcUnitaryEquipment" || data.class === "IfcOutlet" || data.class === "IfcSwitchingDevice" ||
+                data.class === "IfcDistributionBoard" || data.class === "IfcElectricDistributionBoard" ||
+                data.class === "IfcLightFixture" || data.class === "IfcAirTerminal" || data.class === "IfcDamper" ||
+                data.class === "IfcFlowController" || data.class === "IfcFlowMovingDevice" || data.class === "IfcEnergyConversionDevice" ||
+                data.class === "IfcDistributionChamberElement" || data.class === "IfcDistributionChamber" ||
+                data.class === "IfcFan" || data.class === "IfcTank" || data.class === "IfcPump" ||
+                data.class === "IfcFlowMeter" || data.class === "IfcFlowStorageDevice" ||
+                data.class === "IfcValve" || data.class === "IfcPipeFitting" || data.class === "IfcFlowFitting" ||
+                data.class === "IfcRoad" || data.class === "IfcRoadPart" || data.class === "IfcPavement" || data.class === "IfcKerb" ||
+                data.class === "IfcBridge" || data.class === "IfcBridgePart" || data.class === "IfcBearing" ||
+                data.class === "IfcTrackElement" || data.class === "IfcMarineFacility" || data.class === "IfcMarinePart" ||
+                data.class === "IfcMooringDevice" || data.class === "IfcNavigationElement" || data.class === "IfcImpactProtectionDevice" ||
+                data.class === "IfcDistributionFlowElement" || data.class === "IfcRetainingWall" ||
+                data.class === "IfcEarthworksElement" || data.class === "IfcEarthworksCut" || data.class === "IfcEarthworksFill" ||
+                data.class === "IfcGeotechnicalStratum" || data.class === "IfcSoil" || data.class === "IfcFacilityPart" ||
+                ((data.class === "IfcBuildingElementProxy" || data.class === "IfcCustomElement") &&
+                 !/(mirror|plywood|tile|granito)/i.test((data.material || "") + " " + (data.tag || "")))
+            )) {{
+                const w = (dim.length && dim.width) ? dim.length : (dim.width || dim.length || 0.5);
+                const d = (dim.length && dim.width) ? (dim.depth || dim.width) : (dim.depth || dim.thickness || dim.base_width || 0.5);
+                const h = dim.height || dim.thickness || 0.5;
+                const ft = [
+                    data.furniture_type, data.equipment_type, data.outlet_type, data.board_type,
+                    data.fan_type, data.tank_type, data.damper_type, data.controller_type,
+                    data.terminal_type, data.fixture_type, data.fender_type, data.bollard_type,
+                    data.predefined_type, data.ifc_class, data.tag, data.fixture_name_th, data.name
+                ].filter(Boolean).join(" ").trim();
+                const lpGroup = debimLowPoly.createForClass(data.class, ft, w, d, h, data);
+                if (data.visual_position) lpGroup.position.set(...data.visual_position);
+                else if (data.position) lpGroup.position.set(...data.position);
+                if (data.direction_vector_3d) {{
+                    const dv = data.direction_vector_3d;
+                    const dir = new THREE.Vector3(dv[0], dv[1], dv[2]).normalize();
+                    if (dir.lengthSq() > 1e-6) {{
+                        lpGroup.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+                    }}
+                }} else if (data.rotation) {{
+                    const rx = Math.abs(data.rotation[0]) > 6.29 ? data.rotation[0] * Math.PI / 180 : data.rotation[0];
+                    const ry = Math.abs(data.rotation[1]) > 6.29 ? data.rotation[1] * Math.PI / 180 : data.rotation[1];
+                    const rz = Math.abs(data.rotation[2]) > 6.29 ? data.rotation[2] * Math.PI / 180 : data.rotation[2];
+                    lpGroup.rotation.set(rx, ry, rz);
+                }}
+                lpGroup.userData = data;
+                let defaultCat = "general";
+                if (data.class === "IfcSanitaryTerminal" || data.class === "IfcWasteTerminal") defaultCat = "mep/sanitary";
+                else if (data.class === "IfcFurniture" || data.class === "IfcFurnishingElement" || data.furniture_type) defaultCat = "interior/furniture";
+                else if (/^(IfcUnitary|IfcOutlet|IfcSwitch|IfcDistribution|IfcElectric|IfcLight|IfcAir|IfcDamper|IfcFlow|IfcEnergy|IfcFan|IfcTank|IfcPump|IfcValve|IfcPipe)/.test(data.class)) defaultCat = "mep/equipment";
+                else defaultCat = "civil/infrastructure";
+                let layerPath = data.layer || defaultCat;
+                if (!layerPath.includes("/")) layerPath = defaultCat.split("/")[0] + "/" + layerPath;
+                lpGroup.userData.layer = layerPath;
+                scene.add(lpGroup);
+                pickableObjects.push(lpGroup);
+                return;
+            }} else if (data.class === "IfcRamp") {{
+                geometry = new THREE.BoxGeometry(dim.length || dim.width || 2.0, dim.width || 1.2, dim.height || 0.2);
             }} else if (dim.shape === "CYLINDER") {{
                 const r = dim.radius || 0.5;
                 const h = dim.height || 1.0;
@@ -5150,7 +5208,7 @@ def generate_viewer_html(
                     const defaultDir = new THREE.Vector3(0, 0, 1);
                     const q = new THREE.Quaternion().setFromUnitVectors(defaultDir, dir);
                     mesh.quaternion.copy(q);
-                }} else if (data.class === "IfcBeam" || data.class === "IfcRoofFraming" || data.class === "IfcFasciaBoard") {{
+                }} else if (data.class === "IfcBeam" || data.class === "IfcMember" || data.class === "IfcRoofFraming" || data.class === "IfcFasciaBoard" || data.class === "IfcRamp") {{
                     const defaultDir = new THREE.Vector3(1, 0, 0);
                     const q = new THREE.Quaternion().setFromUnitVectors(defaultDir, dir);
                     mesh.quaternion.copy(q);
@@ -5320,6 +5378,25 @@ def generate_viewer_html(
                 object3D = isGutter
                     ? debimLowPoly.createRainGutter(data.points, {{ width: pipeDiam, color: data.color, open_start: data.open_start, open_end: data.open_end }})
                     : debimLowPoly.createPipeRun(data.points, {{ diameter: pipeDiam, system_type: data.system_type, color: data.color }});
+            }} else if (debimLowPoly && data.class === "IfcDuctSegment" && data.points && data.points.length >= 2) {{
+                const dDim = data.dimensions || {{}};
+                object3D = debimLowPoly.createDuctRun(data.points, {{ width: dDim.width || 0.25, height: dDim.height || 0.20, system_type: data.system_type, color: data.color }});
+            }} else if (debimLowPoly && data.class === "IfcCableCarrierSegment" && data.points && data.points.length >= 2) {{
+                const cDiam = (data.dimensions && data.dimensions.diameter) ? data.dimensions.diameter : 0.04;
+                object3D = debimLowPoly.createCableCarrierRun(data.points, {{ diameter: cDiam, system_type: data.system_type, color: data.color }});
+            }} else if (debimLowPoly && (data.class === "IfcRailway" || data.class === "IfcRailwayPart") && data.points && data.points.length >= 2) {{
+                const rDim = data.dimensions || {{}};
+                object3D = debimLowPoly.createRailwayTrack(data.points, {{ track_gauge: rDim.track_gauge || 1.435 }});
+            }} else if (debimLowPoly && data.class === "IfcTrackElement" && data.points && data.points.length >= 2) {{
+                object3D = debimLowPoly.createRailwayTrack(data.points, {{ single_rail: true }});
+            }} else if (debimLowPoly && data.class === "IfcKerb" && data.points && data.points.length >= 2) {{
+                const kDim = data.dimensions || {{}};
+                object3D = debimLowPoly.createKerbRun(data.points, {{ width: kDim.width || 0.15, height: kDim.height || 0.30 }});
+            }} else if (debimLowPoly && data.class === "IfcImpactProtectionDevice" && data.points && data.points.length >= 2) {{
+                const iDim = data.dimensions || {{}};
+                object3D = debimLowPoly.createGuardrailRun(data.points, {{ width: iDim.width || 0.20, height: iDim.height || 0.80 }});
+            }} else if (debimLowPoly && data.class === "IfcAlignment" && data.geometry_type === "line" && data.points && data.points.length >= 2) {{
+                object3D = debimLowPoly.createAlignmentRun(data.points, {{ predefined_type: data.predefined_type }});
             }} else if (data.geometry_type === "line" || data.geometry_type === "line_loop") {{
                 const points = data.points.map(p => new THREE.Vector3(...p));
                 const lineGeom = new THREE.BufferGeometry().setFromPoints(points);
@@ -5823,18 +5900,7 @@ def generate_viewer_html(
             const sphereGeom = new THREE.SphereGeometry(0.08, 16, 16);
 
             sceneData.ports.forEach(p => {{
-                let colorHex = 0xeab308; // SOURCEANDSINK (Yellow/Orange)
-                if (p.flow_direction === "SOURCE") colorHex = 0x22c55e; // SOURCE (Green)
-                else if (p.flow_direction === "SINK") colorHex = 0x06b6d4; // SINK (Cyan)
-
-                const mat = new THREE.MeshStandardMaterial({{
-                    color: colorHex,
-                    roughness: 0.3,
-                    metalness: 0.2
-                }});
-                const mesh = new THREE.Mesh(sphereGeom, mat);
-                mesh.position.set(...p.world_position);
-                mesh.userData = {{
+                const portData = {{
                     tag: p.global_port_id,
                     class: "IfcDistributionPort",
                     flow_direction: p.flow_direction,
@@ -5843,8 +5909,23 @@ def generate_viewer_html(
                     host_tag: p.host_tag,
                     layer: "mep/ports"
                 }};
-                portGroup.add(mesh);
-                pickableObjects.push(mesh);
+                let portObj;
+                if (debimLowPoly && typeof debimLowPoly.createDistributionPort === 'function') {{
+                    portObj = debimLowPoly.createDistributionPort(p.flow_direction, p.nominal_diameter, p);
+                    portObj.position.set(...p.world_position);
+                    portObj.userData = portData;
+                    portObj.traverse(ch => {{ if (ch.isMesh) ch.userData = portData; }});
+                }} else {{
+                    let colorHex = 0xeab308;
+                    if (p.flow_direction === "SOURCE") colorHex = 0x22c55e;
+                    else if (p.flow_direction === "SINK") colorHex = 0x06b6d4;
+                    const mat = new THREE.MeshStandardMaterial({{ color: colorHex, roughness: 0.3, metalness: 0.2 }});
+                    portObj = new THREE.Mesh(sphereGeom, mat);
+                    portObj.position.set(...p.world_position);
+                    portObj.userData = portData;
+                }}
+                portGroup.add(portObj);
+                pickableObjects.push(portObj);
             }});
             scene.add(portGroup);
         }}
