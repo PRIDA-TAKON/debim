@@ -3384,14 +3384,14 @@ def _generate_docs_bundle(output_dir: Path, schema_version: str = "IFC4") -> Pat
     index_path = output_dir / "index.html"
     export_class_directory(index_path)
 
-    farnsworth_src = Path("examples/farnsworth_house/viewer.html")
-    if farnsworth_src.exists():
+    demo_src = Path("examples/custom_house_10x20/viewer.html")
+    if demo_src.exists():
         import shutil
         try:
-            shutil.copyfile(farnsworth_src, output_dir / "farnsworth.html")
-            ex_dir = output_dir / "examples" / "farnsworth_house"
+            shutil.copyfile(demo_src, output_dir / "demo.html")
+            ex_dir = output_dir / "examples" / "custom_house_10x20"
             ex_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(farnsworth_src, ex_dir / "viewer.html")
+            shutil.copyfile(demo_src, ex_dir / "viewer.html")
         except Exception:
             pass
 

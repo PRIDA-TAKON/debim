@@ -20,8 +20,8 @@
                 <div class="brand" id="brand-title">debim Class Encyclopedia</div>
                 <div class="brand-subtitle" id="brand-subtitle">Interactive 6D BIM Class Directory</div>
                 <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
-                    <a href="farnsworth.html" target="_blank" style="display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; color: #0f172a; font-size: 0.78rem; text-decoration: none; transition: all 0.15s ease;">
-                        <span style="font-weight: 600;" id="sidebar-showcase-title">Farnsworth House</span>
+                    <a href="demo.html" target="_blank" style="display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; color: #0f172a; font-size: 0.78rem; text-decoration: none; transition: all 0.15s ease;">
+                        <span style="font-weight: 600;" id="sidebar-showcase-title">Custom House 10×20m</span>
                         <span style="color: #0284c7; font-size: 0.72rem; font-weight: 600;">3D Live ↗</span>
                     </a>
                 </div>
@@ -56,9 +56,9 @@
                         <button class="lang-btn" id="lang-btn-en" onclick="setLanguage('en')">🇬🇧 English</button>
                     </div>
 
-                    <a href="farnsworth.html" id="btn-showcase-farnsworth" target="_blank" style="display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; color: #0f172a; font-size: 0.82rem; font-weight: 600; text-decoration: none; transition: all 0.15s ease;">
+                    <a href="demo.html" id="btn-showcase-demo" target="_blank" style="display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; color: #0f172a; font-size: 0.82rem; font-weight: 600; text-decoration: none; transition: all 0.15s ease;">
                         <span>🏛️</span>
-                        <span id="btn-showcase-label">ดูโครงการบ้านตัวอย่าง (Farnsworth House)</span>
+                        <span id="btn-showcase-label">ดูโครงการบ้านตัวอย่าง (Custom House 10×20m)</span>
                         <span style="color: #0284c7;">↗</span>
                     </a>
                 </div>
@@ -287,8 +287,8 @@
                 tabRosetta: "🗿 แปลงโครงสร้างโค้ด (.debim vs IFC)",
                 tabBoq: "📊 บัญชีแสดงปริมาณวัสดุและราคา (BOQ & QTO)",
                 tabSpecs: "📜 รายการประกอบแบบและมาตรฐาน (Specifications)",
-                showcaseLabel: "ดูโครงการบ้านตัวอย่าง (Farnsworth House)",
-                showcaseLabelClass: (cls) => `ดู <strong>${cls}</strong> ในบ้านตัวอย่าง Farnsworth House`,
+                showcaseLabel: "ดูโครงการบ้านตัวอย่าง (Custom House 10×20m)",
+                showcaseLabelClass: (cls) => `ดู <strong>${cls}</strong> ในบ้านตัวอย่าง Custom House 10×20m`,
                 searchPlaceholder: "ค้นหา เช่น Column, Wall, เสา, ผนัง...",
                 boqHeaders: ["รหัสรายการ", "รายการพิจารณา", "สูตรคำนวณ", "ปริมาณ", "หน่วย", "ค่าวัสดุ (บาท)", "ค่าแรง (บาท)", "รวมเงิน (บาท)"],
                 boqTotal: "รวมเงินทั้งสิ้น (บาท):",
@@ -303,8 +303,8 @@
                 tabRosetta: "🗿 Rosetta Stone (.debim vs IFC)",
                 tabBoq: "📊 BOQ & QTO Takeoff",
                 tabSpecs: "📜 Specifications",
-                showcaseLabel: "View Sample Project (Farnsworth House)",
-                showcaseLabelClass: (cls) => `View <strong>${cls}</strong> in Farnsworth House`,
+                showcaseLabel: "View Sample Project (Custom House 10×20m)",
+                showcaseLabelClass: (cls) => `View <strong>${cls}</strong> in Custom House 10×20m`,
                 searchPlaceholder: "Search e.g. Column, Wall...",
                 boqHeaders: ["Item Code", "Description", "Takeoff Formula", "Quantity", "Unit", "Mat Rate (THB)", "Labor Rate (THB)", "Total Amount (THB)"],
                 boqTotal: "Grand Total Amount (THB):",
@@ -557,21 +557,27 @@
             resetTransformUI();
             update3DModel(currentBaseSample3D);
 
-            // Update Farnsworth House Showcase link
-            const farnsworthClasses = ['IfcColumn', 'IfcBeam', 'IfcSlab', 'IfcWall'];
-            const btnShowcase = document.getElementById('btn-showcase-farnsworth');
+            // Update Custom House 10x20m Showcase link
+            const demoClasses = [
+                'IfcColumn', 'IfcBeam', 'IfcSlab', 'IfcWall', 'IfcDoor', 'IfcWindow',
+                'IfcRoof', 'IfcStair', 'IfcRailing', 'IfcFooting', 'IfcPile', 'IfcSpace',
+                'IfcCovering', 'IfcFurniture', 'IfcRoad', 'IfcPipeSegment',
+                'IfcCableCarrierSegment', 'IfcLightFixture', 'IfcSanitaryTerminal', 'IfcUnitaryEquipment'
+            ];
+            const btnShowcase = document.getElementById('btn-showcase-demo');
             const lblShowcase = document.getElementById('btn-showcase-label');
             if (btnShowcase && lblShowcase) {
-                if (farnsworthClasses.includes(item.class_name)) {
-                    btnShowcase.href = `farnsworth.html?class=${encodeURIComponent(item.class_name)}`;
-                    lblShowcase.innerHTML = `ดู <strong>${item.class_name}</strong> ในบ้านตัวอย่าง Farnsworth House`;
+                const t = i18n[currentLang] || i18n.th;
+                if (demoClasses.includes(item.class_name)) {
+                    btnShowcase.href = `demo.html?class=${encodeURIComponent(item.class_name)}`;
+                    lblShowcase.innerHTML = t.showcaseLabelClass(item.class_name);
                     btnShowcase.style.borderColor = '#0284c7';
                     btnShowcase.style.background = '#f0f9ff';
                     btnShowcase.style.color = '#0284c7';
                     btnShowcase.style.boxShadow = '0 0 8px rgba(2, 132, 199, 0.15)';
                 } else {
-                    btnShowcase.href = `farnsworth.html`;
-                    lblShowcase.textContent = `ดูโครงการบ้านตัวอย่าง (Farnsworth House)`;
+                    btnShowcase.href = `demo.html`;
+                    lblShowcase.textContent = t.showcaseLabel;
                     btnShowcase.style.borderColor = '#cbd5e1';
                     btnShowcase.style.background = '#ffffff';
                     btnShowcase.style.color = '#0f172a';

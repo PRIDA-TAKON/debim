@@ -742,14 +742,14 @@ def export_class_directory(
     html_content = generate_class_directory_html(classes_data)
     out_p.write_text(html_content, encoding="utf-8")
 
-    # Ensure Farnsworth House viewer is bundled alongside for working live link
-    farnsworth_src = Path(__file__).resolve().parent.parent.parent.parent / "examples" / "farnsworth_house" / "viewer.html"
-    if not farnsworth_src.exists():
-        farnsworth_src = Path("examples/farnsworth_house/viewer.html")
-    if farnsworth_src.exists():
+    # Ensure Custom House 10x20m viewer is bundled alongside for working live link
+    demo_src = Path(__file__).resolve().parent.parent.parent.parent / "examples" / "custom_house_10x20" / "viewer.html"
+    if not demo_src.exists():
+        demo_src = Path("examples/custom_house_10x20/viewer.html")
+    if demo_src.exists():
         try:
-            target_farnsworth = out_p.parent / "farnsworth.html"
-            shutil.copyfile(farnsworth_src, target_farnsworth)
+            target_demo = out_p.parent / "demo.html"
+            shutil.copyfile(demo_src, target_demo)
         except Exception:
             pass
 
