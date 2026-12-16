@@ -210,7 +210,7 @@
         addPart(g, cylZ(0.028, 0.028, 0.01, 10), matChrome, 0, 0, -h * 0.28);
         addPart(g, cylZ(0.014, 0.014, h * 0.20, 8), matChrome, -w * 0.22, 0, h * 0.42);
         addPart(g, unitBox, matChrome, -w * 0.16, 0, h * 0.48, 0.07, 0.05, 0.05);
-      } else if (ft.includes('BATHTUB') || ft.includes('BATH_TUB') || ft.includes('TUB') || (ft.includes('BATH') && !ft.includes('BATHROOM')) || ft.includes('อ่างอาบน้ำ')) {
+      } else if (ft.includes('BATHTUB') || ft.includes('BATH_TUB') || ft.includes('TUB') || /\bBATH\b/.test(ft) || ft.includes('อ่างอาบน้ำ')) {
         // Skirted Bathtub: hollow rim, sloped back rest, chrome deck mixer & drain
         const rimH = Math.max(0.04, h * 0.12);
         const wallT = Math.min(0.08, Math.min(w, d) * 0.12);
@@ -340,14 +340,31 @@
         const tapX = -w * 0.48 + rimBack * 0.5;
         addPart(g, cylZ(0.016, 0.020, h * 0.36, 8), matChrome, tapX, 0, -h * 0.30 + rimH + h * 0.18);
         addPart(g, unitBox, matChrome, tapX + w * 0.10, 0, -h * 0.30 + rimH + h * 0.35, w * 0.24, 0.030, 0.026);
+        // Under-basin chrome P-trap / bottle trap & wall stub
+        const drainX = (hx0 + hx1) * 0.5;
+        const trapZ = -h * 0.30 - floorT;
+        addPart(g, cylZ(0.016, 0.016, 0.11, 8), matChrome, drainX, 0, trapZ - 0.055);
+        addPart(g, cylZ(0.028, 0.028, 0.075, 10), matChrome, drainX, 0, trapZ - 0.12);
+        addPart(g, cylX(0.016, 0.016, drainX + w * 0.50, 8), matChrome, (drainX - w * 0.50) * 0.5, 0, trapZ - 0.10);
       } else if (ft.includes('SHOWER') || ft.includes('ฝักบัว')) {
-        addPart(g, cylZ(0.015, 0.015, h * 0.92, 8), matChrome, -w * 0.38, 0, -h * 0.02);
-        addPart(g, unitBox, matChrome, -w * 0.36, 0, -h * 0.42, 0.08, d * 0.65, 0.08);
-        addPart(g, unitBox, matChrome, -w * 0.02, 0, h * 0.44, w * 0.72, 0.03, 0.03);
-        addPart(g, cylZ(Math.min(w, 0.12), Math.min(w, 0.12), 0.04, 8), matChrome, w * 0.30, 0, h * 0.40);
+        // Wall-mounted rain shower column: mixer bar, riser pipe, overhead arm & rain head
+        addPart(g, cylZ(0.014, 0.014, h * 0.92, 8), matChrome, -w * 0.38, 0, -h * 0.02);
+        addPart(g, unitBox, matChrome, -w * 0.34, 0, -h * 0.42, 0.09, d * 0.72, 0.055);
+        addPart(g, cylY(0.018, 0.018, 0.035, 8), matChrome, -w * 0.28, -d * 0.28, -h * 0.42);
+        addPart(g, cylY(0.018, 0.018, 0.035, 8), matChrome, -w * 0.28, d * 0.28, -h * 0.42);
+        addPart(g, unitBox, matChrome, -w * 0.02, 0, h * 0.44, w * 0.72, 0.026, 0.026);
+        addPart(g, cylZ(Math.min(w * 0.34, 0.12), Math.min(w * 0.34, 0.12), 0.025, 12), matChrome, w * 0.30, 0, h * 0.41);
       } else if (ft.includes('BIDET') || ft.includes('ฉีด')) {
-        addPart(g, unitBox, matChrome, -w * 0.2, 0, 0, w * 0.5, d * 0.45, h * 0.45);
-        addPart(g, cylZ(0.018, 0.014, h * 0.7, 8), matChrome, w * 0.15, 0, 0);
+        // Wall-mounted Bidet Spray: wall angle valve, holster bracket, spray head & flexible hose loop
+        addPart(g, cylX(0.024, 0.024, 0.015, 10), matChrome, -w * 0.44, 0, -h * 0.05);
+        addPart(g, cylX(0.014, 0.014, 0.04, 8), matChrome, -w * 0.28, 0, -h * 0.05);
+        addPart(g, unitBox, matChrome, -w * 0.38, 0, h * 0.22, 0.035, 0.045, 0.045);
+        addRotPart(g, cylZ(0.013, 0.011, h * 0.36, 8), matChrome, -w * 0.12, 0, h * 0.24, 0, 0.22, 0);
+        addRotPart(g, cylZ(0.018, 0.013, 0.035, 8), matChrome, -w * 0.05, 0, h * 0.42, 0, 0.55, 0);
+        addPart(g, unitBox, matDarkMetal, -w * 0.20, 0, h * 0.30, 0.022, 0.012, 0.05);
+        addPart(g, cylZ(0.009, 0.009, h * 0.42, 8), matStainless, -w * 0.24, 0, -h * 0.18);
+        addPart(g, cylZ(0.009, 0.009, h * 0.34, 8), matStainless, -w * 0.12, 0, -h * 0.14);
+        addPart(g, cylY(0.010, 0.010, w * 0.16, 8), matStainless, -w * 0.18, 0, -h * 0.38);
       } else if (ft.includes('GREASE') || ft.includes('INTERCEPTOR') || ft.includes('ดักไขมัน')) {
         // Stainless / PE Grease Trap Box with removable lid, latches & inlet/outlet stubs
         addPart(g, unitBox, matStainless, 0, 0, -h * 0.05, w, d, h * 0.88);
@@ -363,9 +380,10 @@
         addPart(g, cylZ(r * 0.72, r * 0.92, h * 0.45, 10), matStainless, 0, 0, h * 0.25);
         addPart(g, cylZ(r * 0.42, r * 0.72, h * 0.18, 10), matDarkMetal, 0, 0, h * 0.48);
       } else if (ft.includes('FLOOR_DRAIN') || ft.includes('FLOORDRAIN') || ft.includes('FLOORTRAP') || ft.includes('FD') || ft.includes('เดรน')) {
-        addPart(g, unitBox, matStainless, 0, 0, 0, w, d, h);
+        addPart(g, unitBox, matStainless, 0, 0, h * 0.15, w, d, h * 0.70);
+        addPart(g, unitBox, matDarkMetal, 0, 0, h * 0.52, w * 0.80, d * 0.80, h * 0.12);
         for (let i = -2; i <= 2; i++) {
-          addPart(g, unitBox, matDarkMetal, 0, i * (d * 0.16), h * 0.35, w * 0.76, d * 0.06, h * 0.4);
+          addPart(g, unitBox, matStainless, 0, i * (d * 0.15), h * 0.56, w * 0.76, d * 0.06, h * 0.16);
         }
       } else {
         // Generic ceramic fixture with chamfered top deck & chrome spout
@@ -950,40 +968,55 @@
       } else if (s.includes('OUTLET') || s.includes('SOCKET') || s.includes('เต้ารับ') || s.includes('เต้าเสียบ')) {
         const gangs = Math.max(1, Math.min(4, Number(optsExtra.gangs || (s.includes('DUPLEX') ? 2 : 1))));
         w = w || 0.12; d = d || 0.04; h = h || 0.075;
-        addPart(g, unitBox, matPlasticWhite, 0, 0, 0, w, d, h);
-        const modW = (w * 0.80) / gangs;
-        const startX = -w * 0.40 + modW * 0.5;
+        const rotWall = w < d;
+        const fw = rotWall ? d : w;
+        const fd = rotWall ? w : d;
+        const fg = rotWall ? new THREE.Group() : g;
+        addPart(fg, unitBox, matPlasticWhite, 0, 0, 0, fw, fd, h);
+        const modW = (fw * 0.80) / gangs;
+        const startX = -fw * 0.40 + modW * 0.5;
         for (let i = 0; i < gangs; i++) {
           const sx = startX + i * modW;
-          addPart(g, unitBox, matPanelGray, sx, d * 0.505, 0, modW * 0.82, 0.006, h * 0.56);
-          addPart(g, unitBox, matDarkMetal, sx - modW * 0.14, d * 0.512, h * 0.06, modW * 0.09, 0.005, h * 0.14);
-          addPart(g, unitBox, matDarkMetal, sx + modW * 0.14, d * 0.512, h * 0.06, modW * 0.09, 0.005, h * 0.14);
-          addPart(g, unitBox, matDarkMetal, sx, d * 0.512, -h * 0.12, modW * 0.09, 0.005, h * 0.10);
+          addPart(fg, unitBox, matPanelGray, sx, fd * 0.505, 0, modW * 0.82, 0.006, h * 0.56);
+          addPart(fg, unitBox, matDarkMetal, sx - modW * 0.14, fd * 0.512, h * 0.06, modW * 0.09, 0.005, h * 0.14);
+          addPart(fg, unitBox, matDarkMetal, sx + modW * 0.14, fd * 0.512, h * 0.06, modW * 0.09, 0.005, h * 0.14);
+          addPart(fg, unitBox, matDarkMetal, sx, fd * 0.512, -h * 0.12, modW * 0.09, 0.005, h * 0.10);
         }
+        if (rotWall) { fg.rotation.z = -Math.PI / 2; g.add(fg); }
       } else if (s.includes('SWITCH') || s.includes('ONE_WAY') || s.includes('TWO_WAY') || s.includes('DIMMER') || s.includes('สวิต')) {
         const gangs = Math.max(1, Math.min(4, Number(optsExtra.gangs || 1)));
         w = w || 0.075; d = d || 0.04; h = h || 0.12;
-        addPart(g, unitBox, matPlasticWhite, 0, 0, 0, w, d, h);
-        const useVertical = h >= w;
+        const rotWall = w < d;
+        const fw = rotWall ? d : w;
+        const fd = rotWall ? w : d;
+        const fg = rotWall ? new THREE.Group() : g;
+        addPart(fg, unitBox, matPlasticWhite, 0, 0, 0, fw, fd, h);
+        const useVertical = h >= fw;
         if (useVertical) {
           const gangH = (h * 0.72) / gangs;
           const startZ = -h * 0.36 + gangH * 0.5;
           for (let i = 0; i < gangs; i++) {
-            addPart(g, unitBox, matPanelGray, 0, d * 0.52, startZ + i * gangH, w * 0.62, 0.014, gangH * 0.80);
+            addPart(fg, unitBox, matPanelGray, 0, fd * 0.52, startZ + i * gangH, fw * 0.62, 0.014, gangH * 0.80);
           }
         } else {
-          const gangW = (w * 0.72) / gangs;
-          const startX = -w * 0.36 + gangW * 0.5;
+          const gangW = (fw * 0.72) / gangs;
+          const startX = -fw * 0.36 + gangW * 0.5;
           for (let i = 0; i < gangs; i++) {
-            addPart(g, unitBox, matPanelGray, startX + i * gangW, d * 0.52, 0, gangW * 0.80, 0.014, h * 0.62);
+            addPart(fg, unitBox, matPanelGray, startX + i * gangW, fd * 0.52, 0, gangW * 0.80, 0.014, h * 0.62);
           }
         }
+        if (rotWall) { fg.rotation.z = -Math.PI / 2; g.add(fg); }
       } else if (s.includes('DISTRIBUTION_BOARD') || s.includes('DISTRIBUTIONBOARD') || s.includes('CONSUMER') || s.includes('PANEL') || s.includes('ตู้ไฟ')) {
         w = w || 0.38; d = d || 0.12; h = h || 0.28;
-        addPart(g, unitBox, matPlasticWhite, 0, -d * 0.08, 0, w, d * 0.84, h);
-        addPart(g, unitBox, matPanelGray, 0, d * 0.44, 0, w * 0.92, d * 0.12, h * 0.88);
-        addPart(g, unitBox, matDarkMetal, 0, d * 0.505, h * 0.05, w * 0.65, 0.008, h * 0.36);
-        addPart(g, unitBox, matChrome, w * 0.38, d * 0.51, 0, 0.018, 0.015, 0.045);
+        const rotWall = w < d;
+        const fw = rotWall ? d : w;
+        const fd = rotWall ? w : d;
+        const fg = rotWall ? new THREE.Group() : g;
+        addPart(fg, unitBox, matPlasticWhite, 0, -fd * 0.08, 0, fw, fd * 0.84, h);
+        addPart(fg, unitBox, matPanelGray, 0, fd * 0.44, 0, fw * 0.92, fd * 0.12, h * 0.88);
+        addPart(fg, unitBox, matDarkMetal, 0, fd * 0.505, h * 0.05, fw * 0.65, 0.008, h * 0.36);
+        addPart(fg, unitBox, matChrome, fw * 0.38, fd * 0.51, 0, 0.018, 0.015, 0.045);
+        if (rotWall) { fg.rotation.z = -Math.PI / 2; g.add(fg); }
       } else if (s.includes('INLINE_FAN') || s.includes('DUCT_FAN') || s.includes('BLOWER') || s.includes('FLOWMOVING') || s.includes('FLOW_MOVING')) {
         // Inline Duct Fan / Centrifugal Flow Moving Device
         w = w || 0.45; d = d || 0.32; h = h || 0.32;
@@ -994,12 +1027,17 @@
         addPart(g, unitBox, matTankBlue, 0, 0, r + 0.03, w * 0.24, d * 0.32, 0.06);
       } else if (s.includes('FAN') || s.includes('EXHAUST') || s.includes('พัดลม')) {
         w = w || 0.30; d = d || 0.14; h = h || 0.30;
-        addPart(g, unitBox, matPlasticWhite, 0, -d * 0.1, 0, w, d * 0.8, h);
-        const shroudR = Math.min(w, h) * 0.38;
-        addPart(g, cylY(shroudR, shroudR, 0.03, 14), matPanelGray, 0, d * 0.36, 0);
-        addPart(g, cylY(shroudR * 0.28, shroudR * 0.28, 0.04, 10), matDarkMetal, 0, d * 0.40, 0);
-        addPart(g, unitBox, matDarkMetal, 0, d * 0.38, 0, shroudR * 1.65, 0.01, shroudR * 0.22);
-        addPart(g, unitBox, matDarkMetal, 0, d * 0.38, 0, shroudR * 0.22, 0.01, shroudR * 1.65);
+        const rotWall = w < d;
+        const fw = rotWall ? d : w;
+        const fd = rotWall ? w : d;
+        const fg = rotWall ? new THREE.Group() : g;
+        addPart(fg, unitBox, matPlasticWhite, 0, -fd * 0.1, 0, fw, fd * 0.8, h);
+        const shroudR = Math.min(fw, h) * 0.38;
+        addPart(fg, cylY(shroudR, shroudR, 0.03, 14), matPanelGray, 0, fd * 0.36, 0);
+        addPart(fg, cylY(shroudR * 0.28, shroudR * 0.28, 0.04, 10), matDarkMetal, 0, fd * 0.40, 0);
+        addPart(fg, unitBox, matDarkMetal, 0, fd * 0.38, 0, shroudR * 1.65, 0.01, shroudR * 0.22);
+        addPart(fg, unitBox, matDarkMetal, 0, fd * 0.38, 0, shroudR * 0.22, 0.01, shroudR * 1.65);
+        if (rotWall) { fg.rotation.z = -Math.PI / 2; g.add(fg); }
       } else if (s.includes('ELEC') && s.includes('METER') || s.includes('KWH') || s.includes('มิเตอร์ไฟ')) {
         w = w || 0.16; d = d || 0.12; h = h || 0.24;
         addPart(g, unitBox, matDarkMetal, 0, -d * 0.38, 0, w, d * 0.24, h);

@@ -4194,7 +4194,7 @@ elements:
     name: "FL1 Kitchen Wall Exhaust Fan (พัดลมดูดอากาศห้องครัว)"
     material: HVAC_UNIT
     dimensions: { width: 0.30, depth: 0.14, height: 0.30 }
-    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.50, offset_y: 14.42, offset_z: 2.05 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.50, offset_y: 14.42, offset_z: 2.05, rotation: 180 }
 
   # ============================================================================
   # 23. PLUMBING STORAGE: PREFABRICATED WATER TANK (1,500L)
@@ -4259,7 +4259,7 @@ elements:
     material: PLASTIC_PVC
     dimensions: { width: 0.075, depth: 0.04, height: 0.12 }
     gangs: 2
-    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 3.60, offset_y: 10.92, offset_z: 1.20 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 3.60, offset_y: 10.92, offset_z: 1.20, rotation: 180 }
 
   - class: IfcSwitchingDevice
     tag: SW-FL1-KITCHEN
@@ -4275,7 +4275,7 @@ elements:
     material: PLASTIC_PVC
     dimensions: { width: 0.04, depth: 0.075, height: 0.12 }
     gangs: 2
-    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.92, offset_y: 9.75, offset_z: 1.20 }
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 4.92, offset_y: 9.75, offset_z: 1.20, rotation: 180 }
 
   - class: IfcSwitchingDevice
     tag: SW-FL2-BATH2
@@ -4505,6 +4505,20 @@ elements:
       routing: DIRECT
 
   - class: IfcPipeSegment
+    tag: PIPE-CW-FL1-BASIN-BRANCH
+    name: "Cold Water Branch to FL1 Bathroom 1 Washbasin"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.015
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 11.65, 0.40]
+      to_offset: [2.20, 11.65, 0.55]
+      routing: ORTHOGONAL
+
+  - class: IfcPipeSegment
     tag: PIPE-CW-FL1-KITCHEN-BRANCH
     name: "Cold Water Branch to FL1 Kitchen Sink"
     system_type: COLD_WATER
@@ -4545,6 +4559,20 @@ elements:
       from_offset: [2.00, 11.65, 0.40]
       to_offset: [2.00, 13.85, 0.40]
       routing: DIRECT
+
+  - class: IfcPipeSegment
+    tag: PIPE-CW-FL2-BASIN-BRANCH
+    name: "Cold Water Branch to FL2 Bathroom 2 Washbasin"
+    system_type: COLD_WATER
+    material: PVC_PIPE
+    nominal_diameter: 0.015
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.00, 11.65, 0.40]
+      to_offset: [2.20, 11.65, 0.55]
+      routing: ORTHOGONAL
 
   - class: IfcPipeSegment
     tag: PIPE-CW-FL2-SHOWER-RISER
@@ -4651,6 +4679,36 @@ elements:
       slope: 0.012
 
   # --- Greywater / Waste System (น้ำทิ้ง ครัว + อ่างล้างมือ + ฝักบัว -> บ่อพัก) ---
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-FL1-BASIN-BRANCH
+    name: "FL1 Bathroom 1 Washbasin Waste Pipe Ø40mm to West Stack"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.040
+    placement:
+      storey: FL1
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.31, 11.65, 0.48]
+      to_offset: [2.00, 13.85, 0.25]
+      routing: ORTHOGONAL
+      slope: 0.02
+
+  - class: IfcPipeSegment
+    tag: PIPE-WASTE-FL2-BASIN-BRANCH
+    name: "FL2 Bathroom 2 Washbasin Waste Pipe Ø40mm to West Stack"
+    system_type: WASTE
+    material: PVC_PIPE
+    nominal_diameter: 0.040
+    placement:
+      storey: FL2
+      from_grid: ["X0", "Y0"]
+      to_grid: ["X0", "Y0"]
+      from_offset: [2.31, 11.65, 0.48]
+      to_offset: [2.00, 13.85, 0.25]
+      routing: ORTHOGONAL
+      slope: 0.02
+
   - class: IfcPipeSegment
     tag: PIPE-WASTE-FL2-STACK
     name: "Greywater Waste Stack Ø75mm (Inside West Wall X=2.00) from FL2 Bath 2 to Ground (-0.35m)"
@@ -4997,7 +5055,7 @@ elements:
     predefined_type: FLOORTRAP
     material: CHROME_BRASS
     dimensions: { width: 0.12, depth: 0.12, height: 0.02 }
-    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 2.40, offset_y: 13.85, offset_z: -0.05 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 2.40, offset_y: 13.85, offset_z: -0.049 }
 
   - class: IfcSanitaryTerminal
     tag: SAN-FL2-BATH2-FD
@@ -5006,7 +5064,7 @@ elements:
     predefined_type: FLOORTRAP
     material: CHROME_BRASS
     dimensions: { width: 0.12, depth: 0.12, height: 0.02 }
-    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 2.40, offset_y: 13.85, offset_z: -0.05 }
+    placement: { storey: FL2, grid: ["X0", "Y0"], offset_x: 2.40, offset_y: 13.85, offset_z: -0.049 }
 
   # --- FL2 Balcony Floor Drains (Tied into Rainwater Downspouts) ---
   - class: IfcSanitaryTerminal
