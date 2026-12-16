@@ -172,7 +172,9 @@ The CLI tool exposes the binary command `debim`:
 
 > **Schema Notes for AI Authors:**
 > - `IfcSlab` uses `placement.boundary:` (while `IfcSpace`, `IfcSoil`, and `IfcCovering` use `placement.boundary_points:`).
-> - `IfcWall` does not use `from_offset` / `to_offset`; use inline grid-offset arithmetic on `from_grid` / `to_grid` (e.g. `["X0 + 0.075", "Y0"]`).
+> - `IfcWall` does not use `from_offset` / `to_offset`; use inline grid-offset arithmetic on `from_grid` / `to_grid` (e.g. `["X0 + 0.075", "Y0"]`). `IfcWall.layers` (`WallLayer[]`) is rendered per-layer in `debim view`.
+> - `IfcColumn` uses `placement.offset_base: [0, 0, z]` (not `offset_z`) and supports `placement.rotation_deg` for Z-axis yaw orientation.
+| `debim frame -m <file> [-o out.debim] [--target roof\|floor\|both] [--floor-mode radial\|grid] [--roof-mode radial\|grid]` | Generate radial or orthogonal grid framing for circular/annular slabs and roofs |
 | `debim spec ...` | Material specification management & auditing |
 | `debim compile -m <file> -o model.ifc` | Zero-defect native Rust IFC4 STEP compiler (~2–4 ms) |
 | `debim view -m <file> [-e viewer.html \| --screenshot out.png] [--camera x,y,z] [--target x,y,z] [--view iso\|top\|front\|side] [--no-browser]` | 3D HTML viewer & headless PNG screenshot with camera controls |

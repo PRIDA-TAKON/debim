@@ -95,7 +95,8 @@ When tasked with architectural design, floor planning, or building creation, AI 
 | `debim boq --rules cg-v480 --province <name> -m <file.debim> -o boq.csv` | Applies Thai CGD ว480 pricing, steel density, Factor F, and exports BOQ | Generate official Thai government BOQ (ปร.4, ปร.5) |
 | `debim cost -m <file.debim> -p <prices.yaml> -o boq.csv` | Multiplies QTO by custom unit price catalog | Custom commercial pricing & cost breakdown |
 | `debim compile -m <file.debim> -o <model.ifc>` | Compiles YAML into buildingSMART IFC4 standard file | Universal export to Revit, Archicad, Blender |
-| `debim view -m <file.debim> -e <viewer.html> --no-browser` | Generates zero-dependency interactive 3D HTML viewer | Deliver visual verification to the user |
+| `debim frame -m <file.debim> -o <out.debim> [--target roof\|floor\|both] [--floor-mode radial\|grid] [--roof-mode radial\|grid]` | Generates radial or orthogonal grid framing for circular/annular slabs and roofs | Auto-generate timber/steel framing around center voids (`IfcSlab.voids`) |
+| `debim view -m <file.debim> -e <viewer.html> --no-browser` | Generates zero-dependency interactive 3D HTML viewer (supports `IfcWall.layers` and `IfcColumn.placement.rotation_deg`) | Deliver visual verification to the user |
 
 ---
 
