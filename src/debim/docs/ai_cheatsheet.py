@@ -24,8 +24,8 @@ def render_ai_cheatsheet(domain: str = "all") -> str:
 - Right-handed Cartesian coordinates: `+X` East, `+Y` North, `+Z` Up (storey elevation + `offset_z`).
 - Grid references use `[x_axis, y_axis]` string pairs (e.g. `["A", "1"]`). Quote numeric grid names (`"1"`, `"2"`).
 - **Grid Offset Expressions (Axis Arithmetic):** offset any grid axis inline, e.g. `["A + 1.00", "1 - 0.20"]`, `["B + 2.20", "1"]`, or radial `["R1 + 1.0", "T2 - 15"]`. Also supports explicit `offset_x` / `offset_y` / `offset_z` on `placement`.
-- **Sub-Grids (`grids.sub_grids`):** define named secondary axes once (numeric or `"AXIS + offset"`), e.g. `sub_grids: {{ axes_y: {{ "B1": "B + 2.20" }} }}`, then reference `["1", "B1"]` anywhere without cluttering main structural grids.
-- **Radial Grids (`radial` / `radial_grids`):** define polar grids via `grids.radial: {{ origin: [0.0, 0.0], axes_r: {{ R1: 4.0 }}, axes_theta: {{ T0: 0.0, T1: 60.0 }} }}` and place with `grid: {{ r: "R1", theta: "T0" }}` (or named `radial_grids`).
+- **Sub-Grids (`grids.sub_grids` & `grids.radial.sub_grids`):** define named secondary Cartesian or radial axes once (numeric or `"AXIS + offset"`), e.g. `sub_grids: {{ axes_y: {{ "B1": "B + 2.20" }}, axes_r: {{ "R1_WALL": "R1 + 0.075" }}, axes_theta: {{ "G04_OFF": "G04 + 2.5" }} }}`, then reference `["1", "B1"]` or `["R1_WALL", "G04_OFF"]` anywhere (including MEP `TerminalPlacement` devices like `IfcDistributionBoard`, `IfcLightFixture`, `IfcOutlet`, `IfcSwitchingDevice`, `IfcSensor`).
+- **Radial Grids (`radial` / `radial_grids`):** define polar grids via `grids.radial: {{ origin: [0.0, 0.0], axes_r: {{ R1: 4.0 }}, axes_theta: {{ T0: 0.0, T1: 60.0 }} }}` and place with `grid: ["R1", "T0"]` or `grid: {{ r: "R1", theta: "T0" }}` (or named `radial_grids`).
 - Steel section strings (e.g. `H200x200x8x12`) are parsed in `mm` and converted to `m` automatically.
 
 ## 2. Minimal Project Skeleton

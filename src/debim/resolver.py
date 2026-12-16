@@ -2317,6 +2317,8 @@ class ResolvedManifest(BaseModel):
     proxies: List[ResolvedProxy] = []
     resolved_ports: List[ResolvedPort] = []
     topology_graph: Optional[ResolvedTopologyGraph] = None
+    resolved_radial: Optional[Dict[str, Any]] = None
+    resolved_radial_grids: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
     elements: List[ResolvedElement] = []
 
     def get_element_by_tag(self, tag: str) -> Union[ResolvedElement, None]:
@@ -2337,20 +2339,153 @@ class SpatialResolver:
         self.axes_y: Dict[str, float] = dict(manifest.grids.axes_y)
         sub_grids = getattr(manifest.grids, "sub_grids", None)
         if sub_grids:
-            for k, expr in (sub_grids.axes_x or {}).items():
-                self.axes_x[str(k)] = self.parse_coordinate_expression(str(expr), is_x=True)
-            for k, expr in (sub_grids.axes_y or {}).items():
-                self.axes_y[str(k)] = self.parse_coordinate_expression(str(expr), is_x=False)
+            self.axes_x.update(
+                self._resolve_axis_map(sub_grids.axes_x or {}, self.axes_x, "X")
+            )
+            self.axes_y.update(
+                self._resolve_axis_map(sub_grids.axes_y or {}, self.axes_y, "Y")
+            )
+
+        raw_radial = getattr(manifest.grids, "radial", None)
+        self.radial_data: Optional[Dict[str, Any]] = None
+        if raw_radial is not None or (
+            sub_grids and ((sub_grids.axes_r or {}) or (sub_grids.axes_theta or {}))
+        ):
+            self.radial_data = self._build_resolved_radial_data(raw_radial, extra_sub=sub_grids)
+
+        if self.radial_data is not None:
+            self.radial_origin: Tuple[float, float] = self.radial_data["origin"]
+            self.radial_main_axes_r: Dict[str, float] = dict(self.radial_data["axes_r"])
+            self.radial_main_axes_theta: Dict[str, float] = dict(self.radial_data["axes_theta"])
+            self.radial_sub_axes_r: Dict[str, float] = dict(self.radial_data["sub_axes_r"])
+            self.radial_sub_axes_theta: Dict[str, float] = dict(self.radial_data["sub_axes_theta"])
+            self.axes_r: Dict[str, float] = {**self.radial_main_axes_r, **self.radial_sub_axes_r}
+            self.axes_theta: Dict[str, float] = {**self.radial_main_axes_theta, **self.radial_sub_axes_theta}
+        else:
+            self.radial_origin = (0.0, 0.0)
+            self.radial_main_axes_r = {}
+            self.radial_main_axes_theta = {}
+            self.radial_sub_axes_r = {}
+            self.radial_sub_axes_theta = {}
+            self.axes_r = {}
+            self.axes_theta = {}
+
+        self.radial_grids: Dict[str, Dict[str, Any]] = {}
+        for r_name, rg in (getattr(manifest.grids, "radial_grids", None) or {}).items():
+            self.radial_grids[str(r_name)] = self._build_resolved_radial_data(rg, extra_sub=None)
+
         self.walls_by_tag: Dict[str, ResolvedWall] = {}
         self.terrain_mesh: Optional[Any] = None
 
-    def parse_coordinate_expression(self, expr: str, is_x: bool) -> float:
-        """Parses a coordinate string like 'GX_1', '1', 'GX_1 + 0.10', 'GY_2 - 0.25', '1 - 0.60', 'B + 1.20', or raw float."""
-        s = str(expr).strip()
-        axes = self.axes_x if is_x else self.axes_y
-        axis_label = "X" if is_x else "Y"
+    def _build_resolved_radial_data(
+        self,
+        rg: Optional[Any],
+        extra_sub: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        origin = (
+            (float(rg.origin[0]), float(rg.origin[1]))
+            if rg is not None and getattr(rg, "origin", None)
+            else (0.0, 0.0)
+        )
+        raw_r = getattr(rg, "axes_r", None) or {} if rg is not None else {}
+        raw_t = getattr(rg, "axes_theta", None) or {} if rg is not None else {}
+        main_r = self._resolve_axis_map(raw_r, None, "R")
+        main_t = self._resolve_axis_map(raw_t, None, "theta")
 
-        # 1. Exact grid name match first (e.g. '1', 'A', 'GX_1')
+        combined_sub_r: Dict[str, Union[float, str]] = {}
+        combined_sub_t: Dict[str, Union[float, str]] = {}
+        if rg is not None and getattr(rg, "sub_grids", None) is not None:
+            combined_sub_r.update(rg.sub_grids.axes_r or {})
+            combined_sub_t.update(rg.sub_grids.axes_theta or {})
+        if extra_sub is not None:
+            combined_sub_r.update(getattr(extra_sub, "axes_r", None) or {})
+            combined_sub_t.update(getattr(extra_sub, "axes_theta", None) or {})
+
+        sub_r = self._resolve_axis_map(combined_sub_r, main_r, "R")
+        sub_t = self._resolve_axis_map(combined_sub_t, main_t, "theta")
+        all_r = {**main_r, **sub_r}
+        all_t = {**main_t, **sub_t}
+        return {
+            "origin": origin,
+            "axes_r": main_r,
+            "axes_theta": main_t,
+            "sub_axes_r": sub_r,
+            "sub_axes_theta": sub_t,
+            "all_axes_r": all_r,
+            "all_axes_theta": all_t,
+        }
+
+    def _resolve_axis_map(
+        self,
+        raw_axes: Dict[str, Union[float, str]],
+        base_axes: Optional[Dict[str, float]],
+        axis_label: str,
+    ) -> Dict[str, float]:
+        resolved: Dict[str, float] = dict(base_axes or {})
+        out: Dict[str, float] = {}
+        pending = [(str(k), v) for k, v in (raw_axes or {}).items()]
+        while pending:
+            next_pending = []
+            progressed = False
+            last_err: Optional[Exception] = None
+            for k, expr in pending:
+                try:
+                    val = self._eval_axis_expression(expr, resolved, axis_label)
+                    resolved[k] = val
+                    out[k] = val
+                    progressed = True
+                except ValueError as err:
+                    last_err = err
+                    next_pending.append((k, expr))
+            if not progressed:
+                if last_err is not None:
+                    raise last_err
+                break
+            pending = next_pending
+        return out
+
+    @staticmethod
+    def _is_numeric_literal(expr: Union[str, float, int]) -> bool:
+        if isinstance(expr, bool):
+            return False
+        if isinstance(expr, (int, float)):
+            return True
+        try:
+            float(str(expr).strip())
+            return True
+        except ValueError:
+            return False
+
+    @staticmethod
+    def _references_axis(expr: Union[str, float, int], axes: Dict[str, float]) -> bool:
+        if not axes:
+            return False
+        if isinstance(expr, bool):
+            return False
+        if isinstance(expr, float):
+            return False
+        if isinstance(expr, int):
+            return str(expr) in axes
+        s = str(expr).strip()
+        if s in axes:
+            return True
+        tokens = re.findall(r"[^\s\+\-\*\/\(\)]+", s)
+        return any(tok in axes for tok in tokens)
+
+    def _eval_axis_expression(
+        self,
+        expr: Union[str, float, int],
+        axes: Dict[str, float],
+        axis_label: str,
+    ) -> float:
+        """Parses an axis coordinate string like 'R1', 'R1 + 0.075', 'G04 + 2.5', '1 - 0.60', or raw float."""
+        if isinstance(expr, (int, float)) and not isinstance(expr, bool):
+            if isinstance(expr, float) or str(expr) not in axes:
+                return float(expr)
+
+        s = str(expr).strip()
+
+        # 1. Exact grid name match first (e.g. '1', 'A', 'GX_1', 'R1', 'G04')
         if s in axes:
             return float(axes[s])
 
@@ -2393,6 +2528,12 @@ class SpatialResolver:
 
         raise ValueError(f"Grid {axis_label} axis '{s}' not found in manifest grids.")
 
+    def parse_coordinate_expression(self, expr: str, is_x: bool) -> float:
+        """Parses a coordinate string like 'GX_1', '1', 'GX_1 + 0.10', 'GY_2 - 0.25', '1 - 0.60', 'B + 1.20', or raw float."""
+        axes = self.axes_x if is_x else self.axes_y
+        axis_label = "X" if is_x else "Y"
+        return self._eval_axis_expression(str(expr), axes, axis_label)
+
     def _resolve_grid_coord(self, expr: Union[str, float], is_x: bool) -> float:
         axes = self.axes_x if is_x else self.axes_y
         if isinstance(expr, (int, float)) and not isinstance(expr, bool):
@@ -2406,8 +2547,54 @@ class SpatialResolver:
     def get_grid_y(self, gy_expr: Union[str, float]) -> float:
         return self._resolve_grid_coord(gy_expr, is_x=False)
 
-    def get_grid_xy(self, grid_ref: Tuple[Union[str, float], Union[str, float]]) -> Tuple[float, float]:
+    def resolve_radial_point(
+        self,
+        r_expr: Union[str, float],
+        theta_expr: Union[str, float],
+        radial_name: Optional[str] = None,
+    ) -> Tuple[float, float, float]:
+        """Resolve a polar (r, theta_deg) coordinate into Cartesian (x, y, theta_deg)."""
+        if radial_name:
+            if radial_name not in self.radial_grids:
+                raise ValueError(f"Radial grid '{radial_name}' not found in manifest radial_grids.")
+            rg = self.radial_grids[radial_name]
+            ox, oy = rg["origin"]
+            axes_r = rg["all_axes_r"]
+            axes_t = rg["all_axes_theta"]
+        else:
+            ox, oy = self.radial_origin
+            axes_r = self.axes_r
+            axes_t = self.axes_theta
+
+        r_val = self._eval_axis_expression(r_expr, axes_r, "R")
+        theta_deg = self._eval_axis_expression(theta_expr, axes_t, "theta")
+        theta_rad = math.radians(theta_deg)
+        return (
+            ox + r_val * math.cos(theta_rad),
+            oy + r_val * math.sin(theta_rad),
+            theta_deg,
+        )
+
+    def get_grid_xy(
+        self,
+        grid_ref: Union[Tuple[Union[str, float], Union[str, float]], Dict[str, Any]],
+        radial_name: Optional[str] = None,
+    ) -> Tuple[float, float]:
+        if isinstance(grid_ref, dict):
+            r_expr = grid_ref.get("r")
+            t_expr = grid_ref.get("theta")
+            if r_expr is None or t_expr is None:
+                raise ValueError(f"Radial grid reference must specify 'r' and 'theta': {grid_ref}")
+            target_radial = grid_ref.get("radial") or radial_name
+            x, y, _ = self.resolve_radial_point(r_expr, t_expr, radial_name=target_radial)
+            return (x, y)
+
         gx_expr, gy_expr = grid_ref
+        if radial_name:
+            x, y, _ = self.resolve_radial_point(gx_expr, gy_expr, radial_name=radial_name)
+            return (x, y)
+
+        has_radial = bool(self.axes_r or self.axes_theta)
         if (
             isinstance(gx_expr, (int, float))
             and not isinstance(gx_expr, bool)
@@ -2416,10 +2603,37 @@ class SpatialResolver:
             and (
                 isinstance(gx_expr, float)
                 or isinstance(gy_expr, float)
-                or (str(gx_expr) not in self.axes_x and str(gy_expr) not in self.axes_y)
+                or (
+                    str(gx_expr) not in self.axes_x
+                    and str(gy_expr) not in self.axes_y
+                    and str(gx_expr) not in self.axes_r
+                    and str(gy_expr) not in self.axes_theta
+                )
             )
         ):
             return (float(gx_expr), float(gy_expr))
+
+        ref_cx = self._references_axis(gx_expr, self.axes_x)
+        ref_cy = self._references_axis(gy_expr, self.axes_y)
+        if ref_cx and ref_cy:
+            return (self.get_grid_x(gx_expr), self.get_grid_y(gy_expr))
+
+        if has_radial:
+            ref_rr = self._references_axis(gx_expr, self.axes_r)
+            ref_rt = self._references_axis(gy_expr, self.axes_theta)
+            num_0 = self._is_numeric_literal(gx_expr)
+            num_1 = self._is_numeric_literal(gy_expr)
+
+            if ref_rr and ref_rt:
+                x, y, _ = self.resolve_radial_point(gx_expr, gy_expr)
+                return (x, y)
+            if not (ref_cx or ref_cy) and ((ref_rr and num_1) or (num_0 and ref_rt)):
+                x, y, _ = self.resolve_radial_point(gx_expr, gy_expr)
+                return (x, y)
+            if (ref_rr or ref_rt) and not (ref_cx or ref_cy):
+                x, y, _ = self.resolve_radial_point(gx_expr, gy_expr)
+                return (x, y)
+
         return (self.get_grid_x(gx_expr), self.get_grid_y(gy_expr))
 
     def get_storey(self, storey_id: str) -> Storey:
@@ -2551,9 +2765,9 @@ class SpatialResolver:
                     wy = float(wpt.y)
                     wz = float(wpt.z) if wpt.z is not None else (from_st.elevation + wpt.offset_z)
                 elif wpt.grid:
-                    wgx, wgy = wpt.grid
-                    wx = self.axes_x[wgx] + wpt.offset_x
-                    wy = self.axes_y[wgy] + wpt.offset_y
+                    wgx, wgy = self.get_grid_xy(wpt.grid)
+                    wx = wgx + wpt.offset_x
+                    wy = wgy + wpt.offset_y
                     wz = from_st.elevation + wpt.offset_z
                 else:
                     wx, wy, wz = (0.0, 0.0, from_st.elevation + wpt.offset_z)
@@ -2653,9 +2867,9 @@ class SpatialResolver:
                     wy = float(wpt.y)
                     wz = float(wpt.z) if wpt.z is not None else (from_st.elevation + wpt.offset_z)
                 elif wpt.grid:
-                    wgx, wgy = wpt.grid
-                    wx = self.axes_x[wgx] + wpt.offset_x
-                    wy = self.axes_y[wgy] + wpt.offset_y
+                    wgx, wgy = self.get_grid_xy(wpt.grid)
+                    wx = wgx + wpt.offset_x
+                    wy = wgy + wpt.offset_y
                     wz = from_st.elevation + wpt.offset_z
                 else:
                     wx, wy, wz = (0.0, 0.0, from_st.elevation + wpt.offset_z)
@@ -3097,9 +3311,9 @@ class SpatialResolver:
         if elem.placement and elem.placement.position is not None:
             pos_x, pos_y, pos_z = elem.placement.position
         elif elem.placement and elem.placement.grid:
-            gx, gy = elem.placement.grid
-            pos_x = self.get_grid_x(gx) + elem.placement.offset_x
-            pos_y = self.get_grid_y(gy) + elem.placement.offset_y
+            gx_val, gy_val = self.get_grid_xy(elem.placement.grid)
+            pos_x = gx_val + elem.placement.offset_x
+            pos_y = gy_val + elem.placement.offset_y
             pos_z = elem.placement.offset_z
         else:
             pos_x, pos_y, pos_z = (0.0, 0.0, 0.0)
@@ -3143,9 +3357,9 @@ class SpatialResolver:
         if elem.placement and elem.placement.position is not None:
             pos_x, pos_y, pos_z = elem.placement.position
         elif elem.placement and elem.placement.grid:
-            gx, gy = elem.placement.grid
-            pos_x = self.get_grid_x(gx) + elem.placement.offset_x
-            pos_y = self.get_grid_y(gy) + elem.placement.offset_y
+            gx_val, gy_val = self.get_grid_xy(elem.placement.grid)
+            pos_x = gx_val + elem.placement.offset_x
+            pos_y = gy_val + elem.placement.offset_y
             pos_z = elem.placement.offset_z
         else:
             pos_x, pos_y, pos_z = (0.0, 0.0, 0.0)
@@ -3189,9 +3403,9 @@ class SpatialResolver:
         if elem.placement and elem.placement.position is not None:
             pos_x, pos_y, pos_z = elem.placement.position
         elif elem.placement and elem.placement.grid:
-            gx, gy = elem.placement.grid
-            pos_x = self.get_grid_x(gx) + elem.placement.offset_x
-            pos_y = self.get_grid_y(gy) + elem.placement.offset_y
+            gx_val, gy_val = self.get_grid_xy(elem.placement.grid)
+            pos_x = gx_val + elem.placement.offset_x
+            pos_y = gy_val + elem.placement.offset_y
             pos_z = elem.placement.offset_z
         else:
             pos_x, pos_y, pos_z = (0.0, 0.0, 0.0)
@@ -4977,7 +5191,10 @@ class SpatialResolver:
             if not placement.storey:
                 raise ValueError(f"Terminal '{terminal.tag}' with grid placement must specify a storey.")
 
-            gx, gy = self.get_grid_xy(placement.grid)
+            gx, gy = self.get_grid_xy(
+                placement.grid,
+                radial_name=getattr(placement, "radial", None),
+            )
             storey = self.get_storey(placement.storey)
 
             px = gx + placement.offset_x
@@ -4994,8 +5211,26 @@ class SpatialResolver:
                 layer=derive_default_layer(terminal),
             )
 
+        elif placement.position:
+            if not placement.storey:
+                raise ValueError(f"Terminal '{terminal.tag}' with position placement must specify a storey.")
+            storey = self.get_storey(placement.storey)
+            pos = placement.position
+            px = float(pos[0]) + placement.offset_x
+            py = (float(pos[1]) if len(pos) > 1 else 0.0) + placement.offset_y
+            pz = storey.elevation + (float(pos[2]) if len(pos) > 2 else 0.0) + placement.offset_z
+            rot_angle = placement.rotation if placement.rotation is not None else 0.0
+            return ResolvedTerminal(
+                tag=terminal.tag,
+                element=terminal,
+                position=(px, py, pz),
+                rotation_angle=rot_angle,
+                hosting_wall=None,
+                layer=derive_default_layer(terminal),
+            )
+
         else:
-            raise ValueError(f"Terminal '{terminal.tag}' placement must specify either wall or grid.")
+            raise ValueError(f"Terminal '{terminal.tag}' placement must specify either wall, grid, or position.")
 
     def resolve_roof(self, roof: IfcRoof) -> ResolvedRoof:
         st = self.storeys[roof.placement.storey]
@@ -5991,20 +6226,20 @@ class SpatialResolver:
                         y = float(pt.y)
                         z = float(pt.z) if pt.z is not None else (z_base + pt.offset_z)
                     elif pt.grid:
-                        gx, gy = pt.grid
-                        x = self.axes_x[gx] + pt.offset_x
-                        y = self.axes_y[gy] + pt.offset_y
+                        gx, gy = self.get_grid_xy(pt.grid)
+                        x = gx + pt.offset_x
+                        y = gy + pt.offset_y
                         z = z_base + pt.offset_z
                     else:
                         x, y, z = (0.0, 0.0, z_base + pt.offset_z)
                     waypoints.append((x, y, z))
             else:
-                gx1, gy1 = pipe.placement.from_grid or ("1", "A")
-                gx2, gy2 = pipe.placement.to_grid or ("1", "A")
+                gx1, gy1 = self.get_grid_xy(pipe.placement.from_grid or ("1", "A"))
+                gx2, gy2 = self.get_grid_xy(pipe.placement.to_grid or ("1", "A"))
                 fo = pipe.placement.from_offset
                 to = pipe.placement.to_offset
-                p1 = (self.axes_x[gx1] + fo[0], self.axes_y[gy1] + fo[1], z_base + fo[2])
-                p2 = (self.axes_x[gx2] + to[0], self.axes_y[gy2] + to[1], z_base + to[2])
+                p1 = (gx1 + fo[0], gy1 + fo[1], z_base + fo[2])
+                p2 = (gx2 + to[0], gy2 + to[1], z_base + to[2])
                 if pipe.placement.slope != 0.0:
                     dist_xy = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
                     p2 = (p2[0], p2[1], p2[2] - dist_xy * pipe.placement.slope)
@@ -6047,20 +6282,20 @@ class SpatialResolver:
                     y = float(pt.y)
                     z = float(pt.z) if pt.z is not None else (z_base + pt.offset_z)
                 elif pt.grid:
-                    gx, gy = pt.grid
-                    x = self.axes_x[gx] + pt.offset_x
-                    y = self.axes_y[gy] + pt.offset_y
+                    gx, gy = self.get_grid_xy(pt.grid)
+                    x = gx + pt.offset_x
+                    y = gy + pt.offset_y
                     z = z_base + pt.offset_z
                 else:
                     x, y, z = (0.0, 0.0, z_base + pt.offset_z)
                 waypoints.append((x, y, z))
         else:
-            gx1, gy1 = conduit.placement.from_grid or ("1", "A")
-            gx2, gy2 = conduit.placement.to_grid or ("1", "A")
+            gx1, gy1 = self.get_grid_xy(conduit.placement.from_grid or ("1", "A"))
+            gx2, gy2 = self.get_grid_xy(conduit.placement.to_grid or ("1", "A"))
             fo = conduit.placement.from_offset
             to = conduit.placement.to_offset
-            p1 = (self.axes_x[gx1] + fo[0], self.axes_y[gy1] + fo[1], z_base + fo[2])
-            p2 = (self.axes_x[gx2] + to[0], self.axes_y[gy2] + to[1], z_base + to[2])
+            p1 = (gx1 + fo[0], gy1 + fo[1], z_base + fo[2])
+            p2 = (gx2 + to[0], gy2 + to[1], z_base + to[2])
 
             routing_strat = getattr(conduit.placement, "routing", "DIRECT")
             if routing_strat != "DIRECT":
@@ -6250,20 +6485,20 @@ class SpatialResolver:
                     y = float(pt.y)
                     z = float(pt.z) if pt.z is not None else (z_base + pt.offset_z)
                 elif pt.grid:
-                    gx, gy = pt.grid
-                    x = self.axes_x[gx] + pt.offset_x
-                    y = self.axes_y[gy] + pt.offset_y
+                    gx, gy = self.get_grid_xy(pt.grid)
+                    x = gx + pt.offset_x
+                    y = gy + pt.offset_y
                     z = z_base + pt.offset_z
                 else:
                     x, y, z = (0.0, 0.0, z_base + pt.offset_z)
                 waypoints.append((x, y, z))
         else:
-            gx1, gy1 = duct.placement.from_grid or ("1", "A")
-            gx2, gy2 = duct.placement.to_grid or ("1", "A")
+            gx1, gy1 = self.get_grid_xy(duct.placement.from_grid or ("1", "A"))
+            gx2, gy2 = self.get_grid_xy(duct.placement.to_grid or ("1", "A"))
             fo = duct.placement.from_offset
             to = duct.placement.to_offset
-            p1 = (self.axes_x[gx1] + fo[0], self.axes_y[gy1] + fo[1], z_base + fo[2])
-            p2 = (self.axes_x[gx2] + to[0], self.axes_y[gy2] + to[1], z_base + to[2])
+            p1 = (gx1 + fo[0], gy1 + fo[1], z_base + fo[2])
+            p2 = (gx2 + to[0], gy2 + to[1], z_base + to[2])
 
             routing_strat = getattr(duct.placement, "routing", "DIRECT")
             if routing_strat != "DIRECT":
@@ -8407,7 +8642,12 @@ class SpatialResolver:
             from debim.geometry.tessellation import generate_facade_tessellation
             facade_tess = generate_facade_tessellation(self.manifest)
 
-        resolved_manifest = ResolvedManifest(manifest=self.manifest, facade_tessellation=facade_tess)
+        resolved_manifest = ResolvedManifest(
+            manifest=self.manifest,
+            facade_tessellation=facade_tess,
+            resolved_radial=self.radial_data,
+            resolved_radial_grids=self.radial_grids,
+        )
 
         # Resolve terrain mesh if configured under site.terrain
         if self.manifest.site and getattr(self.manifest.site, "terrain", None):
@@ -8958,7 +9198,10 @@ class SpatialResolver:
                 py += proxy.placement.offset_y
                 pz += proxy.placement.offset_z
             elif proxy.placement.grid:
-                gx, gy = self.get_grid_xy(proxy.placement.grid)
+                gx, gy = self.get_grid_xy(
+                    proxy.placement.grid,
+                    radial_name=getattr(proxy.placement, "radial", None),
+                )
                 off_x = proxy.placement.offset_x + (proxy.placement.offset[0] if proxy.placement.offset else 0.0)
                 off_y = proxy.placement.offset_y + (proxy.placement.offset[1] if proxy.placement.offset else 0.0)
                 off_z = proxy.placement.offset_z + (proxy.placement.offset[2] if proxy.placement.offset else 0.0)

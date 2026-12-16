@@ -105,8 +105,10 @@ class SpatialStructure(BaseModel):
 class SubGrids(BaseModel):
     axes_x: Dict[str, Union[float, str]] = Field(default_factory=dict)
     axes_y: Dict[str, Union[float, str]] = Field(default_factory=dict)
+    axes_r: Dict[str, Union[float, str]] = Field(default_factory=dict)
+    axes_theta: Dict[str, Union[float, str]] = Field(default_factory=dict)
 
-    @field_validator("axes_x", "axes_y", mode="before")
+    @field_validator("axes_x", "axes_y", "axes_r", "axes_theta", mode="before")
     @classmethod
     def convert_keys_to_string(cls, v):
         if isinstance(v, dict):
@@ -116,14 +118,24 @@ class SubGrids(BaseModel):
 
 class RadialGrid(BaseModel):
     origin: Tuple[float, float] = (0.0, 0.0)
-    axes_r: Dict[str, float] = Field(default_factory=dict)
-    axes_theta: Dict[str, float] = Field(default_factory=dict)
+    axes_r: Dict[str, Union[float, str]] = Field(default_factory=dict)
+    axes_theta: Dict[str, Union[float, str]] = Field(default_factory=dict)
+    sub_grids: Optional[SubGrids] = None
 
     @field_validator("axes_r", "axes_theta", mode="before")
     @classmethod
     def convert_keys_to_string(cls, v):
         if isinstance(v, dict):
-            return {str(k): float(val) for k, val in v.items()}
+            out: Dict[str, Union[float, str]] = {}
+            for k, val in v.items():
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    out[str(k)] = float(val)
+                else:
+                    try:
+                        out[str(k)] = float(val)
+                    except (TypeError, ValueError):
+                        out[str(k)] = str(val)
+            return out
         return v
 
 
@@ -2151,7 +2163,8 @@ class ProxyGeometry(BaseModel):
 
 class ProxyPlacement(BaseModel):
     storey: Optional[str] = None
-    grid: Optional[Tuple[str, str]] = None
+    grid: Optional[Union[Tuple[str, str], Dict[str, Any]]] = None
+    radial: Optional[str] = None
     position: Optional[Tuple[float, float, float]] = None
     offset: Optional[Tuple[float, float, float]] = None
     offset_x: float = 0.0
@@ -2168,6 +2181,8 @@ class ProxyPlacement(BaseModel):
     def convert_proxy_grid(cls, v):
         if isinstance(v, (list, tuple)):
             return tuple(str(x) for x in v)
+        if isinstance(v, dict):
+            return {str(k): str(val) for k, val in v.items()}
         return v
 
     @field_validator("offset", "position", mode="before")
@@ -2594,7 +2609,8 @@ class TerminalDimensions(BaseModel):
 # MEP Terminal placement & elements
 class TerminalPlacement(BaseModel):
     # Existing grid-based fields (Optional when wall or position is specified)
-    grid: Optional[Tuple[str, str]] = None
+    grid: Optional[Union[Tuple[str, str], Dict[str, Any]]] = None
+    radial: Optional[str] = None
     position: Optional[List[float]] = None
     storey: Optional[str] = None  # Optional if wall is provided (inherits from wall's storey)
     offset_x: float = 0.0
@@ -2613,6 +2629,8 @@ class TerminalPlacement(BaseModel):
     def convert_grid_items_to_str(cls, v):
         if isinstance(v, (list, tuple)):
             return tuple(str(x) for x in v)
+        if isinstance(v, dict):
+            return {str(k): str(val) for k, val in v.items()}
         return v
 
     @model_validator(mode="before")
@@ -2633,6 +2651,8 @@ class TerminalPlacement(BaseModel):
     def check_grid_or_wall(self) -> "TerminalPlacement":
         if not self.grid and not self.wall and not self.position:
             raise ValueError("Either grid, wall, or position must be provided for TerminalPlacement.")
+        if isinstance(self.grid, dict) and ("r" not in self.grid or "theta" not in self.grid):
+            raise ValueError("Radial grid dict on TerminalPlacement must specify both 'r' and 'theta'.")
         return self
 
 
@@ -4662,20 +4682,153 @@ class ReplicationConfig(BaseModel):
     party_wall_deduplication: bool = True
 
 
-def _is_valid_grid_ref(val_str: str, grid_ids: set) -> bool:
+def _is_numeric_literal(val_str: str) -> bool:
+    try:
+        float(str(val_str).strip())
+        return True
+    except ValueError:
+        return False
+
+
+def _has_grid_axis_token(val_str: Any, grid_ids: set) -> bool:
+    if not grid_ids:
+        return False
     s = str(val_str).strip()
     if s in grid_ids:
         return True
     base_name = re.split(r"[\+\-\*\/]", s.lstrip("+-"))[0].strip()
     if base_name in grid_ids:
         return True
-    if "." in base_name:
+    tokens = re.findall(r"[^\s\+\-\*\/\(\)]+", s)
+    return any(tok in grid_ids for tok in tokens)
+
+
+def _is_valid_grid_ref(val_str: Any, grid_ids: set, *, allow_int_literal: bool = False) -> bool:
+    s = str(val_str).strip()
+    if s in grid_ids:
+        return True
+    if allow_int_literal or "." in s.lstrip("+-"):
         try:
-            float(base_name)
+            float(s)
             return True
         except ValueError:
             pass
+    tokens = re.findall(r"[^\s\+\-\*\/\(\)]+", s)
+    if tokens and any(tok in grid_ids for tok in tokens):
+        if all(tok in grid_ids or _is_numeric_literal(tok) for tok in tokens):
+            return True
+    base_name = re.split(r"[\+\-\*\/]", s.lstrip("+-"))[0].strip()
+    if base_name in grid_ids:
+        rest = s[len(base_name):].strip()
+        if not rest or re.match(r"^[\+\-\*\/]\s*[0-9.]+$", rest):
+            return True
     return False
+
+
+def _collect_radial_axis_ids(
+    radial: Optional[RadialGrid],
+    global_sub_grids: Optional[SubGrids],
+    radial_grids: Optional[Dict[str, RadialGrid]] = None,
+) -> Tuple[set, set, Dict[str, Tuple[set, set]]]:
+    r_ids: set = set()
+    t_ids: set = set()
+    named_ids: Dict[str, Tuple[set, set]] = {}
+
+    if radial:
+        r_ids.update(radial.axes_r.keys())
+        t_ids.update(radial.axes_theta.keys())
+        if radial.sub_grids:
+            r_ids.update(radial.sub_grids.axes_r.keys())
+            t_ids.update(radial.sub_grids.axes_theta.keys())
+    if global_sub_grids:
+        r_ids.update(global_sub_grids.axes_r.keys())
+        t_ids.update(global_sub_grids.axes_theta.keys())
+
+    for name, rg in (radial_grids or {}).items():
+        nr = set(rg.axes_r.keys())
+        nt = set(rg.axes_theta.keys())
+        if rg.sub_grids:
+            nr.update(rg.sub_grids.axes_r.keys())
+            nt.update(rg.sub_grids.axes_theta.keys())
+        named_ids[str(name)] = (nr, nt)
+        r_ids.update(nr)
+        t_ids.update(nt)
+
+    return r_ids, t_ids, named_ids
+
+
+def _validate_grid_point_ref(
+    elem_tag: str,
+    field_prefix: str,
+    grid_ref: Any,
+    grid_x_ids: set,
+    grid_y_ids: set,
+    grid_r_ids: set,
+    grid_theta_ids: set,
+    named_radial_ids: Optional[Dict[str, Tuple[set, set]]] = None,
+    radial_name: Optional[str] = None,
+) -> None:
+    if isinstance(grid_ref, dict):
+        r_expr = grid_ref.get("r")
+        t_expr = grid_ref.get("theta")
+        target_name = grid_ref.get("radial") or radial_name
+        if target_name:
+            if not named_radial_ids or target_name not in named_radial_ids:
+                raise ValueError(
+                    f"Element '{elem_tag}' {field_prefix}references unknown radial grid '{target_name}'"
+                )
+            r_set, t_set = named_radial_ids[target_name]
+        else:
+            r_set, t_set = grid_r_ids, grid_theta_ids
+        if r_expr is None or not _is_valid_grid_ref(r_expr, r_set, allow_int_literal=True):
+            raise ValueError(
+                f"Element '{elem_tag}' {field_prefix}references unknown R grid '{r_expr}'"
+            )
+        if t_expr is None or not _is_valid_grid_ref(t_expr, t_set, allow_int_literal=True):
+            raise ValueError(
+                f"Element '{elem_tag}' {field_prefix}references unknown theta grid '{t_expr}'"
+            )
+        return
+
+    if not isinstance(grid_ref, (tuple, list)) or len(grid_ref) < 2:
+        raise ValueError(f"Element '{elem_tag}' {field_prefix}has invalid grid reference '{grid_ref}'")
+
+    gx, gy = grid_ref[0], grid_ref[1]
+    if radial_name:
+        if not named_radial_ids or radial_name not in named_radial_ids:
+            raise ValueError(
+                f"Element '{elem_tag}' {field_prefix}references unknown radial grid '{radial_name}'"
+            )
+        r_set, t_set = named_radial_ids[radial_name]
+        if not _is_valid_grid_ref(gx, r_set, allow_int_literal=True):
+            raise ValueError(f"Element '{elem_tag}' {field_prefix}references unknown R grid '{gx}'")
+        if not _is_valid_grid_ref(gy, t_set, allow_int_literal=True):
+            raise ValueError(f"Element '{elem_tag}' {field_prefix}references unknown theta grid '{gy}'")
+        return
+
+    x_ok = _is_valid_grid_ref(gx, grid_x_ids)
+    y_ok = _is_valid_grid_ref(gy, grid_y_ids)
+    if x_ok and y_ok:
+        return
+
+    has_radial = bool(grid_r_ids or grid_theta_ids)
+    if has_radial:
+        r_has = _has_grid_axis_token(gx, grid_r_ids)
+        t_has = _has_grid_axis_token(gy, grid_theta_ids)
+        r_ok = _is_valid_grid_ref(gx, grid_r_ids, allow_int_literal=t_has)
+        t_ok = _is_valid_grid_ref(gy, grid_theta_ids, allow_int_literal=r_has)
+        if r_ok and t_ok:
+            return
+        if (r_has or t_has) and not (_has_grid_axis_token(gx, grid_x_ids) or _has_grid_axis_token(gy, grid_y_ids)):
+            if not r_ok:
+                raise ValueError(f"Element '{elem_tag}' {field_prefix}references unknown R grid '{gx}'")
+            if not t_ok:
+                raise ValueError(f"Element '{elem_tag}' {field_prefix}references unknown theta grid '{gy}'")
+
+    if not x_ok:
+        raise ValueError(f"Element '{elem_tag}' {field_prefix}references unknown X grid '{gx}'")
+    if not y_ok:
+        raise ValueError(f"Element '{elem_tag}' {field_prefix}references unknown Y grid '{gy}'")
 
 
 class InstanceConfig(BaseModel):
@@ -4864,7 +5017,25 @@ class ProjectManifest(BaseModel):
         if self.grids.sub_grids:
             grid_x_ids.update(self.grids.sub_grids.axes_x.keys())
             grid_y_ids.update(self.grids.sub_grids.axes_y.keys())
+        grid_r_ids, grid_theta_ids, named_radial_ids = _collect_radial_axis_ids(
+            self.grids.radial,
+            self.grids.sub_grids,
+            self.grids.radial_grids,
+        )
         material_ids = {m.id for m in self.materials}
+
+        def _check_grid(tag: str, field_prefix: str, ref: Any, radial_name: Optional[str] = None) -> None:
+            _validate_grid_point_ref(
+                tag,
+                field_prefix,
+                ref,
+                grid_x_ids,
+                grid_y_ids,
+                grid_r_ids,
+                grid_theta_ids,
+                named_radial_ids=named_radial_ids,
+                radial_name=radial_name,
+            )
 
         all_manifest_elements = list(self.elements) + list(self.proxies)
         wall_tags = {e.tag for e in all_manifest_elements if isinstance(e, IfcWall)}
@@ -4901,25 +5072,9 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown top_storey '{elem.placement.top_storey}'"
                     )
                 if elem.placement.grid:
-                    gx, gy = elem.placement.grid
-                    if not _is_valid_grid_ref(gx, grid_x_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' references unknown X grid '{gx}'"
-                        )
-                    if not _is_valid_grid_ref(gy, grid_y_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' references unknown Y grid '{gy}'"
-                        )
+                    _check_grid(elem.tag, "", elem.placement.grid)
                 if elem.placement.top_grid:
-                    tgx, tgy = elem.placement.top_grid
-                    if not _is_valid_grid_ref(tgx, grid_x_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' top_grid references unknown X grid '{tgx}'"
-                        )
-                    if not _is_valid_grid_ref(tgy, grid_y_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' top_grid references unknown Y grid '{tgy}'"
-                        )
+                    _check_grid(elem.tag, "top_grid ", elem.placement.top_grid)
 
             elif isinstance(elem, IfcBeam):
                 if elem.placement.storey not in storey_ids:
@@ -4931,25 +5086,9 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown to_storey '{elem.placement.to_storey}'"
                     )
                 if elem.placement.from_grid:
-                    fgx, fgy = elem.placement.from_grid
-                    if not _is_valid_grid_ref(fgx, grid_x_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'"
-                        )
-                    if not _is_valid_grid_ref(fgy, grid_y_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'"
-                        )
+                    _check_grid(elem.tag, "from_grid ", elem.placement.from_grid)
                 if elem.placement.to_grid:
-                    tgx, tgy = elem.placement.to_grid
-                    if not _is_valid_grid_ref(tgx, grid_x_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'"
-                        )
-                    if not _is_valid_grid_ref(tgy, grid_y_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'"
-                        )
+                    _check_grid(elem.tag, "to_grid ", elem.placement.to_grid)
 
             elif isinstance(elem, IfcWall):
                 if elem.placement.storey not in storey_ids:
@@ -4959,25 +5098,11 @@ class ProjectManifest(BaseModel):
                 if elem.height is None:
                     elem.height = storey_map[elem.placement.storey].height
                 if elem.placement.from_grid:
-                    fgx, fgy = elem.placement.from_grid
-                    if not _is_valid_grid_ref(fgx, grid_x_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'"
-                        )
-                    if not _is_valid_grid_ref(fgy, grid_y_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'"
-                        )
+                    _check_grid(elem.tag, "from_grid ", elem.placement.from_grid)
                 if elem.placement.to_grid:
-                    tgx, tgy = elem.placement.to_grid
-                    if not _is_valid_grid_ref(tgx, grid_x_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'"
-                        )
-                    if not _is_valid_grid_ref(tgy, grid_y_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'"
-                        )
+                    _check_grid(elem.tag, "to_grid ", elem.placement.to_grid)
+                if elem.placement.mid_grid:
+                    _check_grid(elem.tag, "mid_grid ", elem.placement.mid_grid)
 
             elif isinstance(elem, IfcFooting):
                 if elem.placement.storey not in storey_ids:
@@ -4985,15 +5110,7 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if elem.placement.grid:
-                    gx, gy = elem.placement.grid
-                    if not _is_valid_grid_ref(gx, grid_x_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' references unknown X grid '{gx}'"
-                        )
-                    if not _is_valid_grid_ref(gy, grid_y_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' references unknown Y grid '{gy}'"
-                        )
+                    _check_grid(elem.tag, "", elem.placement.grid)
                 if elem.piles and elem.piles.material and elem.piles.material not in material_ids:
                     raise ValueError(
                         f"Element '{elem.tag}' piles references unknown material '{elem.piles.material}'"
@@ -5005,15 +5122,7 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 for pt in elem.placement.boundary:
-                    gx, gy = pt
-                    if not _is_valid_grid_ref(gx, grid_x_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' boundary references unknown X grid '{gx}'"
-                        )
-                    if not _is_valid_grid_ref(gy, grid_y_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' boundary references unknown Y grid '{gy}'"
-                        )
+                    _check_grid(elem.tag, "boundary ", pt)
 
             elif isinstance(elem, IfcCovering):
                 if elem.placement.storey not in storey_ids:
@@ -5022,15 +5131,7 @@ class ProjectManifest(BaseModel):
                     )
                 if elem.placement.boundary:
                     for pt in elem.placement.boundary:
-                        gx, gy = pt
-                        if not _is_valid_grid_ref(gx, grid_x_ids):
-                            raise ValueError(
-                                f"Element '{elem.tag}' boundary references unknown X grid '{gx}'"
-                            )
-                        if not _is_valid_grid_ref(gy, grid_y_ids):
-                            raise ValueError(
-                                f"Element '{elem.tag}' boundary references unknown Y grid '{gy}'"
-                            )
+                        _check_grid(elem.tag, "boundary ", pt)
 
             elif isinstance(elem, (IfcStair, IfcStairFlight)):
                 if elem.placement.from_storey not in storey_ids:
@@ -5042,15 +5143,7 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown to_storey '{elem.placement.to_storey}'"
                     )
                 if elem.placement.grid_anchor:
-                    gx, gy = elem.placement.grid_anchor
-                    if gx not in grid_x_ids:
-                        raise ValueError(
-                            f"Element '{elem.tag}' grid_anchor references unknown X grid '{gx}'"
-                        )
-                    if gy not in grid_y_ids:
-                        raise ValueError(
-                            f"Element '{elem.tag}' grid_anchor references unknown Y grid '{gy}'"
-                        )
+                    _check_grid(elem.tag, "grid_anchor ", elem.placement.grid_anchor)
 
             elif isinstance(elem, IfcRamp):
                 if elem.placement.storey not in storey_ids:
@@ -5061,16 +5154,8 @@ class ProjectManifest(BaseModel):
                     raise ValueError(
                         f"Element '{elem.tag}' references unknown to_storey '{elem.placement.to_storey}'"
                     )
-                fgx, fgy = elem.placement.from_grid
-                tgx, tgy = elem.placement.to_grid
-                if fgx not in grid_x_ids:
-                    raise ValueError(f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'")
-                if fgy not in grid_y_ids:
-                    raise ValueError(f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'")
-                if tgx not in grid_x_ids:
-                    raise ValueError(f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'")
-                if tgy not in grid_y_ids:
-                    raise ValueError(f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'")
+                _check_grid(elem.tag, "from_grid ", elem.placement.from_grid)
+                _check_grid(elem.tag, "to_grid ", elem.placement.to_grid)
 
             elif isinstance(elem, IfcRailing):
                 if elem.placement.storey not in storey_ids:
@@ -5078,11 +5163,7 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if elem.placement.from_grid:
-                    gx, gy = elem.placement.from_grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "", elem.placement.from_grid)
 
             elif isinstance(elem, (IfcAlignment, IfcRoad, IfcPavement, IfcKerb, IfcImpactProtectionDevice, IfcDistributionChamberElement, IfcBridge, IfcBridgePart, IfcBearing, IfcDiscreteAccessory, IfcMarinePart, IfcMooringDevice, IfcNavigationElement, IfcDistributionFlowElement, IfcRailway, IfcRailwayPart, IfcTrackElement)):
                 if getattr(elem.placement, "storey", None) and elem.placement.storey not in storey_ids:
@@ -5090,23 +5171,11 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if getattr(elem.placement, "from_grid", None):
-                    gx, gy = elem.placement.from_grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' from_grid references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' from_grid references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "from_grid ", elem.placement.from_grid)
                 if getattr(elem.placement, "to_grid", None):
-                    gx, gy = elem.placement.to_grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' to_grid references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' to_grid references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "to_grid ", elem.placement.to_grid)
                 if getattr(elem.placement, "grid", None):
-                    gx, gy = elem.placement.grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "", elem.placement.grid)
 
             elif isinstance(elem, IfcRoof):
                 if elem.placement.storey not in storey_ids:
@@ -5114,15 +5183,7 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 for pt in elem.placement.boundary:
-                    gx, gy = pt
-                    if not _is_valid_grid_ref(gx, grid_x_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' boundary references unknown X grid '{gx}'"
-                        )
-                    if not _is_valid_grid_ref(gy, grid_y_ids):
-                        raise ValueError(
-                            f"Element '{elem.tag}' boundary references unknown Y grid '{gy}'"
-                        )
+                    _check_grid(elem.tag, "boundary ", pt)
             elif isinstance(elem, IfcSpace):
                 if elem.placement.storey not in storey_ids:
                     raise ValueError(
@@ -5130,15 +5191,7 @@ class ProjectManifest(BaseModel):
                     )
                 if elem.placement.boundary:
                     for pt in elem.placement.boundary:
-                        gx_str, gy_str = pt
-                        if not _is_valid_grid_ref(gx_str, grid_x_ids):
-                            raise ValueError(
-                                f"Element '{elem.tag}' boundary references unknown X grid '{gx_str}'"
-                            )
-                        if not _is_valid_grid_ref(gy_str, grid_y_ids):
-                            raise ValueError(
-                                f"Element '{elem.tag}' boundary references unknown Y grid '{gy_str}'"
-                            )
+                        _check_grid(elem.tag, "boundary ", pt)
                 if elem.contains:
                     for vref in elem.contains:
                         if not self.get_variable(vref.ref):
@@ -5152,17 +5205,9 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if elem.placement.from_grid:
-                    fgx, fgy = elem.placement.from_grid
-                    if fgx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' from_grid references unknown X grid '{fgx}'")
-                    if fgy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' from_grid references unknown Y grid '{fgy}'")
+                    _check_grid(elem.tag, "from_grid ", elem.placement.from_grid)
                 if elem.placement.to_grid:
-                    tgx, tgy = elem.placement.to_grid
-                    if tgx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' to_grid references unknown X grid '{tgx}'")
-                    if tgy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' to_grid references unknown Y grid '{tgy}'")
+                    _check_grid(elem.tag, "to_grid ", elem.placement.to_grid)
                 if elem.frame_material and elem.frame_material not in material_ids:
                     raise ValueError(
                         f"Element '{elem.tag}' frame_material references unknown material '{elem.frame_material}'"
@@ -5174,18 +5219,10 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if elem.placement.grid:
-                    gx, gy = elem.placement.grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "", elem.placement.grid)
                 if elem.placement.boundary:
                     for pt in elem.placement.boundary:
-                        gx, gy = pt
-                        if not _is_valid_grid_ref(gx, grid_x_ids):
-                            raise ValueError(f"Element '{elem.tag}' boundary references unknown X grid '{gx}'")
-                        if not _is_valid_grid_ref(gy, grid_y_ids):
-                            raise ValueError(f"Element '{elem.tag}' boundary references unknown Y grid '{gy}'")
+                        _check_grid(elem.tag, "boundary ", pt)
 
             elif isinstance(elem, (IfcPipeSegment, IfcCableCarrierSegment, IfcDuctSegment)):
                 if elem.placement.storey and elem.placement.storey not in storey_ids:
@@ -5193,25 +5230,13 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if elem.placement.from_grid:
-                    gx, gy = elem.placement.from_grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "", elem.placement.from_grid)
                 if elem.placement.to_grid:
-                    gx, gy = elem.placement.to_grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "", elem.placement.to_grid)
                 if elem.placement.path:
                     for pt in elem.placement.path:
                         if pt.grid:
-                            gx, gy = pt.grid
-                            if gx not in grid_x_ids:
-                                raise ValueError(f"Element '{elem.tag}' path references unknown X grid '{gx}'")
-                            if gy not in grid_y_ids:
-                                raise ValueError(f"Element '{elem.tag}' path references unknown Y grid '{gy}'")
+                            _check_grid(elem.tag, "path ", pt.grid)
 
             elif isinstance(elem, (IfcSanitaryTerminal, IfcWasteTerminal, IfcDistributionBoard, IfcElectricDistributionBoard, IfcLightFixture, IfcSwitchingDevice, IfcOutlet, IfcAirTerminal, IfcDamper, IfcFlowController, IfcUnitaryEquipment)):
                 if elem.placement.storey and elem.placement.storey not in storey_ids:
@@ -5219,15 +5244,12 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if elem.placement.grid:
-                    gx, gy = elem.placement.grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(
-                            f"Element '{elem.tag}' references unknown X grid '{gx}'"
-                        )
-                    if gy not in grid_y_ids:
-                        raise ValueError(
-                            f"Element '{elem.tag}' references unknown Y grid '{gy}'"
-                        )
+                    _check_grid(
+                        elem.tag,
+                        "",
+                        elem.placement.grid,
+                        radial_name=getattr(elem.placement, "radial", None),
+                    )
 
             elif isinstance(elem, (IfcEarthworksElement, IfcEarthworksCut, IfcEarthworksFill, IfcGeotechnicalStratum, IfcSoil)):
                 if elem.placement.storey not in storey_ids:
@@ -5235,18 +5257,10 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if elem.placement.grid:
-                    gx, gy = elem.placement.grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "", elem.placement.grid)
                 if elem.placement.boundary:
                     for pt in elem.placement.boundary:
-                        gx, gy = pt
-                        if not _is_valid_grid_ref(gx, grid_x_ids):
-                            raise ValueError(f"Element '{elem.tag}' boundary references unknown X grid '{gx}'")
-                        if not _is_valid_grid_ref(gy, grid_y_ids):
-                            raise ValueError(f"Element '{elem.tag}' boundary references unknown Y grid '{gy}'")
+                        _check_grid(elem.tag, "boundary ", pt)
 
             elif isinstance(elem, IfcRetainingWall):
                 if elem.placement.storey not in storey_ids:
@@ -5254,23 +5268,11 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if elem.placement.from_grid:
-                    gx, gy = elem.placement.from_grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' from_grid references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' from_grid references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "from_grid ", elem.placement.from_grid)
                 if elem.placement.to_grid:
-                    gx, gy = elem.placement.to_grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' to_grid references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' to_grid references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "to_grid ", elem.placement.to_grid)
                 if elem.placement.grid:
-                    gx, gy = elem.placement.grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown Y grid '{gy}'")
+                    _check_grid(elem.tag, "", elem.placement.grid)
 
             elif isinstance(elem, IfcCustomElement):
                 if elem.placement.storey not in storey_ids:
@@ -5284,11 +5286,12 @@ class ProjectManifest(BaseModel):
                         f"Element '{elem.tag}' references unknown storey '{elem.placement.storey}'"
                     )
                 if elem.placement.grid:
-                    gx, gy = elem.placement.grid
-                    if gx not in grid_x_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown X grid '{gx}'")
-                    if gy not in grid_y_ids:
-                        raise ValueError(f"Element '{elem.tag}' references unknown Y grid '{gy}'")
+                    _check_grid(
+                        elem.tag,
+                        "",
+                        elem.placement.grid,
+                        radial_name=getattr(elem.placement, "radial", None),
+                    )
 
         return self
 

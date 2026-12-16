@@ -904,19 +904,19 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
 
     // 7. Radial Grids (contained in Building)
     let mut grid_ids: Vec<usize> = Vec::new();
-    let mut write_radial_grid = |grid_name: &str, rg: &RadialGrid| {
-        if rg.axes_r.is_empty() && rg.axes_theta.is_empty() {
+    let mut write_radial_grid = |grid_name: &str, origin: [f64; 2], axes_r: &HashMap<String, f64>, axes_theta: &HashMap<String, f64>| {
+        if axes_r.is_empty() && axes_theta.is_empty() {
             return;
         }
-        let max_r = rg.axes_r.values().copied().fold(0.0_f64, f64::max).max(1.0);
+        let max_r = axes_r.values().copied().fold(0.0_f64, f64::max).max(1.0);
 
         let origin_2d = id; id += 1;
-        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3}));", origin_2d, rg.origin[0], rg.origin[1]);
+        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3}));", origin_2d, origin[0], origin[1]);
         let ax_2d = id; id += 1;
         let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_2d, origin_2d);
 
         let mut u_axes: Vec<String> = Vec::new();
-        let mut r_entries: Vec<(&String, &f64)> = rg.axes_r.iter().collect();
+        let mut r_entries: Vec<(&String, &f64)> = axes_r.iter().collect();
         r_entries.sort_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal));
         for (label, &radius) in r_entries {
             if radius <= 0.0 {
@@ -930,12 +930,12 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         }
 
         let mut v_axes: Vec<String> = Vec::new();
-        let mut t_entries: Vec<(&String, &f64)> = rg.axes_theta.iter().collect();
+        let mut t_entries: Vec<(&String, &f64)> = axes_theta.iter().collect();
         t_entries.sort_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal));
         for (label, &angle_deg) in t_entries {
             let rad = angle_deg.to_radians();
-            let ex = rg.origin[0] + max_r * rad.cos();
-            let ey = rg.origin[1] + max_r * rad.sin();
+            let ex = origin[0] + max_r * rad.cos();
+            let ey = origin[1] + max_r * rad.sin();
             let end_pt = id; id += 1;
             let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3}));", end_pt, ex, ey);
             let poly_id = id; id += 1;
@@ -966,13 +966,15 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         grid_ids.push(grid_id);
     };
 
-    if let Some(rg) = &resolved.grids.radial {
-        write_radial_grid("RadialGrid", rg);
+    if let Some((origin, axes_r, axes_theta)) = resolved.grids.merged_radial() {
+        write_radial_grid("RadialGrid", origin, &axes_r, &axes_theta);
     }
     let mut named_radials: Vec<(&String, &RadialGrid)> = resolved.grids.radial_grids.iter().collect();
     named_radials.sort_by(|a, b| a.0.cmp(b.0));
     for (name, rg) in named_radials {
-        write_radial_grid(name, rg);
+        let axes_r = rg.resolved_axes_r(None);
+        let axes_theta = rg.resolved_axes_theta(None);
+        write_radial_grid(name, rg.origin, &axes_r, &axes_theta);
     }
 
     // 8. Spatial Containment & Space Aggregation Relationships

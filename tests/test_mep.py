@@ -798,3 +798,199 @@ def test_grid_based_backward_compatibility(base_mep_manifest):
     assert r_db.position[1] == pytest.approx(4.0 - 0.5)
     assert r_db.position[2] == pytest.approx(3.5 + 1.5)
     assert r_db.rotation_angle == pytest.approx(180.0)
+
+
+def test_terminal_placement_radial_grid_and_sub_grids():
+    """TerminalPlacement & IfcSensor resolve grid: [r_axis, theta_axis] against grids.radial + sub_grids."""
+    import json
+    import math
+    from debim import _core
+    from debim.schema import RadialGrid, SubGrids
+
+    manifest_dict = {
+        "project": {"id": "PRJ-MEP-RAD", "name": "Radial MEP Terminals"},
+        "spatial_structure": {
+            "storeys": [
+                {"id": "L1", "name": "Level 1", "elevation": 0.0, "height": 3.5},
+                {"id": "L2", "name": "Level 2", "elevation": 3.5, "height": 3.2},
+            ]
+        },
+        "grids": {
+            "axes_x": {"1": 0.0, "2": 10.0},
+            "axes_y": {"A": 0.0, "B": 10.0},
+            "radial": {
+                "origin": [5.0, 5.0],
+                "axes_r": {"R1": 4.0, "R2": 8.0},
+                "axes_theta": {"G01": 0.0, "G04": 90.0, "G07": 180.0},
+            },
+            "sub_grids": {
+                "axes_r": {"R1_WALL": "R1 + 0.075", "R_INNER": 2.5},
+                "axes_theta": {"G04_OFF": "G04 + 2.5"},
+            },
+            "radial_grids": {
+                "annex": {
+                    "origin": [20.0, 0.0],
+                    "axes_r": {"AR1": 3.0},
+                    "axes_theta": {"AT1": 90.0},
+                    "sub_grids": {"axes_r": {"AR1_SUB": "AR1 + 0.5"}},
+                }
+            },
+        },
+        "materials": [
+            {"id": "ELEC_EQ", "name": "Electrical Equipment", "category": "electrical"}
+        ],
+        "elements": [
+            {
+                "class": "IfcDistributionBoard",
+                "tag": "DB-RAD-01",
+                "material": "ELEC_EQ",
+                "placement": {
+                    "grid": ["R1", "G01"],
+                    "storey": "L1",
+                    "offset_z": 1.5,
+                    "rotation": 90.0,
+                },
+            },
+            {
+                "class": "IfcLightFixture",
+                "tag": "LIGHT-RAD-SUB",
+                "material": "ELEC_EQ",
+                "placement": {
+                    "grid": ["R1_WALL", "G04_OFF"],
+                    "storey": "L1",
+                    "offset_z": 3.0,
+                },
+            },
+            {
+                "class": "IfcOutlet",
+                "tag": "OUT-RAD-EXPR",
+                "material": "ELEC_EQ",
+                "placement": {
+                    "grid": ["R1 + 0.075", "G04 + 2.5"],
+                    "storey": "L2",
+                    "offset_x": 0.25,
+                    "offset_y": -0.10,
+                    "offset_z": 0.30,
+                },
+            },
+            {
+                "class": "IfcSwitchingDevice",
+                "tag": "SW-RAD-NUM",
+                "material": "ELEC_EQ",
+                "placement": {
+                    "grid": ["R_INNER", "180"],
+                    "storey": "L1",
+                    "offset_z": 1.2,
+                },
+            },
+            {
+                "class": "IfcSensor",
+                "tag": "SENS-RAD-01",
+                "material": "ELEC_EQ",
+                "placement": {
+                    "grid": ["R1_WALL", "G04_OFF"],
+                    "storey": "L1",
+                    "offset_z": 2.8,
+                },
+            },
+            {
+                "class": "IfcAirTerminal",
+                "tag": "AIR-ANNEX-01",
+                "placement": {
+                    "grid": {"radial": "annex", "r": "AR1_SUB", "theta": "AT1"},
+                    "storey": "L1",
+                    "offset_z": 2.9,
+                },
+            },
+            {
+                "class": "IfcOutlet",
+                "tag": "OUT-CART-EXPR",
+                "material": "ELEC_EQ",
+                "placement": {
+                    "grid": ["1 + 1.5", "A + 2.0"],
+                    "storey": "L1",
+                    "offset_z": 0.3,
+                },
+            },
+        ],
+    }
+
+    manifest = ProjectManifest.model_validate(manifest_dict)
+    assert isinstance(manifest.grids.radial, RadialGrid)
+    assert isinstance(manifest.grids.sub_grids, SubGrids)
+
+    resolved = resolve_manifest(manifest)
+
+    db = resolved.get_element_by_tag("DB-RAD-01")
+    assert db is not None
+    assert db.position[0] == pytest.approx(9.0)
+    assert db.position[1] == pytest.approx(5.0)
+    assert db.position[2] == pytest.approx(1.5)
+    assert db.rotation_angle == pytest.approx(90.0)
+
+    ang = math.radians(92.5)
+    exp_x = 5.0 + 4.075 * math.cos(ang)
+    exp_y = 5.0 + 4.075 * math.sin(ang)
+
+    light = resolved.get_element_by_tag("LIGHT-RAD-SUB")
+    assert light is not None
+    assert light.position[0] == pytest.approx(exp_x)
+    assert light.position[1] == pytest.approx(exp_y)
+    assert light.position[2] == pytest.approx(3.0)
+
+    out = resolved.get_element_by_tag("OUT-RAD-EXPR")
+    assert out is not None
+    assert out.position[0] == pytest.approx(exp_x + 0.25)
+    assert out.position[1] == pytest.approx(exp_y - 0.10)
+    assert out.position[2] == pytest.approx(3.5 + 0.30)
+
+    sw = resolved.get_element_by_tag("SW-RAD-NUM")
+    assert sw is not None
+    assert sw.position[0] == pytest.approx(5.0 - 2.5)
+    assert sw.position[1] == pytest.approx(5.0)
+    assert sw.position[2] == pytest.approx(1.2)
+
+    sens = resolved.get_element_by_tag("SENS-RAD-01")
+    assert sens is not None
+    assert sens.position[0] == pytest.approx(exp_x)
+    assert sens.position[1] == pytest.approx(exp_y)
+    assert sens.position[2] == pytest.approx(2.8)
+
+    air = resolved.get_element_by_tag("AIR-ANNEX-01")
+    assert air is not None
+    assert air.position[0] == pytest.approx(20.0)
+    assert air.position[1] == pytest.approx(3.5)
+    assert air.position[2] == pytest.approx(2.9)
+
+    cart = resolved.get_element_by_tag("OUT-CART-EXPR")
+    assert cart is not None
+    assert cart.position == pytest.approx((1.5, 2.0, 0.3))
+
+    # Unknown radial axis on TerminalPlacement should fail schema validation
+    bad_dict = {
+        **manifest_dict,
+        "elements": [
+            {
+                "class": "IfcDistributionBoard",
+                "tag": "DB-BAD",
+                "material": "ELEC_EQ",
+                "placement": {"grid": ["R1", "G_UNKNOWN"], "storey": "L1"},
+            }
+        ],
+    }
+    with pytest.raises(ValidationError, match="unknown theta grid 'G_UNKNOWN'"):
+        ProjectManifest.model_validate(bad_dict)
+
+    # Rust core parity check
+    import yaml
+    yaml_str = yaml.safe_dump(manifest_dict)
+    diag = json.loads(_core.validate_yaml(yaml_str, False))
+    assert diag["valid"] is True, f"Rust diagnostics: {diag['diagnostics']}"
+    ir = json.loads(_core.ir_yaml(yaml_str, False))
+    proxies = {p["tag"]: p for p in ir["resolved"]["proxies"]}
+    assert proxies["DB-RAD-01"]["position"][0] == pytest.approx(9.0)
+    assert proxies["LIGHT-RAD-SUB"]["position"][0] == pytest.approx(exp_x, abs=1e-5)
+    assert proxies["LIGHT-RAD-SUB"]["position"][1] == pytest.approx(exp_y, abs=1e-5)
+    assert proxies["SENS-RAD-01"]["position"][0] == pytest.approx(exp_x, abs=1e-5)
+    assert proxies["AIR-ANNEX-01"]["position"][0] == pytest.approx(20.0, abs=1e-5)
+    assert proxies["AIR-ANNEX-01"]["position"][1] == pytest.approx(3.5, abs=1e-5)

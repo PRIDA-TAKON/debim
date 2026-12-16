@@ -51,9 +51,11 @@ pub struct RadialGrid {
     #[serde(default)]
     pub origin: [f64; 2],
     #[serde(default)]
-    pub axes_r: HashMap<String, f64>,
+    pub axes_r: HashMap<String, serde_json::Value>,
     #[serde(default)]
-    pub axes_theta: HashMap<String, f64>,
+    pub axes_theta: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub sub_grids: Option<SubGrids>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -62,6 +64,10 @@ pub struct SubGrids {
     pub axes_x: HashMap<String, serde_json::Value>,
     #[serde(default)]
     pub axes_y: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub axes_r: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub axes_theta: HashMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -78,6 +84,34 @@ pub struct Grids {
     pub radial_grids: HashMap<String, RadialGrid>,
 }
 
+impl RadialGrid {
+    /// Resolve primary radial R axes (supports numeric values and axis arithmetic).
+    pub fn resolved_main_axes_r(&self) -> HashMap<String, f64> {
+        let empty = HashMap::new();
+        merge_sub_axes(&empty, Some(&self.axes_r))
+    }
+
+    /// Resolve primary radial theta axes (supports numeric values and axis arithmetic).
+    pub fn resolved_main_axes_theta(&self) -> HashMap<String, f64> {
+        let empty = HashMap::new();
+        merge_sub_axes(&empty, Some(&self.axes_theta))
+    }
+
+    /// Resolve radial R axes including `self.sub_grids` and optional global `sub_grids`.
+    pub fn resolved_axes_r(&self, extra_sub: Option<&HashMap<String, serde_json::Value>>) -> HashMap<String, f64> {
+        let main = self.resolved_main_axes_r();
+        let with_local = merge_sub_axes(&main, self.sub_grids.as_ref().map(|sg| &sg.axes_r));
+        merge_sub_axes(&with_local, extra_sub)
+    }
+
+    /// Resolve radial theta axes including `self.sub_grids` and optional global `sub_grids`.
+    pub fn resolved_axes_theta(&self, extra_sub: Option<&HashMap<String, serde_json::Value>>) -> HashMap<String, f64> {
+        let main = self.resolved_main_axes_theta();
+        let with_local = merge_sub_axes(&main, self.sub_grids.as_ref().map(|sg| &sg.axes_theta));
+        merge_sub_axes(&with_local, extra_sub)
+    }
+}
+
 impl Grids {
     /// Merge main axes with resolved `sub_grids` (supports numbers or `"AXIS + offset"` expressions).
     pub fn merged_axes_x(&self) -> HashMap<String, f64> {
@@ -88,6 +122,64 @@ impl Grids {
     pub fn merged_axes_y(&self) -> HashMap<String, f64> {
         merge_sub_axes(&self.axes_y, self.sub_grids.as_ref().map(|sg| &sg.axes_y))
     }
+
+    /// Resolve primary `radial` grid merged with `radial.sub_grids` and `grids.sub_grids`.
+    pub fn merged_radial(&self) -> Option<([f64; 2], HashMap<String, f64>, HashMap<String, f64>)> {
+        let extra_r = self.sub_grids.as_ref().map(|sg| &sg.axes_r);
+        let extra_t = self.sub_grids.as_ref().map(|sg| &sg.axes_theta);
+        if let Some(rg) = &self.radial {
+            Some((
+                rg.origin,
+                rg.resolved_axes_r(extra_r),
+                rg.resolved_axes_theta(extra_t),
+            ))
+        } else if self
+            .sub_grids
+            .as_ref()
+            .map(|sg| !sg.axes_r.is_empty() || !sg.axes_theta.is_empty())
+            .unwrap_or(false)
+        {
+            let empty = HashMap::new();
+            Some((
+                [0.0, 0.0],
+                merge_sub_axes(&empty, extra_r),
+                merge_sub_axes(&empty, extra_t),
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// Resolve a named radial grid from `radial_grids`.
+    pub fn merged_radial_named(&self, name: &str) -> Option<([f64; 2], HashMap<String, f64>, HashMap<String, f64>)> {
+        self.radial_grids.get(name).map(|rg| {
+            (
+                rg.origin,
+                rg.resolved_axes_r(None),
+                rg.resolved_axes_theta(None),
+            )
+        })
+    }
+}
+
+fn can_resolve_grid_value(val: &serde_json::Value, grid_axes: &HashMap<String, f64>) -> bool {
+    if val.as_f64().is_some() {
+        return true;
+    }
+    if let Some(s) = val.as_str() {
+        let s_trim = s.trim();
+        if grid_axes.contains_key(s_trim) || s_trim.parse::<f64>().is_ok() {
+            return true;
+        }
+        if let Some((axis, offset_str)) = s_trim.split_once('+') {
+            return grid_axes.contains_key(axis.trim()) && offset_str.trim().parse::<f64>().is_ok();
+        }
+        if let Some((axis, offset_str)) = s_trim.split_once('-') {
+            let a = axis.trim();
+            return !a.is_empty() && grid_axes.contains_key(a) && offset_str.trim().parse::<f64>().is_ok();
+        }
+    }
+    false
 }
 
 fn merge_sub_axes(
@@ -96,9 +188,28 @@ fn merge_sub_axes(
 ) -> HashMap<String, f64> {
     let mut merged = main.clone();
     if let Some(sub_map) = sub {
-        for (k, v) in sub_map {
-            let resolved = crate::spatial::resolve_grid_value(v, main);
-            merged.insert(k.clone(), resolved);
+        let mut pending: Vec<(&String, &serde_json::Value)> = sub_map.iter().collect();
+        pending.sort_by(|a, b| a.0.cmp(b.0));
+        while !pending.is_empty() {
+            let mut next_pending = Vec::new();
+            let mut progressed = false;
+            for (k, v) in pending {
+                if can_resolve_grid_value(v, &merged) {
+                    let resolved = crate::spatial::resolve_grid_value(v, &merged);
+                    merged.insert(k.clone(), resolved);
+                    progressed = true;
+                } else {
+                    next_pending.push((k, v));
+                }
+            }
+            if !progressed {
+                for (k, v) in next_pending {
+                    let resolved = crate::spatial::resolve_grid_value(v, &merged);
+                    merged.insert(k.clone(), resolved);
+                }
+                break;
+            }
+            pending = next_pending;
         }
     }
     merged
@@ -186,6 +297,7 @@ impl RoofOverhang {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Placement {
     pub grid: Option<serde_json::Value>,
+    pub radial: Option<String>,
     pub grid_anchor: Option<serde_json::Value>,
     pub position: Option<Vec<f64>>,
     pub from_grid: Option<serde_json::Value>,

@@ -280,18 +280,24 @@ fn extract_base_axis(val: &serde_json::Value) -> Option<String> {
     }
 }
 
-fn validate_point_ref(
+fn is_decimal_numeric(s: &str) -> bool {
+    let t = s.trim();
+    t.contains('.') && t.parse::<f64>().is_ok()
+}
+
+fn validate_point_ref_with_radial_name(
     point_val: &serde_json::Value,
     grids: &Grids,
     elem_tag: &str,
     field: &str,
+    radial_name: Option<&str>,
     diags: &mut Vec<Diagnostic>,
 ) {
     // 1. Explicit radial object syntax: { r, theta, radial? }
     if let Some(obj) = point_val.as_object() {
         if let (Some(r_val), Some(t_val)) = (obj.get("r"), obj.get("theta")) {
-            let rg = if let Some(name) = obj.get("radial").and_then(|v| v.as_str()) {
-                match grids.radial_grids.get(name) {
+            let resolved_rad = if let Some(name) = obj.get("radial").and_then(|v| v.as_str()).or(radial_name) {
+                match grids.merged_radial_named(name) {
                     Some(g) => Some(g),
                     None => {
                         let mut avail: Vec<&str> = grids.radial_grids.keys().map(|s| s.as_str()).collect();
@@ -316,13 +322,13 @@ fn validate_point_ref(
                     }
                 }
             } else {
-                grids.radial.as_ref()
+                grids.merged_radial()
             };
 
-            if let Some(rg) = rg {
+            if let Some((_, axes_r, axes_theta)) = resolved_rad {
                 if let Some(r_axis) = extract_base_axis(r_val) {
-                    if r_axis.parse::<f64>().is_err() && !rg.axes_r.contains_key(&r_axis) {
-                        let avail = sorted_keys(&rg.axes_r);
+                    if r_axis.parse::<f64>().is_err() && !axes_r.contains_key(&r_axis) {
+                        let avail = sorted_keys(&axes_r);
                         let sug = suggest_closest(&r_axis, avail.iter().map(|s| s.as_str()));
                         let hint = match &sug {
                             Some(s) => format!("Did you mean '{}'? Available radial.axes_r: {:?}", s, avail),
@@ -342,8 +348,8 @@ fn validate_point_ref(
                     }
                 }
                 if let Some(t_axis) = extract_base_axis(t_val) {
-                    if t_axis.parse::<f64>().is_err() && !rg.axes_theta.contains_key(&t_axis) {
-                        let avail = sorted_keys(&rg.axes_theta);
+                    if t_axis.parse::<f64>().is_err() && !axes_theta.contains_key(&t_axis) {
+                        let avail = sorted_keys(&axes_theta);
                         let sug = suggest_closest(&t_axis, avail.iter().map(|s| s.as_str()));
                         let hint = match &sug {
                             Some(s) => format!("Did you mean '{}'? Available radial.axes_theta: {:?}", s, avail),
@@ -383,27 +389,108 @@ fn validate_point_ref(
 
         let a0 = extract_base_axis(&arr[0]);
         let a1 = extract_base_axis(&arr[1]);
+
+        if let Some(name) = radial_name {
+            let Some((_, axes_r, axes_theta)) = grids.merged_radial_named(name) else {
+                let mut avail: Vec<&str> = grids.radial_grids.keys().map(|s| s.as_str()).collect();
+                avail.sort();
+                let sug = suggest_closest(name, avail.iter().copied());
+                let hint = match &sug {
+                    Some(s) => format!("Did you mean '{}'? Available radial_grids: {:?}", s, avail),
+                    None => format!("Available radial_grids: {:?}", avail),
+                };
+                diags.push(
+                    Diagnostic::new(
+                        "E101_UNKNOWN_RADIAL_GRID",
+                        DiagnosticLevel::Error,
+                        Some(elem_tag.to_string()),
+                        "placement.radial".to_string(),
+                        format!("Named radial grid '{}' is not defined.", name),
+                        hint,
+                    )
+                    .with_suggestion(sug),
+                );
+                return;
+            };
+            if let Some(k0) = &a0 {
+                if k0.parse::<f64>().is_err() && !axes_r.contains_key(k0) {
+                    let avail = sorted_keys(&axes_r);
+                    let sug = suggest_closest(k0, avail.iter().map(|s| s.as_str()));
+                    diags.push(
+                        Diagnostic::new(
+                            "E101_UNKNOWN_GRID_AXIS",
+                            DiagnosticLevel::Error,
+                            Some(elem_tag.to_string()),
+                            format!("{}[0]", field),
+                            format!("Radial axis '{}' not found in radial_grids.{}.axes_r.", k0, name),
+                            format!("Available axes_r: {:?}", avail),
+                        )
+                        .with_suggestion(sug),
+                    );
+                }
+            }
+            if let Some(k1) = &a1 {
+                if k1.parse::<f64>().is_err() && !axes_theta.contains_key(k1) {
+                    let avail = sorted_keys(&axes_theta);
+                    let sug = suggest_closest(k1, avail.iter().map(|s| s.as_str()));
+                    diags.push(
+                        Diagnostic::new(
+                            "E101_UNKNOWN_GRID_AXIS",
+                            DiagnosticLevel::Error,
+                            Some(elem_tag.to_string()),
+                            format!("{}[1]", field),
+                            format!("Angle axis '{}' not found in radial_grids.{}.axes_theta.", k1, name),
+                            format!("Available axes_theta: {:?}", avail),
+                        )
+                        .with_suggestion(sug),
+                    );
+                }
+            }
+            return;
+        }
+
         let axes_x = grids.merged_axes_x();
         let axes_y = grids.merged_axes_y();
+        let merged_rad = grids.merged_radial();
 
-        let in_cart_x = a0.as_ref().map(|k| axes_x.contains_key(k)).unwrap_or(false);
-        let in_cart_y = a1.as_ref().map(|k| axes_y.contains_key(k)).unwrap_or(false);
-        let in_rad_r = grids
-            .radial
+        let in_cart_x = a0
             .as_ref()
-            .and_then(|rg| a0.as_ref().map(|k| rg.axes_r.contains_key(k)))
+            .map(|k| axes_x.contains_key(k) || is_decimal_numeric(k))
             .unwrap_or(false);
-        let in_rad_t = grids
-            .radial
+        let in_cart_y = a1
             .as_ref()
-            .and_then(|rg| a1.as_ref().map(|k| rg.axes_theta.contains_key(k)))
+            .map(|k| axes_y.contains_key(k) || is_decimal_numeric(k))
             .unwrap_or(false);
+        if in_cart_x && in_cart_y {
+            return;
+        }
+
+        let in_rad_r = merged_rad
+            .as_ref()
+            .and_then(|(_, ar, _)| a0.as_ref().map(|k| ar.contains_key(k)))
+            .unwrap_or(false);
+        let in_rad_t = merged_rad
+            .as_ref()
+            .and_then(|(_, _, at)| a1.as_ref().map(|k| at.contains_key(k)))
+            .unwrap_or(false);
+        let num_0 = a0.as_ref().map(|k| k.parse::<f64>().is_ok()).unwrap_or(false);
+        let num_1 = a1.as_ref().map(|k| k.parse::<f64>().is_ok()).unwrap_or(false);
+
+        if merged_rad.is_some()
+            && ((in_rad_r && in_rad_t)
+                || (!(in_cart_x || in_cart_y) && ((in_rad_r && num_1) || (num_0 && in_rad_t))))
+        {
+            return;
+        }
+
+        let axes_r_ref = merged_rad.as_ref().map(|(_, ar, _)| ar);
+        let axes_t_ref = merged_rad.as_ref().map(|(_, _, at)| at);
 
         if let Some(k0) = &a0 {
             if !in_cart_x && !in_rad_r {
                 let mut cands: Vec<String> = sorted_keys(&axes_x);
-                if let Some(rg) = &grids.radial {
-                    cands.extend(sorted_keys(&rg.axes_r));
+                if let Some(ar) = axes_r_ref {
+                    cands.extend(sorted_keys(ar));
                 }
                 let sug = suggest_closest(k0, cands.iter().map(|s| s.as_str()));
                 let prefix = sug
@@ -421,10 +508,8 @@ fn validate_point_ref(
                             "{}Available axes_x: {:?}{}",
                             prefix,
                             sorted_keys(&axes_x),
-                            grids
-                                .radial
-                                .as_ref()
-                                .map(|rg| format!(", radial.axes_r: {:?}", sorted_keys(&rg.axes_r)))
+                            axes_r_ref
+                                .map(|ar| format!(", radial.axes_r: {:?}", sorted_keys(ar)))
                                 .unwrap_or_default()
                         ),
                     )
@@ -435,8 +520,8 @@ fn validate_point_ref(
         if let Some(k1) = &a1 {
             if !in_cart_y && !in_rad_t {
                 let mut cands: Vec<String> = sorted_keys(&axes_y);
-                if let Some(rg) = &grids.radial {
-                    cands.extend(sorted_keys(&rg.axes_theta));
+                if let Some(at) = axes_t_ref {
+                    cands.extend(sorted_keys(at));
                 }
                 let sug = suggest_closest(k1, cands.iter().map(|s| s.as_str()));
                 let prefix = sug
@@ -454,10 +539,8 @@ fn validate_point_ref(
                             "{}Available axes_y: {:?}{}",
                             prefix,
                             sorted_keys(&axes_y),
-                            grids
-                                .radial
-                                .as_ref()
-                                .map(|rg| format!(", radial.axes_theta: {:?}", sorted_keys(&rg.axes_theta)))
+                            axes_t_ref
+                                .map(|at| format!(", radial.axes_theta: {:?}", sorted_keys(at)))
                                 .unwrap_or_default()
                         ),
                     )
@@ -466,6 +549,16 @@ fn validate_point_ref(
             }
         }
     }
+}
+
+fn validate_point_ref(
+    point_val: &serde_json::Value,
+    grids: &Grids,
+    elem_tag: &str,
+    field: &str,
+    diags: &mut Vec<Diagnostic>,
+) {
+    validate_point_ref_with_radial_name(point_val, grids, elem_tag, field, None, diags);
 }
 
 fn check_positive_dim(
@@ -630,9 +723,9 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
         manifest
     };
 
-    // 1. Validate Radial Grid radii >= 0
-    if let Some(rg) = &manifest.grids.radial {
-        for (axis, &r) in &rg.axes_r {
+    // 1. Validate Radial Grid radii >= 0 (including sub_grids)
+    if let Some((_, resolved_r, _)) = manifest.grids.merged_radial() {
+        for (axis, r) in resolved_r {
             if r < 0.0 {
                 diags.push(Diagnostic::new(
                     "E103_NEGATIVE_RADIUS",
@@ -646,7 +739,7 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
         }
     }
     for (grid_name, rg) in &manifest.grids.radial_grids {
-        for (axis, &r) in &rg.axes_r {
+        for (axis, r) in rg.resolved_axes_r(None) {
             if r < 0.0 {
                 diags.push(Diagnostic::new(
                     "E103_NEGATIVE_RADIUS",
@@ -1164,7 +1257,18 @@ pub fn validate_manifest_with_options(manifest: &ProjectManifest, strict: bool) 
                     ));
                 }
             }
-            _ => {}
+            _ => {
+                if let Some(g) = &placement.grid {
+                    validate_point_ref_with_radial_name(
+                        g,
+                        &manifest.grids,
+                        &tag,
+                        "placement.grid",
+                        placement.radial.as_deref(),
+                        &mut diags,
+                    );
+                }
+            }
         }
     }
 

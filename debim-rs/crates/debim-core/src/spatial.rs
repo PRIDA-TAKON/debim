@@ -547,18 +547,31 @@ pub fn resolve_grid_value(val: &serde_json::Value, grid_axes: &HashMap<String, f
     0.0
 }
 
+/// Resolves a polar (r, theta_deg) coordinate given origin and resolved axis maps into Cartesian [x, y] and angle (deg).
+pub fn resolve_radial_point_axes(
+    r_val: &serde_json::Value,
+    theta_val: &serde_json::Value,
+    origin: [f64; 2],
+    axes_r: &HashMap<String, f64>,
+    axes_theta: &HashMap<String, f64>,
+) -> ([f64; 2], f64) {
+    let r = resolve_grid_value(r_val, axes_r);
+    let theta_deg = resolve_grid_value(theta_val, axes_theta);
+    let theta_rad = theta_deg.to_radians();
+    let x = origin[0] + r * theta_rad.cos();
+    let y = origin[1] + r * theta_rad.sin();
+    ([x, y], theta_deg)
+}
+
 /// Resolves a polar (r, theta_deg) coordinate on a RadialGrid into Cartesian [x, y] and angle (deg).
 pub fn resolve_radial_point(
     r_val: &serde_json::Value,
     theta_val: &serde_json::Value,
     radial: &RadialGrid,
 ) -> ([f64; 2], f64) {
-    let r = resolve_grid_value(r_val, &radial.axes_r);
-    let theta_deg = resolve_grid_value(theta_val, &radial.axes_theta);
-    let theta_rad = theta_deg.to_radians();
-    let x = radial.origin[0] + r * theta_rad.cos();
-    let y = radial.origin[1] + r * theta_rad.sin();
-    ([x, y], theta_deg)
+    let axes_r = radial.resolved_axes_r(None);
+    let axes_theta = radial.resolved_axes_theta(None);
+    resolve_radial_point_axes(r_val, theta_val, radial.origin, &axes_r, &axes_theta)
 }
 
 /// Resolves a 2D point from either Cartesian [GX, GY] or Radial ({ r, theta, radial? } / [GR, GT]).
@@ -567,14 +580,14 @@ pub fn resolve_point2d_with_angle(point_val: &serde_json::Value, grids: &Grids) 
     // 1. Explicit object syntax: { "r": "R1", "theta": "T2" } or { "radial": "atrium", "r": "R1", "theta": "T2" }
     if let Some(obj) = point_val.as_object() {
         if let (Some(r_val), Some(theta_val)) = (obj.get("r"), obj.get("theta")) {
-            let target_radial = obj
-                .get("radial")
-                .and_then(|v| v.as_str())
-                .and_then(|name| grids.radial_grids.get(name))
-                .or(grids.radial.as_ref());
+            let target_radial = if let Some(name) = obj.get("radial").and_then(|v| v.as_str()) {
+                grids.merged_radial_named(name)
+            } else {
+                grids.merged_radial()
+            };
 
-            if let Some(rg) = target_radial {
-                let (pt, angle) = resolve_radial_point(r_val, theta_val, rg);
+            if let Some((origin, axes_r, axes_theta)) = target_radial {
+                let (pt, angle) = resolve_radial_point_axes(r_val, theta_val, origin, &axes_r, &axes_theta);
                 return (pt, Some(angle));
             } else {
                 // Allow pure numeric polar { r: 5.0, theta: 45.0 } around origin [0, 0]
@@ -591,7 +604,6 @@ pub fn resolve_point2d_with_angle(point_val: &serde_json::Value, grids: &Grids) 
             let axes_x = grids.merged_axes_x();
             let axes_y = grids.merged_axes_y();
 
-            // Check if this tuple matches a radial grid when not present in Cartesian axes
             let in_cartesian_x = extract_axis_name(&arr[0])
                 .map(|a| axes_x.contains_key(a))
                 .unwrap_or(false);
@@ -599,17 +611,17 @@ pub fn resolve_point2d_with_angle(point_val: &serde_json::Value, grids: &Grids) 
                 .map(|a| axes_y.contains_key(a))
                 .unwrap_or(false);
 
-            if !in_cartesian_x && !in_cartesian_y {
-                if let Some(rg) = &grids.radial {
+            if !(in_cartesian_x && in_cartesian_y) {
+                if let Some((origin, axes_r, axes_theta)) = grids.merged_radial() {
                     let in_radial_r = extract_axis_name(&arr[0])
-                        .map(|a| rg.axes_r.contains_key(a))
+                        .map(|a| axes_r.contains_key(a))
                         .unwrap_or(false);
                     let in_radial_t = extract_axis_name(&arr[1])
-                        .map(|a| rg.axes_theta.contains_key(a))
+                        .map(|a| axes_theta.contains_key(a))
                         .unwrap_or(false);
 
-                    if in_radial_r || in_radial_t {
-                        let (pt, angle) = resolve_radial_point(&arr[0], &arr[1], rg);
+                    if (in_radial_r && in_radial_t) || (!in_cartesian_x && !in_cartesian_y && (in_radial_r || in_radial_t)) {
+                        let (pt, angle) = resolve_radial_point_axes(&arr[0], &arr[1], origin, &axes_r, &axes_theta);
                         return (pt, Some(angle));
                     }
                 }
@@ -622,6 +634,25 @@ pub fn resolve_point2d_with_angle(point_val: &serde_json::Value, grids: &Grids) 
     }
 
     ([0.0, 0.0], None)
+}
+
+/// Resolves a 2D point with an optional explicit named radial grid override.
+pub fn resolve_point2d_with_radial_name(
+    point_val: &serde_json::Value,
+    grids: &Grids,
+    radial_name: Option<&str>,
+) -> ([f64; 2], Option<f64>) {
+    if let Some(name) = radial_name {
+        if let Some(arr) = point_val.as_array() {
+            if arr.len() >= 2 {
+                if let Some((origin, axes_r, axes_theta)) = grids.merged_radial_named(name) {
+                    let (pt, angle) = resolve_radial_point_axes(&arr[0], &arr[1], origin, &axes_r, &axes_theta);
+                    return (pt, Some(angle));
+                }
+            }
+        }
+    }
+    resolve_point2d_with_angle(point_val, grids)
 }
 
 /// Resolves a [GX, GY] or radial coordinate tuple into [x, y].
@@ -2025,7 +2056,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                             offset_z += *pz;
                         }
                     } else if let Some(g) = &p.grid {
-                        pos_xy = resolve_point2d(g, &manifest.grids);
+                        pos_xy = resolve_point2d_with_radial_name(g, &manifest.grids, p.radial.as_deref()).0;
                     }
                     pos_xy[0] += p.offset_x;
                     pos_xy[1] += p.offset_y;
@@ -2076,7 +2107,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                             offset_z += *pz;
                         }
                     } else if let Some(g) = &p.grid {
-                        pos_xy = resolve_point2d(g, &manifest.grids);
+                        pos_xy = resolve_point2d_with_radial_name(g, &manifest.grids, p.radial.as_deref()).0;
                     }
                     pos_xy[0] += p.offset_x;
                     pos_xy[1] += p.offset_y;
@@ -2123,7 +2154,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     } else if let Some(pos) = &p.position {
                         pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
                     } else if let Some(g) = &p.grid {
-                        pos_xy = resolve_point2d(g, &manifest.grids);
+                        pos_xy = resolve_point2d_with_radial_name(g, &manifest.grids, p.radial.as_deref()).0;
                     }
                     pos_xy[0] += p.offset_x;
                     pos_xy[1] += p.offset_y;
@@ -2168,7 +2199,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     if let Some(pos) = &p.position {
                         pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
                     } else if let Some(g) = &p.grid {
-                        pos_xy = resolve_point2d(g, &manifest.grids);
+                        pos_xy = resolve_point2d_with_radial_name(g, &manifest.grids, p.radial.as_deref()).0;
                     }
                     pos_xy[0] += p.offset_x;
                     pos_xy[1] += p.offset_y;
@@ -2322,7 +2353,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                             offset_z += *pz;
                         }
                     } else if let Some(g) = &p.grid {
-                        pos_xy = resolve_point2d(g, &manifest.grids);
+                        pos_xy = resolve_point2d_with_radial_name(g, &manifest.grids, p.radial.as_deref()).0;
                     }
                     pos_xy[0] += p.offset_x;
                     pos_xy[1] += p.offset_y;
@@ -3030,5 +3061,79 @@ elements:
         assert!(ir_json.contains("DOUBLE_PANEL_VERTICAL"));
         assert!(ir_json.contains("GUTTER-WEST"));
         assert!(ir_json.contains("KITCHEN_SINK"));
+    }
+
+    #[test]
+    fn test_radial_sub_grids_and_terminal_placement() {
+        let yaml = r#"
+project:
+  id: P-RAD-SUB
+  name: "Radial SubGrid & Terminal Test"
+spatial_structure:
+  storeys:
+    - { id: L1, name: Ground, elevation: 0.0, height: 3.5 }
+grids:
+  axes_x: { "1": 0.0, "2": 10.0 }
+  axes_y: { "A": 0.0, "B": 10.0 }
+  radial:
+    origin: [5.0, 5.0]
+    axes_r:
+      R1: 4.0
+    axes_theta:
+      G01: 0.0
+      G04: 90.0
+    sub_grids:
+      axes_r:
+        R1_NESTED: "R1 + 0.50"
+  sub_grids:
+    axes_r:
+      R1_WALL: "R1 + 0.075"
+      R_CONST: 2.0
+    axes_theta:
+      G04_OFF: "G04 + 2.5"
+elements:
+  - class: IfcDistributionBoard
+    tag: DB-RAD
+    placement: { grid: ["R1_WALL", "G01"], storey: L1, offset_z: 1.5 }
+  - class: IfcLightFixture
+    tag: LF-RAD
+    placement: { grid: ["R1 + 0.075", "G04 + 2.5"], storey: L1, offset_z: 3.0 }
+  - class: IfcOutlet
+    tag: OUT-RAD
+    placement: { grid: ["R1_NESTED", "G04_OFF"], storey: L1, offset_z: 0.3 }
+  - class: IfcSwitchingDevice
+    tag: SW-RAD
+    placement: { grid: ["R_CONST", "G04"], storey: L1, offset_z: 1.2, offset_x: 0.2 }
+  - class: IfcSensor
+    tag: SENS-RAD
+    placement: { grid: ["R1_WALL", "G04_OFF"], storey: L1, offset_z: 2.8 }
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).expect("parse yaml");
+        let report = crate::diagnostics::validate_manifest(&manifest);
+        assert!(report.valid, "Unexpected errors: {:?}", report.diagnostics);
+        assert_eq!(report.error_count, 0);
+
+        let resolved = resolve_manifest(&manifest);
+        let db = resolved.proxies.iter().find(|p| p.tag == "DB-RAD").unwrap();
+        assert!((db.position[0] - (5.0 + 4.075)).abs() < 1e-6);
+        assert!((db.position[1] - 5.0).abs() < 1e-6);
+        assert!((db.position[2] - 1.5).abs() < 1e-6);
+
+        let lf = resolved.proxies.iter().find(|p| p.tag == "LF-RAD").unwrap();
+        let rad_lf = 92.5_f64.to_radians();
+        assert!((lf.position[0] - (5.0 + 4.075 * rad_lf.cos())).abs() < 1e-6);
+        assert!((lf.position[1] - (5.0 + 4.075 * rad_lf.sin())).abs() < 1e-6);
+
+        let out = resolved.proxies.iter().find(|p| p.tag == "OUT-RAD").unwrap();
+        assert!((out.position[0] - (5.0 + 4.5 * rad_lf.cos())).abs() < 1e-6);
+        assert!((out.position[1] - (5.0 + 4.5 * rad_lf.sin())).abs() < 1e-6);
+
+        let sw = resolved.proxies.iter().find(|p| p.tag == "SW-RAD").unwrap();
+        assert!((sw.position[0] - 5.2).abs() < 1e-6);
+        assert!((sw.position[1] - 7.0).abs() < 1e-6);
+
+        let sens = resolved.proxies.iter().find(|p| p.tag == "SENS-RAD").unwrap();
+        assert!((sens.position[0] - (5.0 + 4.075 * rad_lf.cos())).abs() < 1e-6);
+        assert!((sens.position[1] - (5.0 + 4.075 * rad_lf.sin())).abs() < 1e-6);
     }
 }

@@ -3,7 +3,6 @@
 //! Emits clean, CAD-native, editable 2D architectural floor plans (1 storey = 1 `.dxf` file)
 //! with TrueType (`.ttf`) Thai/Unicode font support tailored for CADCraft and standard CAD editors.
 
-use crate::ast::RadialGrid;
 use crate::spatial::ResolvedManifest;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -463,11 +462,13 @@ pub fn compile_storey_to_dxf(
     }
 
     // Radial grids
-    if let Some(ref rg) = resolved.grids.radial {
-        emit_radial_grid(&mut entities, &mut hgen, &model_space_br_h, rg, u, grid_ext, &mut bbox);
+    if let Some((origin, axes_r, axes_theta)) = resolved.grids.merged_radial() {
+        emit_radial_grid(&mut entities, &mut hgen, &model_space_br_h, origin, &axes_r, &axes_theta, u, grid_ext, &mut bbox);
     }
     for rg in resolved.grids.radial_grids.values() {
-        emit_radial_grid(&mut entities, &mut hgen, &model_space_br_h, rg, u, grid_ext, &mut bbox);
+        let axes_r = rg.resolved_axes_r(None);
+        let axes_theta = rg.resolved_axes_theta(None);
+        emit_radial_grid(&mut entities, &mut hgen, &model_space_br_h, rg.origin, &axes_r, &axes_theta, u, grid_ext, &mut bbox);
     }
 
     // -----------------------------------------------------------------------
@@ -1721,16 +1722,18 @@ fn emit_radial_grid(
     entities: &mut String,
     hgen: &mut HandleGen,
     owner: &str,
-    rg: &RadialGrid,
+    origin: [f64; 2],
+    axes_r: &HashMap<String, f64>,
+    axes_theta: &HashMap<String, f64>,
     u: f64,
     ext: f64,
     bbox: &mut BBox2D,
 ) {
-    let ox = rg.origin[0] * u;
-    let oy = rg.origin[1] * u;
-    let max_r = rg.axes_r.values().copied().fold(0.0_f64, f64::max) * u;
+    let ox = origin[0] * u;
+    let oy = origin[1] * u;
+    let max_r = axes_r.values().copied().fold(0.0_f64, f64::max) * u;
 
-    for &r in rg.axes_r.values() {
+    for &r in axes_r.values() {
         let ru = r * u;
         if ru > 1e-6 {
             write_circle(entities, hgen, owner, "A-GRID", ox, oy, ru);
@@ -1738,7 +1741,7 @@ fn emit_radial_grid(
             bbox.include(ox + ru, oy + ru);
         }
     }
-    for &theta_deg in rg.axes_theta.values() {
+    for &theta_deg in axes_theta.values() {
         let rad = theta_deg.to_radians();
         let ex = ox + (max_r + ext) * rad.cos();
         let ey = oy + (max_r + ext) * rad.sin();

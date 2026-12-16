@@ -7,8 +7,8 @@ const COMPACT_AI_SCHEMA: &str = r#"# deBIM v2.0.0 — Compact AI Specification (
 - `spatial_structure`: `{ storeys: [ { id, name, elevation, height } ] }`
 - `grids`:
   - Cartesian: `axes_x: { "1": 0.0, "2": 4.0 }`, `axes_y: { "A": 0.0, "B": 4.0 }`
-  - Sub-grids (optional): `sub_grids: { axes_x: { "1A": "1 + 1.50" }, axes_y: { "B1": "B + 2.20" } }`
-  - Radial (optional): `radial: { origin: [0,0], axes_r: { R1: 5.0 }, axes_theta: { T0: 0.0 } }`
+  - Sub-grids (optional): `sub_grids: { axes_x: { "1A": "1 + 1.50" }, axes_y: { "B1": "B + 2.20" }, axes_r: { "R1_WALL": "R1 + 0.075" }, axes_theta: { "G04_OFF": "G04 + 2.5" } }`
+  - Radial (optional): `radial: { origin: [0,0], axes_r: { R1: 5.0 }, axes_theta: { T0: 0.0 }, sub_grids?: { axes_r, axes_theta } }`
   - Multi-zone radial (optional): `radial_grids: { zone_name: { origin, axes_r, axes_theta } }`
 - `materials`: `[ { id, name, category? } ]`
 - `components` (optional): `{ comp_id: { elements: [...] } }` — reusable parametric modules
@@ -99,7 +99,9 @@ pub fn execute_schema(format: &str) -> Result<(), String> {
                             "type": "object",
                             "properties": {
                                 "axes_x": { "type": "object" },
-                                "axes_y": { "type": "object" }
+                                "axes_y": { "type": "object" },
+                                "axes_r": { "type": "object" },
+                                "axes_theta": { "type": "object" }
                             }
                         },
                         "radial": { "type": "object" },

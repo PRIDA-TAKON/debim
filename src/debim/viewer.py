@@ -623,19 +623,30 @@ def generate_viewer_html(
             return None
         return {
             "origin": list(data.get("origin") or [0.0, 0.0]),
-            "axes_r": dict(data.get("axes_r") or {}),
-            "axes_theta": dict(data.get("axes_theta") or {}),
+            "axes_r": {str(k): float(v) for k, v in (data.get("axes_r") or {}).items()},
+            "axes_theta": {str(k): float(v) for k, v in (data.get("axes_theta") or {}).items()},
+            "sub_axes_r": {str(k): float(v) for k, v in (data.get("sub_axes_r") or {}).items()},
+            "sub_axes_theta": {str(k): float(v) for k, v in (data.get("sub_axes_theta") or {}).items()},
         }
 
-    raw_radial = getattr(resolved.manifest.grids, "radial", None)
-    raw_radial_grids = getattr(resolved.manifest.grids, "radial_grids", None) or {}
+    resolved_radial = getattr(resolved, "resolved_radial", None)
+    resolved_radial_grids = getattr(resolved, "resolved_radial_grids", None) or {}
+    if resolved_radial is None and not resolved_radial_grids:
+        raw_radial = getattr(resolved.manifest.grids, "radial", None)
+        raw_sub = getattr(resolved.manifest.grids, "sub_grids", None)
+        raw_radial_grids = getattr(resolved.manifest.grids, "radial_grids", None) or {}
+        if raw_radial is not None or raw_radial_grids or (raw_sub and (raw_sub.axes_r or raw_sub.axes_theta)):
+            _tmp_resolver = SpatialResolver(resolved.manifest)
+            resolved_radial = _tmp_resolver.radial_data
+            resolved_radial_grids = _tmp_resolver.radial_grids
+
     grids_data = {
         "axes_x": resolved.manifest.grids.axes_x,
         "axes_y": resolved.manifest.grids.axes_y,
-        "radial": _dump_radial_grid(raw_radial),
+        "radial": _dump_radial_grid(resolved_radial),
         "radial_grids": {
             str(name): dumped
-            for name, rg in raw_radial_grids.items()
+            for name, rg in resolved_radial_grids.items()
             if (dumped := _dump_radial_grid(rg)) is not None
         },
     }
@@ -4542,13 +4553,23 @@ def generate_viewer_html(
         const allX = mainX.length > 0 ? mainX.slice() : Object.values(axesXObj);
         const allY = mainY.length > 0 ? mainY.slice() : Object.values(axesYObj);
 
+        function _hasRadialAxes(rg) {{
+            if (!rg) return false;
+            return (
+                Object.keys(rg.axes_r || {{}}).length > 0 ||
+                Object.keys(rg.axes_theta || {{}}).length > 0 ||
+                Object.keys(rg.sub_axes_r || {{}}).length > 0 ||
+                Object.keys(rg.sub_axes_theta || {{}}).length > 0
+            );
+        }}
+
         const radialGridEntries = [];
-        if (sceneData.grids.radial && (Object.keys(sceneData.grids.radial.axes_r || {{}}).length > 0 || Object.keys(sceneData.grids.radial.axes_theta || {{}}).length > 0)) {{
+        if (_hasRadialAxes(sceneData.grids.radial)) {{
             radialGridEntries.push(["radial", sceneData.grids.radial]);
         }}
         if (sceneData.grids.radial_grids && typeof sceneData.grids.radial_grids === "object") {{
             Object.entries(sceneData.grids.radial_grids).forEach(([rName, rg]) => {{
-                if (rg && (Object.keys(rg.axes_r || {{}}).length > 0 || Object.keys(rg.axes_theta || {{}}).length > 0)) {{
+                if (_hasRadialAxes(rg)) {{
                     const key = (rName === "radial" && radialGridEntries.some(([n]) => n === "radial")) ? `radial:${{rName}}` : rName;
                     radialGridEntries.push([key, rg]);
                 }}
@@ -4558,7 +4579,10 @@ def generate_viewer_html(
         radialGridEntries.forEach(([_, rg]) => {{
             const ox = (rg.origin && Number(rg.origin[0])) || 0;
             const oy = (rg.origin && Number(rg.origin[1])) || 0;
-            const rVals = Object.values(rg.axes_r || {{}}).map(Number).filter(v => !isNaN(v));
+            const rVals = [
+                ...Object.values(rg.axes_r || {{}}),
+                ...Object.values(rg.sub_axes_r || {{}})
+            ].map(Number).filter(v => !isNaN(v));
             const maxR = rVals.length > 0 ? Math.max(...rVals) : 5.0;
             allX.push(ox - maxR, ox + maxR);
             allY.push(oy - maxR, oy + maxR);
@@ -4582,6 +4606,7 @@ def generate_viewer_html(
         const radialGridGroup = new THREE.Group();
         gridGroup.add(radialGridGroup);
         const radialGridGroups = {{}};
+        const radialSubGridGroups = {{}};
 
         const gridLineMat = new THREE.LineDashedMaterial({{
             color: 0x475569,
@@ -4633,7 +4658,7 @@ def generate_viewer_html(
             cartesianGridGroup.add(rightBubble);
         }});
 
-        // Radial Grids (Rings & Spokes)
+        // Radial Grids (Rings & Spokes + Sub-Grids)
         const radialRingMat = new THREE.LineDashedMaterial({{
             color: 0x38bdf8,
             dashSize: 0.8,
@@ -4646,71 +4671,107 @@ def generate_viewer_html(
             gapSize: 0.4,
             linewidth: 1
         }});
+        const radialSubRingMat = new THREE.LineDashedMaterial({{
+            color: 0x7dd3fc,
+            dashSize: 0.25,
+            gapSize: 0.25,
+            transparent: true,
+            opacity: 0.65,
+            linewidth: 1
+        }});
+        const radialSubSpokeMat = new THREE.LineDashedMaterial({{
+            color: 0xfdba74,
+            dashSize: 0.25,
+            gapSize: 0.25,
+            transparent: true,
+            opacity: 0.65,
+            linewidth: 1
+        }});
 
-        radialGridEntries.forEach(([setName, rg]) => {{
-            const rgGroup = new THREE.Group();
-            radialGridGroup.add(rgGroup);
-            radialGridGroups[setName] = rgGroup;
-
-            const ox = (rg.origin && Number(rg.origin[0])) || 0;
-            const oy = (rg.origin && Number(rg.origin[1])) || 0;
-            const axesR = rg.axes_r || {{}};
-            const axesTheta = rg.axes_theta || {{}};
-            const rVals = Object.values(axesR).map(Number).filter(v => !isNaN(v) && v > 0);
-            const maxR = rVals.length > 0 ? Math.max(...rVals) : 5.0;
-
-            // Rings (axes_r)
+        function drawRadialRings(targetGrp, ox, oy, axesMap, mat, bubbleColor, labelAngle, bubbleScale, zOffset) {{
             const ringSegments = 72;
-            const ringLabelAngle = Math.PI / 12; // 15 deg to avoid 0-deg spoke collision
-            Object.entries(axesR).forEach(([rName, rValRaw]) => {{
+            Object.entries(axesMap || {{}}).forEach(([rName, rValRaw]) => {{
                 const rVal = Number(rValRaw);
                 if (isNaN(rVal) || rVal <= 0) return;
                 const pts = [];
                 for (let i = 0; i <= ringSegments; i++) {{
                     const a = (i / ringSegments) * Math.PI * 2;
-                    pts.push(new THREE.Vector3(ox + rVal * Math.cos(a), oy + rVal * Math.sin(a), 0.01));
+                    pts.push(new THREE.Vector3(ox + rVal * Math.cos(a), oy + rVal * Math.sin(a), zOffset));
                 }}
                 const geom = new THREE.BufferGeometry().setFromPoints(pts);
-                const ringLine = new THREE.Line(geom, radialRingMat);
+                const ringLine = new THREE.Line(geom, mat);
                 ringLine.computeLineDistances();
-                rgGroup.add(ringLine);
+                targetGrp.add(ringLine);
 
-                const rBubble = makeGridSprite(rName, '#38bdf8');
+                const rBubble = makeGridSprite(rName, bubbleColor);
+                rBubble.scale.set(bubbleScale, bubbleScale, 1);
                 rBubble.position.set(
-                    ox + rVal * Math.cos(ringLabelAngle),
-                    oy + rVal * Math.sin(ringLabelAngle),
+                    ox + rVal * Math.cos(labelAngle),
+                    oy + rVal * Math.sin(labelAngle),
                     0.12
                 );
-                rgGroup.add(rBubble);
+                targetGrp.add(rBubble);
             }});
+        }}
 
-            // Spokes (axes_theta)
-            const spokeExtend = maxR + lineExtend;
-            const spokeBubbleDist = maxR + bubbleOffset;
-            Object.entries(axesTheta).forEach(([tName, degRaw]) => {{
+        function drawRadialSpokes(targetGrp, ox, oy, axesMap, spokeExtend, spokeBubbleDist, mat, bubbleColor, bubbleScale, zOffset) {{
+            Object.entries(axesMap || {{}}).forEach(([tName, degRaw]) => {{
                 const deg = Number(degRaw);
                 if (isNaN(deg)) return;
                 const rad = deg * Math.PI / 180;
                 const cosA = Math.cos(rad);
                 const sinA = Math.sin(rad);
                 const pts = [
-                    new THREE.Vector3(ox, oy, 0.01),
-                    new THREE.Vector3(ox + spokeExtend * cosA, oy + spokeExtend * sinA, 0.01)
+                    new THREE.Vector3(ox, oy, zOffset),
+                    new THREE.Vector3(ox + spokeExtend * cosA, oy + spokeExtend * sinA, zOffset)
                 ];
                 const geom = new THREE.BufferGeometry().setFromPoints(pts);
-                const spokeLine = new THREE.Line(geom, radialSpokeMat);
+                const spokeLine = new THREE.Line(geom, mat);
                 spokeLine.computeLineDistances();
-                rgGroup.add(spokeLine);
+                targetGrp.add(spokeLine);
 
                 const degLabel = Number.isInteger(deg) ? `${{deg}}°` : `${{deg.toFixed(1)}}°`;
-                const tBubble = makeGridSprite(tName, '#fb923c', degLabel);
+                const tBubble = makeGridSprite(tName, bubbleColor, degLabel);
+                tBubble.scale.set(bubbleScale, bubbleScale, 1);
                 tBubble.position.set(
                     ox + spokeBubbleDist * cosA,
                     oy + spokeBubbleDist * sinA,
                     0.12
                 );
-                rgGroup.add(tBubble);
+                targetGrp.add(tBubble);
             }});
+        }}
+
+        radialGridEntries.forEach(([setName, rg]) => {{
+            const rgGroup = new THREE.Group();
+            radialGridGroup.add(rgGroup);
+            radialGridGroups[setName] = rgGroup;
+
+            const subRgGroup = new THREE.Group();
+            rgGroup.add(subRgGroup);
+            radialSubGridGroups[setName] = subRgGroup;
+
+            const ox = (rg.origin && Number(rg.origin[0])) || 0;
+            const oy = (rg.origin && Number(rg.origin[1])) || 0;
+            const axesR = rg.axes_r || {{}};
+            const axesTheta = rg.axes_theta || {{}};
+            const subAxesR = rg.sub_axes_r || {{}};
+            const subAxesTheta = rg.sub_axes_theta || {{}};
+            const rVals = [
+                ...Object.values(axesR),
+                ...Object.values(subAxesR)
+            ].map(Number).filter(v => !isNaN(v) && v > 0);
+            const maxR = rVals.length > 0 ? Math.max(...rVals) : 5.0;
+
+            // Main Rings & Sub-Grid Rings
+            drawRadialRings(rgGroup, ox, oy, axesR, radialRingMat, '#38bdf8', Math.PI / 12, 0.8, 0.01);
+            drawRadialRings(subRgGroup, ox, oy, subAxesR, radialSubRingMat, '#7dd3fc', Math.PI / 6, 0.55, 0.015);
+
+            // Main Spokes & Sub-Grid Spokes
+            const spokeExtend = maxR + lineExtend;
+            const spokeBubbleDist = maxR + bubbleOffset;
+            drawRadialSpokes(rgGroup, ox, oy, axesTheta, spokeExtend, spokeBubbleDist, radialSpokeMat, '#fb923c', 0.8, 0.01);
+            drawRadialSpokes(subRgGroup, ox, oy, subAxesTheta, spokeExtend, spokeBubbleDist + 0.35, radialSubSpokeMat, '#fdba74', 0.55, 0.015);
         }});
 
         const axesHelper = new THREE.AxesHelper(2.5);
@@ -5818,11 +5879,24 @@ def generate_viewer_html(
                 gridsNode.count++;
             }}
             Object.keys(radialGridGroups).forEach(rName => {{
+                const subGrp = radialSubGridGroups[rName];
+                const rChildren = {{}};
+                if (subGrp && subGrp.children.length > 0) {{
+                    rChildren["sub_grids"] = {{
+                        name: "sub_grids",
+                        path: "general/grids/" + rName + "/sub_grids",
+                        children: {{}},
+                        count: 1,
+                        checked: true,
+                        expanded: true,
+                        objects: []
+                    }};
+                }}
                 gridsNode.children[rName] = {{
                     name: rName,
                     path: "general/grids/" + rName,
-                    children: {{}},
-                    count: 1,
+                    children: rChildren,
+                    count: 1 + Object.keys(rChildren).length,
                     checked: true,
                     expanded: true,
                     objects: []
@@ -5941,6 +6015,9 @@ def generate_viewer_html(
                 Object.entries(radialGridGroups).forEach(([rName, rgGroup]) => {{
                     if (gridsNode.children[rName]) {{
                         rgGroup.visible = gridsChecked && gridsNode.children[rName].checked;
+                        if (radialSubGridGroups[rName] && gridsNode.children[rName].children["sub_grids"]) {{
+                            radialSubGridGroups[rName].visible = rgGroup.visible && gridsNode.children[rName].children["sub_grids"].checked;
+                        }}
                     }}
                 }});
             }}

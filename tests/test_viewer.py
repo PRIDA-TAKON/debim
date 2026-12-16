@@ -353,3 +353,70 @@ elements: []
     assert '"radial": {"origin": [0.0, 0.0]' in content or '"radial":' in content
     assert "cartesianGridGroup" in content
     assert "radialGridGroup" in content
+
+
+def test_viewer_radial_sub_grids_payload_and_distinct_styling(tmp_path: Path):
+    import json
+    import re
+    import pytest
+
+    manifest_path = tmp_path / "radial_sub_grids.debim"
+    manifest_path.write_text(
+        """
+project:
+  id: PROJ-RADIAL-SUBGRID-VIEWER
+  name: Radial SubGrid Viewer Test
+spatial_structure:
+  storeys:
+    - id: L1
+      name: Ground
+      elevation: 0.0
+      height: 3.5
+grids:
+  radial:
+    origin: [1.0, 2.0]
+    axes_r:
+      R1: 4.0
+    axes_theta:
+      G01: 0.0
+      G04: 90.0
+  sub_grids:
+    axes_r:
+      R1_WALL: "R1 + 0.075"
+    axes_theta:
+      G04_OFF: "G04 + 2.5"
+materials:
+  - id: ELEC
+    name: Electrical
+    category: electrical
+elements:
+  - class: IfcLightFixture
+    tag: LF-SUB
+    material: ELEC
+    placement:
+      grid: ["R1_WALL", "G04_OFF"]
+      storey: L1
+      offset_z: 3.0
+""",
+        encoding="utf-8",
+    )
+
+    html = generate_viewer_html(manifest_path)
+
+    m = re.search(r"const sceneData = (\{.*?\});\s*\n", html, re.DOTALL)
+    assert m is not None, "Could not locate embedded sceneData JSON"
+    scene_data = json.loads(m.group(1))
+    rad = scene_data["grids"]["radial"]
+    assert rad["origin"] == [1.0, 2.0]
+    assert rad["axes_r"] == {"R1": 4.0}
+    assert rad["axes_theta"] == {"G01": 0.0, "G04": 90.0}
+    assert rad["sub_axes_r"]["R1_WALL"] == pytest.approx(4.075)
+    assert rad["sub_axes_theta"]["G04_OFF"] == pytest.approx(92.5)
+
+    # Distinct radial sub-grid Three.js materials and layer explorer sub-group
+    assert "radialSubRingMat" in html
+    assert "radialSubSpokeMat" in html
+    assert "radialSubGridGroups" in html
+    assert "drawRadialRings(subRgGroup" in html
+    assert "drawRadialSpokes(subRgGroup" in html
+    assert 'path: "general/grids/" + rName + "/sub_grids"' in html

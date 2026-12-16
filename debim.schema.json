@@ -2784,6 +2784,18 @@
           ],
           "default": null,
           "title": "Inclination Angle"
+        },
+        "rotation_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rotation Deg"
         }
       },
       "title": "ColumnPlacement",
@@ -3005,6 +3017,31 @@
           ],
           "default": null,
           "title": "Boundary"
+        },
+        "boundary_points": {
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Boundary Points"
         },
         "storey": {
           "title": "Storey",
@@ -10812,6 +10849,11 @@
           ],
           "default": null
         },
+        "gangs": {
+          "default": 1,
+          "title": "Gangs",
+          "type": "integer"
+        },
         "ports": {
           "anyOf": [
             {
@@ -13385,6 +13427,71 @@
           "default": null,
           "description": "Wall height in meters. Anchor: BOTTOM-START-CENTERLINE (inherits storey height if omitted)",
           "title": "Height"
+        },
+        "height_start": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional wall height at start_point (s=0) for sloped walls.",
+          "title": "Height Start"
+        },
+        "height_end": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional wall height at end_point (s=length) for sloped walls.",
+          "title": "Height End"
+        },
+        "top_profile": {
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional piecewise-linear wall top profile [(s, height), ...] along wall length (0..length).",
+          "title": "Top Profile"
+        },
+        "clip_to_roof": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional IfcRoof tag to automatically trim the wall top profile against roof planes.",
+          "title": "Clip To Roof"
         },
         "placement": {
           "$ref": "#/$defs/WallPlacement"
@@ -16312,11 +16419,27 @@
               "type": "array"
             },
             {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
               "type": "null"
             }
           ],
           "default": null,
           "title": "Grid"
+        },
+        "radial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Radial"
         },
         "position": {
           "anyOf": [
@@ -16470,17 +16593,42 @@
         },
         "axes_r": {
           "additionalProperties": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "title": "Axes R",
           "type": "object"
         },
         "axes_theta": {
           "additionalProperties": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "title": "Axes Theta",
           "type": "object"
+        },
+        "sub_grids": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SubGrids"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "title": "RadialGrid",
@@ -17619,6 +17767,67 @@
       "title": "RoofFramingConfig",
       "type": "object"
     },
+    "RoofOverhang": {
+      "additionalProperties": false,
+      "description": "Per-edge eave overhang distances in meters.\n\nEdge mapping in world XY coordinates:\n- ``front`` / ``south`` / ``min_y``: ``-Y`` edge\n- ``rear`` / ``back`` / ``north`` / ``max_y``: ``+Y`` edge\n- ``left`` / ``west`` / ``min_x``: ``-X`` edge\n- ``right`` / ``east`` / ``max_x``: ``+X`` edge",
+      "properties": {
+        "front": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Front"
+        },
+        "rear": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rear"
+        },
+        "left": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Left"
+        },
+        "right": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Right"
+        },
+        "default": {
+          "type": "number",
+          "default": 0.0,
+          "title": "Default"
+        }
+      },
+      "title": "RoofOverhang",
+      "type": "object"
+    },
     "RoofPlacement": {
       "properties": {
         "boundary": {
@@ -17648,9 +17857,16 @@
           "type": "number"
         },
         "overhang": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/RoofOverhang"
+            }
+          ],
           "default": 1.0,
-          "title": "Overhang",
-          "type": "number"
+          "title": "Overhang"
         },
         "ridge_orientation": {
           "default": "X",
@@ -19172,6 +19388,34 @@
           },
           "title": "Axes Y",
           "type": "object"
+        },
+        "axes_r": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Axes R",
+          "type": "object"
+        },
+        "axes_theta": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Axes Theta",
+          "type": "object"
         }
       },
       "title": "SubGrids",
@@ -19345,11 +19589,27 @@
               "type": "array"
             },
             {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
               "type": "null"
             }
           ],
           "default": null,
           "title": "Grid"
+        },
+        "radial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Radial"
         },
         "position": {
           "anyOf": [
