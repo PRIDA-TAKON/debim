@@ -2886,6 +2886,33 @@ def cmd_draw_benchmark_vqa(args):
         sys.exit(1)
 
 
+def cmd_frame(args):
+    """Generate radial or orthogonal grid framing for roof/floor slabs."""
+    import yaml
+    from debim.framing_gen import apply_framing_to_manifest
+
+    manifest_path = _resolve_manifest(args)
+    data = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+    updated, counts = apply_framing_to_manifest(
+        data,
+        target=args.target,
+        floor_mode=args.floor_mode,
+        roof_mode=args.roof_mode,
+        floor_tag=args.floor_tag,
+        roof_tag=args.roof_tag,
+        material_id=args.material,
+        spacing=args.spacing,
+        width=args.width,
+        depth=args.depth,
+    )
+    out_path = Path(args.output) if args.output else manifest_path
+    out_path.write_text(
+        yaml.safe_dump(updated, allow_unicode=True, sort_keys=False, default_flow_style=None),
+        encoding="utf-8",
+    )
+    print(f"Generated framing -> {out_path} (roof={counts['roof']}, floor={counts['floor']})")
+
+
 def cmd_spec_build(args):
     manifest = _resolve_manifest(args)
     specs = Path(args.specs) if args.specs else None
@@ -4112,6 +4139,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_draw_bench.add_argument("--rpm", type=int, default=60, help="Requests per minute rate limit")
     p_draw_bench.add_argument("--tpm", type=int, default=65000, help="Tokens per minute budget limit")
     p_draw_bench.set_defaults(func=cmd_draw_benchmark_vqa)
+
+    # frame
+    p_frame = subparsers.add_parser("frame", help="Generate radial or orthogonal grid timber/steel framing for slabs and roofs")
+    _add_manifest_args(p_frame)
+    p_frame.add_argument("-o", "--output", help="Output .debim file path (defaults to overwriting input)")
+    p_frame.add_argument("--target", choices=["roof", "floor", "both"], default="both", help="Which slab(s) to frame")
+    p_frame.add_argument("--floor-mode", choices=["radial", "grid"], default="radial", help="Floor framing pattern")
+    p_frame.add_argument("--roof-mode", choices=["radial", "grid"], default="radial", help="Roof framing pattern")
+    p_frame.add_argument("--floor-tag", default="SPACE-1-FLOOR", help="Target floor slab tag")
+    p_frame.add_argument("--roof-tag", default="SPACE-3-ROOF", help="Target roof slab tag")
+    p_frame.add_argument("--material", default="TIMBER_FRAMING_50X100", help="Material ID for framing beams")
+    p_frame.add_argument("--spacing", type=float, default=0.60, help="Grid joist spacing in meters (for grid mode)")
+    p_frame.add_argument("--width", type=float, default=0.05, help="Framing member width in meters")
+    p_frame.add_argument("--depth", type=float, default=0.10, help="Framing member depth in meters")
+    p_frame.set_defaults(func=cmd_frame)
 
     # spec
     p_spec = subparsers.add_parser("spec", help="Material specification management & auditing")

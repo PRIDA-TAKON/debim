@@ -696,6 +696,7 @@ def generate_viewer_html(
             "class": "IfcColumn",
             "material": col.element.material,
             "position": [cx, cy, cz],
+            "rotation_z": math.radians(getattr(getattr(col.element, "placement", None), "rotation_deg", None) or 0.0),
             "direction_vector_3d": col.direction_vector_3d,
             "dimensions": dim,
             "color": "#808080",
@@ -790,7 +791,7 @@ def generate_viewer_html(
                     ey += uy * ext_e
                     dim = dict(dim)
                     dim["length"] = math.hypot(ex - sx, ey - sy)
-                else:
+                elif getattr(beam.element, "structural", True):
                     trim_s = _column_trim(beam.start_point, ux, uy, b_depth)
                     trim_e = _column_trim(beam.end_point, ux, uy, b_depth)
             cx = (sx + ex) / 2.0
@@ -1289,7 +1290,7 @@ def generate_viewer_html(
                 "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
             }
         elif is_curved:
-            from debim.geometry.arc import ArcGeometry, arc_wall_footprint
+            from debim.geometry.arc import ArcGeometry, arc_wall_footprint, sample_arc_points
             arc = ArcGeometry(
                 center=wall.arc_center,
                 radius=wall.arc_radius,
@@ -1299,23 +1300,62 @@ def generate_viewer_html(
                 arc_length=wall.length,
                 segments=wall.arc_segments,
             )
-            footprint = [[round(px, 5), round(py, 5)] for px, py in arc_wall_footprint(arc, wall.thickness)]
-            wall_dict = {
-                "tag": wall.tag,
-                "class": "IfcWall",
-                "material": wall.element.material,
-                "position": [0.0, 0.0, wall.start_point[2]],
-                "rotation": [0, 0, 0],
-                "dimensions": {
-                    "length": wall.length,
-                    "thickness": wall.thickness,
-                    "height": wall.height,
-                    "footprint": footprint,
-                },
-                "color": "#00FFFF" if is_glass else "#D3D3D3",
-                "layer": wall.layer,
-                "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
-            }
+            wall_layers = getattr(wall.element, "layers", None) or []
+            if wall_layers and not is_glass:
+                total_lt = sum(float(wl.thickness) for wl in wall_layers)
+                cursor = -0.5 * total_lt
+                layer_colors = {
+                    "finish": "#C68B59",
+                    "substrate": "#D8C3A5",
+                    "structure": "#A47148",
+                    "insulation": "#F6E58D",
+                    "membrane": "#7ED6DF",
+                }
+                for l_idx, wl in enumerate(wall_layers):
+                    lt = float(wl.thickness)
+                    mid_off = cursor + 0.5 * lt
+                    cursor += lt
+                    outer_pts = sample_arc_points(arc, segments=wall.arc_segments, radius_offset=mid_off + 0.5 * lt)
+                    inner_pts = sample_arc_points(arc, segments=wall.arc_segments, radius_offset=mid_off - 0.5 * lt)
+                    inner_pts.reverse()
+                    l_footprint = [[round(px, 5), round(py, 5)] for px, py in (outer_pts + inner_pts)]
+                    fn = wl.function or "structure"
+                    elements_data.append({
+                        "tag": f"{wall.tag}__L{l_idx + 1}",
+                        "name": wl.name or wl.material,
+                        "class": "IfcWall",
+                        "material": wl.material,
+                        "position": [0.0, 0.0, wall.start_point[2]],
+                        "rotation": [0, 0, 0],
+                        "dimensions": {
+                            "length": wall.length,
+                            "thickness": lt,
+                            "height": wall.height,
+                            "footprint": l_footprint,
+                        },
+                        "color": layer_colors.get(fn, "#D3D3D3"),
+                        "layer": f"{wall.layer}/{fn}",
+                        "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
+                    })
+                wall_dict = None
+            else:
+                footprint = [[round(px, 5), round(py, 5)] for px, py in arc_wall_footprint(arc, wall.thickness)]
+                wall_dict = {
+                    "tag": wall.tag,
+                    "class": "IfcWall",
+                    "material": wall.element.material,
+                    "position": [0.0, 0.0, wall.start_point[2]],
+                    "rotation": [0, 0, 0],
+                    "dimensions": {
+                        "length": wall.length,
+                        "thickness": wall.thickness,
+                        "height": wall.height,
+                        "footprint": footprint,
+                    },
+                    "color": "#00FFFF" if is_glass else "#D3D3D3",
+                    "layer": wall.layer,
+                    "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
+                }
         else:
             start_ext, end_ext = wall_joins.get(w_idx, (0.0, 0.0))
             eff_len = wall.length + start_ext + end_ext
@@ -1341,29 +1381,68 @@ def generate_viewer_html(
                         "height": round(ch.height, 4),
                         "sill": round(sill_z, 4),
                     })
-            wall_dims = {
-                "length": round(eff_len, 5),
-                "thickness": wall.thickness,
-                "height": wall.height,
-            }
-            if openings:
-                wall_dims["openings"] = openings
-            wall_dict = {
-                "tag": wall.tag,
-                "class": "IfcWall",
-                "material": wall.element.material,
-                "position": [adj_cx, adj_cy, cz],
-                "rotation": [0, 0, angle],
-                "dimensions": wall_dims,
-                "color": "#00FFFF" if is_glass else "#D3D3D3",
-                "layer": wall.layer,
-                "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
-            }
-        if is_glass:
-            wall_dict["transparent"] = True
-            wall_dict["opacity"] = 0.35
+            wall_layers = getattr(wall.element, "layers", None) or []
+            if wall_layers and not is_glass:
+                total_lt = sum(float(wl.thickness) for wl in wall_layers)
+                cursor = -0.5 * total_lt
+                nx_w, ny_w = -uy_w, ux_w
+                layer_colors = {
+                    "finish": "#C68B59",
+                    "substrate": "#D8C3A5",
+                    "structure": "#A47148",
+                    "insulation": "#F6E58D",
+                    "membrane": "#7ED6DF",
+                }
+                for l_idx, wl in enumerate(wall_layers):
+                    lt = float(wl.thickness)
+                    mid_off = cursor + 0.5 * lt
+                    cursor += lt
+                    l_dims = {
+                        "length": round(eff_len, 5),
+                        "thickness": lt,
+                        "height": wall.height,
+                    }
+                    if openings:
+                        l_dims["openings"] = openings
+                    fn = wl.function or "structure"
+                    elements_data.append({
+                        "tag": f"{wall.tag}__L{l_idx + 1}",
+                        "name": wl.name or wl.material,
+                        "class": "IfcWall",
+                        "material": wl.material,
+                        "position": [adj_cx + nx_w * mid_off, adj_cy + ny_w * mid_off, cz],
+                        "rotation": [0, 0, angle],
+                        "dimensions": l_dims,
+                        "color": layer_colors.get(fn, "#D3D3D3"),
+                        "layer": f"{wall.layer}/{fn}",
+                        "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
+                    })
+                wall_dict = None
+            else:
+                wall_dims = {
+                    "length": round(eff_len, 5),
+                    "thickness": wall.thickness,
+                    "height": wall.height,
+                }
+                if openings:
+                    wall_dims["openings"] = openings
+                wall_dict = {
+                    "tag": wall.tag,
+                    "class": "IfcWall",
+                    "material": wall.element.material,
+                    "position": [adj_cx, adj_cy, cz],
+                    "rotation": [0, 0, angle],
+                    "dimensions": wall_dims,
+                    "color": "#00FFFF" if is_glass else "#D3D3D3",
+                    "layer": wall.layer,
+                    "storey": getattr(getattr(wall.element, "placement", None), "storey", None),
+                }
+        if wall_dict is not None:
+            if is_glass:
+                wall_dict["transparent"] = True
+                wall_dict["opacity"] = 0.35
 
-        elements_data.append(wall_dict)
+            elements_data.append(wall_dict)
 
         for child in wall.children:
             if isinstance(child, ResolvedDoor):
@@ -5208,6 +5287,7 @@ def generate_viewer_html(
                     const defaultDir = new THREE.Vector3(0, 0, 1);
                     const q = new THREE.Quaternion().setFromUnitVectors(defaultDir, dir);
                     mesh.quaternion.copy(q);
+                    if (data.rotation_z) {{ mesh.rotateZ(data.rotation_z); }}
                 }} else if (data.class === "IfcBeam" || data.class === "IfcMember" || data.class === "IfcRoofFraming" || data.class === "IfcFasciaBoard" || data.class === "IfcRamp") {{
                     const defaultDir = new THREE.Vector3(1, 0, 0);
                     const q = new THREE.Quaternion().setFromUnitVectors(defaultDir, dir);

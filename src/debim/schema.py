@@ -699,6 +699,7 @@ class ColumnPlacement(BaseModel):
     offset_x: Optional[float] = 0.0
     offset_y: Optional[float] = 0.0
     inclination_angle: Optional[float] = None
+    rotation_deg: Optional[float] = None
 
     @field_validator("grid", "top_grid", mode="before")
     @classmethod
