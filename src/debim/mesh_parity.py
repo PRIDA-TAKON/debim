@@ -799,12 +799,12 @@ def compare_3way_ifc_html(
                 global_id=o_st.global_id,
             )
 
-    # Pass 1: Direct tag match or alt_name match
+    # Pass 1: Direct tag match or alt_name match (allow merging multiple orig CAD IDs sharing same Name)
     for o_tag, o_st in orig_map.items():
-        if o_tag in derived_by_tag and o_tag not in claimed_derived:
+        if o_tag in derived_by_tag:
             claimed_derived.add(o_tag)
             _add_rekeyed(o_tag, o_st)
-        elif o_st.alt_name and o_st.alt_name in derived_by_tag and o_st.alt_name not in claimed_derived:
+        elif o_st.alt_name and o_st.alt_name in derived_by_tag:
             claimed_derived.add(o_st.alt_name)
             _add_rekeyed(o_st.alt_name, o_st)
         else:
