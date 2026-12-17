@@ -411,14 +411,26 @@ pub struct ResolvedProxy {
     pub fixture_name_th: Option<String>,
     #[serde(default)]
     pub rotation_deg: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<([f64; 3], f64, f64, f64)>,
+}
+
+fn default_pipe_class() -> String {
+    "IfcPipeSegment".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedPipeSegment {
     pub tag: String,
+    #[serde(default = "default_pipe_class")]
+    pub class: String,
     pub storey: String,
     pub system_type: String,
     pub nominal_diameter: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
     pub length: f64,
     pub slope: f64,
     pub start_point: [f64; 3],
@@ -2127,17 +2139,97 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 } else {
                     width * depth
                 };
+                let footing_bottom_z = storey_elev + offset_z - thickness;
                 resolved.footings.push(ResolvedFooting {
-                    tag,
+                    tag: tag.clone(),
                     storey: storey_id.to_string(),
                     boundary,
-                    position: [pos_xy[0], pos_xy[1], storey_elev + offset_z - thickness],
+                    position: [pos_xy[0], pos_xy[1], footing_bottom_z],
                     width,
                     depth,
                     thickness,
                     area,
-                    material,
+                    material: material.clone(),
                 });
+                if let Some(piles) = &elem.piles {
+                    if piles.count > 0 {
+                        let p_count = piles.count;
+                        let p_len = if piles.length > 0.0 { piles.length } else { 6.0 };
+                        let p_dim = piles
+                            .profile
+                            .as_ref()
+                            .and_then(|pr| pr.dimension.or(pr.diameter).or(pr.width))
+                            .unwrap_or(0.15);
+                        let p_mat = piles.material.clone().unwrap_or(material);
+                        let spacing = piles.spacing.unwrap_or_else(|| (p_dim * 3.0).max(0.50));
+                        let half_s = spacing * 0.5;
+                        let mut offsets: Vec<[f64; 2]> = Vec::with_capacity(p_count);
+                        match p_count {
+                            1 => offsets.push([0.0, 0.0]),
+                            2 => {
+                                offsets.push([0.0, -half_s]);
+                                offsets.push([0.0, half_s]);
+                            }
+                            3 => {
+                                let r = spacing / 3.0_f64.sqrt();
+                                offsets.push([0.0, r]);
+                                offsets.push([-half_s, -r * 0.5]);
+                                offsets.push([half_s, -r * 0.5]);
+                            }
+                            4 => {
+                                offsets.push([-half_s, -half_s]);
+                                offsets.push([half_s, -half_s]);
+                                offsets.push([-half_s, half_s]);
+                                offsets.push([half_s, half_s]);
+                            }
+                            5 => {
+                                offsets.push([-half_s, -half_s]);
+                                offsets.push([half_s, -half_s]);
+                                offsets.push([-half_s, half_s]);
+                                offsets.push([half_s, half_s]);
+                                offsets.push([0.0, 0.0]);
+                            }
+                            6 => {
+                                offsets.push([-half_s, -spacing]);
+                                offsets.push([-half_s, 0.0]);
+                                offsets.push([-half_s, spacing]);
+                                offsets.push([half_s, -spacing]);
+                                offsets.push([half_s, 0.0]);
+                                offsets.push([half_s, spacing]);
+                            }
+                            _ => {
+                                let radius = spacing * 0.75;
+                                for i in 0..p_count {
+                                    let angle = 2.0 * std::f64::consts::PI * (i as f64) / (p_count as f64);
+                                    offsets.push([radius * angle.cos(), radius * angle.sin()]);
+                                }
+                            }
+                        }
+                        let pile_base_z = footing_bottom_z - p_len;
+                        for (idx, [ox, oy]) in offsets.into_iter().enumerate() {
+                            let p_tag = format!("{}-P{}", tag, idx + 1);
+                            resolved.proxies.push(ResolvedProxy {
+                                tag: p_tag.clone(),
+                                name: p_tag,
+                                class: "IfcPile".to_string(),
+                                storey: storey_id.to_string(),
+                                boundary: Vec::new(),
+                                position: [pos_xy[0] + ox, pos_xy[1] + oy, pile_base_z],
+                                width: p_dim,
+                                depth: p_dim,
+                                height: p_len,
+                                elevation: pile_base_z,
+                                thickness: p_dim,
+                                material: p_mat.clone(),
+                                predefined_type: Some("DRIVEN".to_string()),
+                                fixture_type: None,
+                                fixture_name_th: None,
+                                rotation_deg: 0.0,
+                                parts: Vec::new(),
+                            });
+                        }
+                    }
+                }
             }
             "IfcCovering" => {
                 let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
@@ -2221,7 +2313,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     operation_type: elem.operation_type.clone(),
                 });
             }
-            "IfcPipeSegment" => {
+            "IfcPipeSegment" | "IfcDuctSegment" => {
                 let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
                 let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
                 let mut waypoints: Vec<[f64; 3]> = Vec::new();
@@ -2293,22 +2385,40 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         (dx * dx + dy * dy + dz * dz).sqrt()
                     })
                     .sum();
+                let is_duct = elem.class == "IfcDuctSegment";
                 let sys_type = elem
                     .system_type
                     .clone()
-                    .unwrap_or_else(|| "COLD_WATER".to_string());
+                    .unwrap_or_else(|| if is_duct { "EXHAUST_AIR" } else { "COLD_WATER" }.to_string());
                 let diam = elem
                     .nominal_diameter
                     .or_else(|| elem.profile.as_ref().and_then(|pr| pr.diameter))
-                    .unwrap_or(0.05);
+                    .unwrap_or(if is_duct { 0.0 } else { 0.05 });
+                let duct_w = if is_duct {
+                    elem.width
+                        .or_else(|| elem.dimensions.as_ref().and_then(|d| d.width))
+                        .or_else(|| elem.profile.as_ref().and_then(|pr| pr.width))
+                } else {
+                    None
+                };
+                let duct_h = if is_duct {
+                    elem.height
+                        .or_else(|| elem.dimensions.as_ref().and_then(|d| d.height))
+                        .or_else(|| elem.profile.as_ref().and_then(|pr| pr.depth))
+                } else {
+                    None
+                };
                 let color = mep_pipe_color(&sys_type).to_string();
                 let start_point = *waypoints.first().unwrap_or(&[0.0, 0.0, storey_elev]);
                 let end_point = *waypoints.last().unwrap_or(&[0.0, 0.0, storey_elev]);
                 resolved.pipes.push(ResolvedPipeSegment {
                     tag,
+                    class: elem.class.clone(),
                     storey: storey_id.to_string(),
                     system_type: sys_type,
                     nominal_diameter: diam,
+                    width: duct_w,
+                    height: duct_h,
                     length: total_length,
                     slope,
                     start_point,
@@ -2320,7 +2430,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
             }
             _ => {
                 // Generic fallback for IfcGeographicElement, IfcBuildingElementProxy,
-                // MEP, Civil/Infrastructure, Structural Member/Plate/Ramp/Railing, Custom, etc.
+                // MEP (IfcElectricDistributionBoard, IfcWasteTerminal, IfcAirTerminal, etc.),
+                // Civil/Infrastructure (IFC4.3), Structural Member/Plate/Ramp/Railing, Custom, etc.
                 let storey_id = elem
                     .placement
                     .as_ref()
@@ -2331,22 +2442,63 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 let mut offset_z = 0.0;
                 let mut boundary = Vec::new();
                 let mut span_len: Option<f64> = None;
+                let mut auto_rot_deg: Option<f64> = None;
                 if let Some(p) = &elem.placement {
                     offset_z = p.offset_z;
                     if let Some(pts) = &p.boundary_points {
                         boundary = pts.clone();
                     } else if let Some(b) = &p.boundary {
                         boundary = b.iter().map(|pt| resolve_point2d(pt, &manifest.grids)).collect();
+                    } else if let Some(pts) = &p.points {
+                        if pts.len() >= 2 {
+                            let get_xy = |v: &serde_json::Value| -> [f64; 2] {
+                                if let (Some(x), Some(y)) = (
+                                    v.get("x").and_then(|n| n.as_f64()),
+                                    v.get("y").and_then(|n| n.as_f64()),
+                                ) {
+                                    [x, y]
+                                } else if let Some(arr) = v.as_array() {
+                                    [
+                                        arr.first().and_then(|n| n.as_f64()).unwrap_or(0.0),
+                                        arr.get(1).and_then(|n| n.as_f64()).unwrap_or(0.0),
+                                    ]
+                                } else {
+                                    [0.0, 0.0]
+                                }
+                            };
+                            let p1 = get_xy(&pts[0]);
+                            let p2 = get_xy(&pts[pts.len() - 1]);
+                            pos_xy = [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5];
+                            let dx = p2[0] - p1[0];
+                            let dy = p2[1] - p1[1];
+                            let dist = (dx * dx + dy * dy).sqrt();
+                            if dist > 1e-6 {
+                                span_len = Some(dist);
+                                auto_rot_deg = Some(dy.atan2(dx).to_degrees());
+                            }
+                        }
                     } else if let (Some(fg), Some(tg)) = (&p.from_grid, &p.to_grid) {
                         let p1 = resolve_point2d(fg, &manifest.grids);
                         let p2 = resolve_point2d(tg, &manifest.grids);
                         pos_xy = [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5];
-                        span_len = Some(((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2)).sqrt());
+                        let dx = p2[0] - p1[0];
+                        let dy = p2[1] - p1[1];
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        span_len = Some(dist);
+                        if dist > 1e-6 {
+                            auto_rot_deg = Some(dy.atan2(dx).to_degrees());
+                        }
                     } else if let (Some(fp), Some(tp)) = (&p.from_pos, &p.to_pos) {
                         let p1 = [fp.first().copied().unwrap_or(0.0), fp.get(1).copied().unwrap_or(0.0)];
                         let p2 = [tp.first().copied().unwrap_or(0.0), tp.get(1).copied().unwrap_or(0.0)];
                         pos_xy = [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5];
-                        span_len = Some(((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2)).sqrt());
+                        let dx = p2[0] - p1[0];
+                        let dy = p2[1] - p1[1];
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        span_len = Some(dist);
+                        if dist > 1e-6 {
+                            auto_rot_deg = Some(dy.atan2(dx).to_degrees());
+                        }
                     } else if let Some(pos) = &p.position {
                         pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
                         if let Some(pz) = pos.get(2) {
@@ -2367,6 +2519,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 let depth = elem.depth
                     .or_else(|| elem.dimensions.as_ref().and_then(|d| d.depth))
                     .or_else(|| elem.profile.as_ref().and_then(|pr| pr.depth))
+                    .or_else(|| if span_len.is_none() { elem.extra.get("length").and_then(|v| v.as_f64()) } else { None })
                     .unwrap_or(1.0);
                 let height = elem.height
                     .or_else(|| elem.dimensions.as_ref().and_then(|d| d.height))
@@ -2374,8 +2527,77 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 let fixture_type = elem
                     .fixture_type
                     .clone()
-                    .or_else(|| elem.terminal_type.clone());
-                let rotation_deg = elem.placement.as_ref().map(|p| p.effective_rotation_deg()).unwrap_or(0.0);
+                    .or_else(|| elem.terminal_type.clone())
+                    .or_else(|| elem.extra.get("board_type").and_then(|v| v.as_str()).map(|s| s.to_string()));
+                let explicit_rot = elem.placement.as_ref().map(|p| p.effective_rotation_deg()).unwrap_or(0.0);
+                let rotation_deg = if explicit_rot.abs() > 1e-12 {
+                    explicit_rot
+                } else {
+                    auto_rot_deg.unwrap_or(0.0)
+                };
+
+                // Civil IFC4.3 multi-part expansion for 1:1 HTML/IFC mesh parity
+                let parts = match elem.class.as_str() {
+                    "IfcBridge" => {
+                        let span = span_len
+                            .filter(|&s| s > 1e-4)
+                            .or_else(|| elem.extra.get("span_length").and_then(|v| v.as_f64()))
+                            .unwrap_or(10.0);
+                        let deck_w = elem.extra.get("deck_width").and_then(|v| v.as_f64()).or(elem.depth).unwrap_or(8.0);
+                        let deck_t = elem.extra.get("deck_thickness").and_then(|v| v.as_f64()).or(elem.thickness).unwrap_or(0.60);
+                        let pier_cnt = elem.extra.get("pier_count").and_then(|v| v.as_u64()).unwrap_or(2).max(1) as usize;
+                        let pier_h = elem.extra.get("pier_height").and_then(|v| v.as_f64()).unwrap_or(5.0);
+                        let pier_dia = elem.extra.get("pier_diameter").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                        let pier_w = elem.extra.get("pier_width").and_then(|v| v.as_f64()).unwrap_or(pier_dia);
+                        let pier_d = elem.extra.get("pier_depth").and_then(|v| v.as_f64()).unwrap_or(pier_dia);
+                        let mut p = Vec::with_capacity(1 + pier_cnt);
+                        p.push(([0.0, 0.0, -deck_t * 0.5], span, deck_w, deck_t));
+                        for i in 0..pier_cnt {
+                            let frac = if pier_cnt == 1 { 0.5 } else { i as f64 / (pier_cnt - 1) as f64 };
+                            let px = (frac - 0.5) * span;
+                            let pz = -deck_t * 0.5 - pier_h;
+                            p.push(([px, 0.0, pz], pier_w, pier_d, pier_h));
+                        }
+                        p
+                    }
+                    "IfcRetainingWall" => {
+                        let wall_len = span_len
+                            .filter(|&s| s > 1e-4)
+                            .or_else(|| elem.extra.get("length").and_then(|v| v.as_f64()))
+                            .unwrap_or(5.0);
+                        let stem_h = elem.extra.get("stem_height").and_then(|v| v.as_f64()).unwrap_or(3.0);
+                        let stem_t = elem.extra.get("stem_thickness").and_then(|v| v.as_f64()).unwrap_or(0.40);
+                        let footing_w = elem.extra.get("footing_base_width").and_then(|v| v.as_f64()).unwrap_or(2.0);
+                        let footing_t = elem.extra.get("footing_thickness").and_then(|v| v.as_f64()).unwrap_or(0.40);
+                        vec![
+                            ([0.0, 0.0, 0.0], wall_len, footing_w, footing_t),
+                            ([0.0, 0.0, footing_t], wall_len, stem_t, stem_h),
+                        ]
+                    }
+                    "IfcTrackElement" => {
+                        let track_len = span_len
+                            .filter(|&s| s > 1e-4)
+                            .or_else(|| elem.extra.get("length").and_then(|v| v.as_f64()))
+                            .unwrap_or(10.0);
+                        let gauge = elem.extra.get("gauge").and_then(|v| v.as_f64()).unwrap_or(1.435);
+                        let spacing = elem.extra.get("sleeper_spacing").and_then(|v| v.as_f64()).filter(|&s| s > 0.0).unwrap_or(0.60);
+                        let sleeper_len = elem.extra.get("sleeper_length").and_then(|v| v.as_f64()).unwrap_or(2.50);
+                        let sleeper_w = elem.extra.get("sleeper_width").and_then(|v| v.as_f64()).unwrap_or(0.25);
+                        let sleeper_h = elem.extra.get("sleeper_height").and_then(|v| v.as_f64()).unwrap_or(0.20);
+                        let half_g = gauge * 0.5;
+                        let n_sleepers = (track_len / spacing).round().max(1.0) as usize;
+                        let mut p = Vec::with_capacity(2 + n_sleepers);
+                        p.push(([0.0, -half_g, 0.0], track_len, 0.07, 0.172));
+                        p.push(([0.0, half_g, 0.0], track_len, 0.07, 0.172));
+                        for k in 0..n_sleepers {
+                            let sx = (k as f64 / n_sleepers as f64 - 0.5) * track_len;
+                            p.push(([sx, 0.0, -sleeper_h], sleeper_w, sleeper_len, sleeper_h));
+                        }
+                        p
+                    }
+                    _ => Vec::new(),
+                };
+
                 resolved.proxies.push(ResolvedProxy {
                     tag: tag.clone(),
                     name: elem.name.clone().unwrap_or(tag),
@@ -2393,6 +2615,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     fixture_type,
                     fixture_name_th: elem.fixture_name_th.clone(),
                     rotation_deg,
+                    parts,
                 });
             }
         }
@@ -2400,8 +2623,159 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
 
     apply_wall_roof_clipping(&mut resolved, &wall_clips);
     deduplicate_stair_railing_posts(&mut resolved);
+    detect_penetration_sleeves(&mut resolved);
 
     resolved
+}
+
+fn detect_penetration_sleeves(resolved: &mut ResolvedManifest) {
+    let clearance_offset = 0.025;
+    let mut sleeves: Vec<ResolvedProxy> = Vec::new();
+
+    for pipe in &resolved.pipes {
+        if pipe.class != "IfcPipeSegment" || pipe.waypoints.len() < 2 {
+            continue;
+        }
+        let d_pipe = if pipe.nominal_diameter > 0.0 {
+            pipe.nominal_diameter
+        } else {
+            0.100
+        };
+        let d_sleeve = d_pipe + 2.0 * clearance_offset;
+
+        for w in pipe.waypoints.windows(2) {
+            let p1 = w[0];
+            let p2 = w[1];
+
+            // 1. Slab intersections
+            for slab in &resolved.slabs {
+                if slab.boundary.len() < 3 {
+                    continue;
+                }
+                let thickness = if slab.thickness > 0.0 { slab.thickness } else { 0.15 };
+                let mid_z = slab.elevation - thickness * 0.5;
+                let z1 = p1[2];
+                let z2 = p2[2];
+                if ((z1 <= mid_z && mid_z <= z2) || (z2 <= mid_z && mid_z <= z1)) && (z2 - z1).abs() >= 1e-6 {
+                    let t = (mid_z - z1) / (z2 - z1);
+                    let ix = p1[0] + t * (p2[0] - p1[0]);
+                    let iy = p1[1] + t * (p2[1] - p1[1]);
+                    if point_in_poly2d_tol(ix, iy, &slab.boundary, 1e-6) {
+                        let s_tag = format!("SLEEVE-{}-{}", pipe.tag, slab.tag);
+                        sleeves.push(ResolvedProxy {
+                            tag: s_tag.clone(),
+                            name: s_tag,
+                            class: "IfcBuildingElementProxy".to_string(),
+                            storey: pipe.storey.clone(),
+                            boundary: Vec::new(),
+                            position: [ix, iy, mid_z - thickness * 0.5],
+                            width: d_sleeve,
+                            depth: d_sleeve,
+                            height: thickness,
+                            elevation: mid_z - thickness * 0.5,
+                            thickness: d_sleeve,
+                            material: "MAT_STEEL_SLEEVE".to_string(),
+                            predefined_type: Some("PROT_SLEEVE".to_string()),
+                            fixture_type: None,
+                            fixture_name_th: None,
+                            rotation_deg: 0.0,
+                            parts: Vec::new(),
+                        });
+                    }
+                }
+            }
+
+            // 2. Wall intersections
+            for wall in &resolved.walls {
+                let thickness = if wall.thickness > 0.0 { wall.thickness } else { 0.15 };
+                let height = if wall.height > 0.0 { wall.height } else { 3.0 };
+                let xmin = wall.start[0].min(wall.end[0]) - thickness;
+                let xmax = wall.start[0].max(wall.end[0]) + thickness;
+                let ymin = wall.start[1].min(wall.end[1]) - thickness;
+                let ymax = wall.start[1].max(wall.end[1]) + thickness;
+                let zmin = wall.start[2];
+                let zmax = wall.start[2] + height;
+
+                if p1[0].min(p2[0]) <= xmax
+                    && p1[0].max(p2[0]) >= xmin
+                    && p1[1].min(p2[1]) <= ymax
+                    && p1[1].max(p2[1]) >= ymin
+                    && p1[2].min(p2[2]) <= zmax
+                    && p1[2].max(p2[2]) >= zmin
+                {
+                    let ix = ((p1[0] + p2[0]) * 0.5).clamp(xmin, xmax);
+                    let iy = ((p1[1] + p2[1]) * 0.5).clamp(ymin, ymax);
+                    let iz = ((p1[2] + p2[2]) * 0.5).clamp(zmin, zmax);
+                    let s_tag = format!("SLEEVE-{}-{}", pipe.tag, wall.tag);
+                    sleeves.push(ResolvedProxy {
+                        tag: s_tag.clone(),
+                        name: s_tag,
+                        class: "IfcBuildingElementProxy".to_string(),
+                        storey: pipe.storey.clone(),
+                        boundary: Vec::new(),
+                        position: [ix, iy, iz - thickness * 0.5],
+                        width: d_sleeve,
+                        depth: d_sleeve,
+                        height: thickness,
+                        elevation: iz - thickness * 0.5,
+                        thickness: d_sleeve,
+                        material: "MAT_STEEL_SLEEVE".to_string(),
+                        predefined_type: Some("PROT_SLEEVE".to_string()),
+                        fixture_type: None,
+                        fixture_name_th: None,
+                        rotation_deg: 0.0,
+                        parts: Vec::new(),
+                    });
+                }
+            }
+
+            // 3. Beam intersections
+            for beam in &resolved.beams {
+                let width = if beam.width > 0.0 { beam.width } else { 0.20 };
+                let depth = if beam.depth > 0.0 { beam.depth } else { 0.40 };
+                let xmin = beam.start[0].min(beam.end[0]) - width * 0.5;
+                let xmax = beam.start[0].max(beam.end[0]) + width * 0.5;
+                let ymin = beam.start[1].min(beam.end[1]) - width * 0.5;
+                let ymax = beam.start[1].max(beam.end[1]) + width * 0.5;
+                let zmin = beam.start[2] - depth;
+                let zmax = beam.start[2];
+
+                if p1[0].min(p2[0]) <= xmax
+                    && p1[0].max(p2[0]) >= xmin
+                    && p1[1].min(p2[1]) <= ymax
+                    && p1[1].max(p2[1]) >= ymin
+                    && p1[2].min(p2[2]) <= zmax
+                    && p1[2].max(p2[2]) >= zmin
+                {
+                    let ix = ((p1[0] + p2[0]) * 0.5).clamp(xmin, xmax);
+                    let iy = ((p1[1] + p2[1]) * 0.5).clamp(ymin, ymax);
+                    let iz = ((p1[2] + p2[2]) * 0.5).clamp(zmin, zmax);
+                    let s_tag = format!("SLEEVE-{}-{}", pipe.tag, beam.tag);
+                    sleeves.push(ResolvedProxy {
+                        tag: s_tag.clone(),
+                        name: s_tag,
+                        class: "IfcBuildingElementProxy".to_string(),
+                        storey: pipe.storey.clone(),
+                        boundary: Vec::new(),
+                        position: [ix, iy, iz - width * 0.5],
+                        width: d_sleeve,
+                        depth: d_sleeve,
+                        height: width,
+                        elevation: iz - width * 0.5,
+                        thickness: d_sleeve,
+                        material: "MAT_STEEL_SLEEVE".to_string(),
+                        predefined_type: Some("PROT_SLEEVE".to_string()),
+                        fixture_type: None,
+                        fixture_name_th: None,
+                        rotation_deg: 0.0,
+                        parts: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+
+    resolved.proxies.extend(sleeves);
 }
 
 #[cfg(test)]
@@ -3050,8 +3424,11 @@ elements:
         assert!((g.nominal_diameter - 0.40).abs() < 1e-6);
         assert!((g.end_point[2] - (-0.02)).abs() < 1e-6);
 
-        assert_eq!(resolved.proxies.len(), 1);
-        let san = &resolved.proxies[0];
+        let san = resolved
+            .proxies
+            .iter()
+            .find(|p| p.tag == "SAN-KIT-SINK")
+            .expect("SAN-KIT-SINK proxy");
         assert_eq!(san.fixture_type.as_deref(), Some("KITCHEN_SINK"));
         assert_eq!(san.predefined_type.as_deref(), Some("SINK"));
         assert_eq!(san.fixture_name_th.as_deref(), Some("อ่างล้างจาน"));

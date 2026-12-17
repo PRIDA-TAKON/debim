@@ -973,6 +973,7 @@ class ResolvedRoofFramingMember(BaseModel):
     color: str
     material: Optional[str] = None
     profile: Optional[str] = None
+    up_vector: Optional[Tuple[float, float, float]] = None
 
 
 class ResolvedRoof(BaseModel):
@@ -5953,6 +5954,7 @@ class SpatialResolver:
                                 color="#10B981",  # Emerald Green
                                 material=f_mat,
                                 profile=pur_prof,
+                                up_vector=plane.normal,
                             ))
                             purlin_idx += 1
                 z_curr += dz_purlin

@@ -143,12 +143,14 @@ When tasked with creating, generating, or modifying building floor plans and mod
 5. **MEP Coordination Hierarchy:**
    $$\textbf{MEP relocates first} \longrightarrow \textbf{Structure adapts second} \longrightarrow \textbf{Architectural Space & Clear Height are preserved}$$
 
-### Phase 2: Drafting & BIM Modeling Sequence (8 Steps)
-1. **Function Diagram:** Establish room-to-room connectivity and negative adjacencies before geometry.
-2. **3D Volumetric Spaces on Site (`IfcSpace`):** Place 3D functional volumes on the land boundary (respecting setbacks, OSR $\ge 30\%$, FAR).
-3. **Envelope & Sanitary (`IfcWall`, `IfcSlab`, `IfcDoor`, `IfcWindow`, `IfcRoof`, Sanitary):** Place walls, floor slabs, doors/windows (per Function Diagram), roof, and sanitary fixtures.
-4. **Furniture Fit & Wall Adjustment (`IfcFurniture`):** Place Human Scale furniture to verify functional clearances and circulation ($\ge 0.60$m). If tight or invalid, adjust walls/spaces before framing.
-5. **Structure (`grids`, `IfcColumn`, `IfcBeam`, Structural `IfcSlab`, `IfcFooting`, Roof Framing):** Place columns, grid axes, beams, structural slabs, footings, and roof framing.
+### Phase 2: Drafting & BIM Modeling Sequence (Space-Box-First, 8 Steps)
+> **Critical Rule:** Do NOT define column `grids` or place `IfcWall` panels one-by-one before the `IfcSpace` boxes are settled! Always freeze the space layout first, then derive walls/doors/stairs, and extract column grids afterward.
+
+1. **Storey Levels, Function List & Function Diagram:** Define `spatial_structure.storeys` (elevations & heights) first, list all rooms with target sizes, and establish room-to-room connectivity (`must_connect`) and negative adjacencies.
+2. **Arrange & Freeze 3D Space Boxes (`IfcSpace`):** Place `IfcSpace` boxes per storey (using `boundary_points` or `origin`+`dimensions`, without column `grids`) and iterate in `debim view` until the spatial layout stabilizes.
+3. **Derive Walls, Doors, Stairs & Envelope (`debim space-to-walls`):** Run `debim space-to-walls -m spaces.debim --with-stairs` (or trace settled `IfcSpace` boundaries) to generate deduplicated `IfcWall`s, `IfcDoor`s (per `must_connect`), and `IfcStair`s, then add `IfcSlab`, `IfcWindow`, `IfcRoof`, and sanitary fixtures.
+4. **Furniture Fit & Clearance Check (`IfcFurniture`):** Place Human Scale furniture to verify functional clearances and circulation ($\ge 0.60$m). Adjust spaces/walls if tight.
+5. **Column Grids & Structure (`grids`, `IfcColumn`, `IfcBeam`, Structural `IfcSlab`, `IfcFooting`, Roof Framing):** Derive structural column `grids` from the settled space/wall corners, then place columns, beams, structural slabs, footings, and roof framing.
 6. **Electrical MEP:** Place lighting fixtures, switches, outlets, and electrical routing.
 7. **Plumbing & Sanitary MEP:** Place water supply, drainage, and sanitary piping.
 8. **HVAC MEP:** Place air conditioning units, refrigerant lines, and ductwork.
@@ -162,6 +164,7 @@ The CLI tool exposes the binary command `debim`:
 | Command | Action |
 |---|---|
 | `debim init <dir>` | Scaffold a new project workspace |
+| `debim space-to-walls -m <file> [-o out.debim] [--auto-doors] [--with-stairs]` | Generate deduplicated exterior/interior `IfcWall`, `IfcDoor` (from `must_connect`), and optional `IfcStair` from settled `IfcSpace` boxes (no `grids` required) |
 | `debim schema [--compact] [-o schema.json]` | Print compact zero-shot AI `.debim` spec or export JSON Schema |
 | `debim validate -m <file> [--bsdd \| --no-bsdd] [--strict-psets]` | Validate manifest schema, grid topology, and bSDD Psets |
 | `debim physics -m <file> [--format text\|json] [--tol 0.005] [--ground-z <m>] [--anchors <sel>] [--allow-lateral \| --no-allow-lateral]` | 3D load-path & floating/unsupported element check (`E501`, `W501`, `W502`) |

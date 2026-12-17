@@ -51,12 +51,13 @@ Agents designing floor plans or modeling buildings must strictly follow the arch
    - **MEP Coordination Priority:**
      $$\textbf{MEP relocates first} \longrightarrow \textbf{Structure adapts second} \longrightarrow \textbf{Architectural Space & Clear Height are preserved}$$
 
-2. **Phase 2: Drafting & Modeling Sequence (8 Steps):**
-   1. `Function Diagram` $\rightarrow$
-   2. `3D Spaces on Site (IfcSpace)` $\rightarrow$
-   3. `Walls, Slabs, Doors, Windows, Roof & Sanitary` $\rightarrow$
-   4. `Furniture Fit Check (IfcFurniture; adjust walls if needed)` $\rightarrow$
-   5. `Structure (Columns, Grids, Beams, Slabs, Footings, Roof Framing)` $\rightarrow$
+2. **Phase 2: Drafting & Modeling Sequence (Space-Box-First, 8 Steps):**
+   > **Rule:** Do NOT define column `grids` or place `IfcWall` panels one-by-one before `IfcSpace` boxes are settled.
+   1. `Storey Levels (storeys) + Function List with Sizes + Function Diagram (must_connect)` $\rightarrow$
+   2. `Arrange & Freeze 3D Space Boxes (IfcSpace without grids)` $\rightarrow$
+   3. `Derive Walls, Doors, Stairs (debim space-to-walls -m spaces.debim --with-stairs) + Slabs, Windows, Roof & Sanitary` $\rightarrow$
+   4. `Furniture Fit Check (IfcFurniture; adjust spaces/walls if needed)` $\rightarrow$
+   5. `Column Grids & Structure (Grids, Columns, Beams, Slabs, Footings, Roof Framing)` $\rightarrow$
    6. `Electrical MEP (Lighting & Outlets)` $\rightarrow$
    7. `Plumbing & Sanitary MEP` $\rightarrow$
    8. `HVAC MEP (Air Conditioning)`.

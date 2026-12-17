@@ -4115,7 +4115,7 @@ elements:
     material: HVAC_UNIT
     dimensions: { width: 0.80, depth: 0.30, height: 0.55 }
     cooling_capacity_btu: 18000
-    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 8.23, offset_y: 6.55, offset_z: 0.60, rotation: 90 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 8.23, offset_y: 6.55, offset_z: 0.60, rotation: 270 }
 
   - class: IfcUnitaryEquipment
     tag: AC-FL2-BED1-IN
@@ -4308,7 +4308,7 @@ elements:
     material: PLASTIC_PVC
     dimensions: { width: 0.04, depth: 0.18, height: 0.075 }
     gangs: 4
-    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.60, offset_y: 6.55, offset_z: 0.35 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 4.60, offset_y: 5.25, offset_z: 0.35 }
 
   - class: IfcOutlet
     tag: OUT-FL1-LIV-SOFA
@@ -4324,7 +4324,7 @@ elements:
     material: PLASTIC_PVC
     dimensions: { width: 0.04, depth: 0.12, height: 0.075 }
     gangs: 2
-    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 7.90, offset_y: 9.50, offset_z: 0.35 }
+    placement: { storey: FL1, grid: ["X0", "Y0"], offset_x: 7.90, offset_y: 8.25, offset_z: 0.35 }
 
   - class: IfcOutlet
     tag: OUT-FL1-KIT-FRIDGE
@@ -7154,8 +7154,8 @@ elements:
       storey: FL1
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [6.250, 6.500, 2.520]
-      to_offset: [4.600, 6.550, 2.520]
+      from_offset: [6.250, 5.250, 2.520]
+      to_offset: [4.600, 5.250, 2.520]
       routing: ORTHOGONAL
   - class: IfcCableCarrierSegment
     tag: COND-DROP-OUT-FL1-LIV-TV
@@ -7167,8 +7167,8 @@ elements:
       storey: FL1
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [4.600, 6.550, 2.520]
-      to_offset: [4.600, 6.550, 0.350]
+      from_offset: [4.600, 5.250, 2.520]
+      to_offset: [4.600, 5.250, 0.350]
       routing: DIRECT
   - class: IfcCableCarrierSegment
     tag: COND-BR-OUT-FL1-LIV-SOFA
@@ -7206,8 +7206,8 @@ elements:
       storey: FL1
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [7.000, 9.500, 2.520]
-      to_offset: [7.900, 9.500, 2.520]
+      from_offset: [7.000, 8.250, 2.520]
+      to_offset: [7.900, 8.250, 2.520]
       routing: ORTHOGONAL
   - class: IfcCableCarrierSegment
     tag: COND-DROP-OUT-FL1-DIN
@@ -7219,8 +7219,8 @@ elements:
       storey: FL1
       from_grid: ["X0", "Y0"]
       to_grid: ["X0", "Y0"]
-      from_offset: [7.900, 9.500, 2.520]
-      to_offset: [7.900, 9.500, 0.350]
+      from_offset: [7.900, 8.250, 2.520]
+      to_offset: [7.900, 8.250, 0.350]
       routing: DIRECT
   - class: IfcCableCarrierSegment
     tag: COND-BR-OUT-FL1-KIT-FRIDGE

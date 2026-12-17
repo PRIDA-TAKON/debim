@@ -624,16 +624,21 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
         });
     }
 
-    // 13. Pipe Segments
+    // 13. Pipe & Duct Segments
     for pipe in &resolved.pipes {
+        let perim = if pipe.class == "IfcDuctSegment" && (pipe.width.is_some() || pipe.height.is_some()) {
+            2.0 * (pipe.width.unwrap_or(0.30) + pipe.height.unwrap_or(0.20))
+        } else {
+            std::f64::consts::PI * pipe.nominal_diameter
+        };
         summary.items.push(QtoItem {
             tag: pipe.tag.clone(),
-            class: "IfcPipeSegment".to_string(),
+            class: pipe.class.clone(),
             storey: pipe.storey.clone(),
             material: pipe.material.clone(),
             length_m: pipe.length,
             area_m2: 0.0,
-            perimeter_m: std::f64::consts::PI * pipe.nominal_diameter,
+            perimeter_m: perim,
             concrete_m3: 0.0,
             formwork_m2: 0.0,
             rebar_kg: 0.0,

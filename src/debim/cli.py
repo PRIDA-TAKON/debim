@@ -35,6 +35,10 @@ from debim.audit import run_5_layer_audit
 from debim.flight_recorder import record_audit_telemetry
 from debim.viewer import generate_viewer_html, serve_viewer
 from debim.derive import derive_project_from_spaces
+from debim.space_to_walls import generate_walls_from_spaces
+from debim.function_diagram import analyze_function_diagram
+from debim.mesh_parity import compare_3way_ifc_html, compare_html_ifc_parity
+from debim.placement_sanity import run_placement_sanity
 from debim.modular import bundle_manifest, split_manifest
 from debim.spec.registry import SpecRegistryClient
 from debim.docs.exemplar import (
@@ -533,6 +537,236 @@ def cmd_derive(args):
         )
     except Exception as e:
         console.print(f"[bold red]Derivation Error:[/bold red]\n{e}")
+        sys.exit(1)
+
+
+def cmd_space_to_walls(args):
+    manifest_target = getattr(args, "manifest", None) or getattr(args, "positional_manifest", None)
+    manifest_path = resolve_default_manifest_path(manifest_target)
+    if not manifest_path.exists():
+        console.print(f"[bold red]Error:[/bold red] Manifest '{manifest_path}' not found.")
+        sys.exit(1)
+
+    out_path = Path(args.output) if args.output else manifest_path.with_name(f"{manifest_path.stem}_walled{manifest_path.suffix}")
+
+    try:
+        updated_dict, report = generate_walls_from_spaces(
+            manifest_path,
+            ext_thickness=args.ext_thickness,
+            int_thickness=args.int_thickness,
+            ext_material=args.ext_material,
+            int_material=args.int_material,
+            door_width=args.door_width,
+            door_height=args.door_height,
+            auto_doors=args.auto_doors,
+            with_stairs=args.with_stairs,
+        )
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(updated_dict, f, allow_unicode=True, sort_keys=False)
+
+        console.print(
+            Panel(
+                f"[bold green]Space-to-Walls Generation Complete![/bold green]\n"
+                f"[bold cyan]Input Spaces:[/bold cyan] {manifest_path} ({report.spaces_processed} spaces across {', '.join(report.storeys_processed)})\n"
+                f"[bold cyan]Output Manifest:[/bold cyan] {out_path}\n"
+                f"[bold cyan]Walls Created:[/bold cyan] {report.walls_created} ({report.exterior_walls} exterior, {report.interior_walls} interior; skipped {report.walls_skipped_existing} existing)\n"
+                f"[bold cyan]Doors Created:[/bold cyan] {report.doors_created} | [bold cyan]Stairs Created:[/bold cyan] {report.stairs_created}\n"
+                f"[dim]Run 'debim validate -m {out_path}' or 'debim view -m {out_path} --no-browser' to inspect.[/dim]",
+                title="[bold green]debim Space-Box-First Builder[/bold green]",
+                style="green",
+            )
+        )
+        for warn in report.warnings:
+            console.print(f"[bold yellow]Warning:[/bold yellow] {warn}")
+    except Exception as e:
+        console.print(f"[bold red]Space-to-Walls Error:[/bold red]\n{e}")
+        sys.exit(1)
+
+
+def cmd_function_diagram(args):
+    manifest_target = getattr(args, "manifest", None) or getattr(args, "positional_manifest", None)
+    manifest_path = resolve_default_manifest_path(manifest_target)
+    if not manifest_path.exists():
+        console.print(f"[bold red]Error:[/bold red] Manifest '{manifest_path}' not found.")
+        sys.exit(1)
+
+    try:
+        report = analyze_function_diagram(manifest_path, min_opening=args.min_opening)
+    except Exception as e:
+        console.print(f"[bold red]Function Diagram Error:[/bold red]\n{e}")
+        sys.exit(1)
+
+    fmt = args.format
+    if fmt == "json":
+        import json as _json
+        print(_json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+    elif fmt == "mermaid":
+        print(report.to_mermaid())
+    else:
+        lines = [
+            f"[bold cyan]Spaces ({len(report.spaces)}):[/bold cyan] {', '.join(report.spaces)}",
+            f"[bold cyan]Passable Connections ({len(report.edges)}):[/bold cyan]",
+        ]
+        for e in report.edges:
+            lines.append(f"  • [{e.storey}] {e.space_a} <--> {e.space_b} via {e.kind} ({e.via}, {e.width:.2f}m)")
+        if not report.edges:
+            lines.append("  (none)")
+
+        lines.append(f"\n[bold cyan]Audit Issues (Errors: {report.error_count}, Warnings: {report.warning_count}):[/bold cyan]")
+        if not report.issues:
+            lines.append("  [bold green]✓ Function Diagram matches design with no anomalies![/bold green]")
+        else:
+            for iss in report.issues:
+                color = "red" if iss.severity == "ERROR" else ("yellow" if iss.severity == "WARNING" else "dim")
+                lines.append(f"  [{color}][{iss.severity}] {iss.code}:[/{color}] {iss.message}")
+
+        lines.append("\n[bold cyan]Mermaid Graph:[/bold cyan]\n" + report.to_mermaid())
+        console.print(
+            Panel(
+                "\n".join(lines),
+                title="[bold green]debim Reverse Function Diagram Audit[/bold green]",
+                style="cyan" if report.error_count == 0 else "red",
+            )
+        )
+
+    if args.strict and report.error_count > 0:
+        sys.exit(1)
+
+
+def cmd_parity(args):
+    manifest_target = getattr(args, "manifest", None) or getattr(args, "positional_manifest", None)
+    manifest_path = resolve_default_manifest_path(manifest_target)
+    if not manifest_path.exists():
+        console.print(f"[bold red]Error:[/bold red] Manifest '{manifest_path}' not found.")
+        sys.exit(1)
+
+    ifc_path = Path(args.ifc) if args.ifc else None
+    if ifc_path is not None and not ifc_path.exists():
+        console.print(f"[bold red]Error:[/bold red] IFC file '{ifc_path}' not found.")
+        sys.exit(1)
+
+    orig_ifc_path = Path(args.orig_ifc) if getattr(args, "orig_ifc", None) else None
+    if orig_ifc_path is not None and not orig_ifc_path.exists():
+        console.print(f"[bold red]Error:[/bold red] Original IFC file '{orig_ifc_path}' not found.")
+        sys.exit(1)
+
+    if orig_ifc_path is not None:
+        try:
+            rep3 = compare_3way_ifc_html(orig_ifc_path, manifest_path, new_ifc_path=ifc_path)
+        except Exception as e:
+            console.print(f"[bold red]3-Way Parity Error:[/bold red]\n{e}")
+            sys.exit(1)
+        if args.format == "json":
+            import json as _json
+            print(_json.dumps(rep3.to_dict(), indent=2, ensure_ascii=False))
+            return
+        c3 = rep3.counts_by_status
+        console.print(
+            Panel(
+                f"[bold cyan]Elements Compared:[/bold cyan] {len(rep3.entries)} tags\n"
+                f"[bold green]MATCH_3WAY:[/bold green] {c3['MATCH_3WAY']} | "
+                f"[bold yellow]DETAIL_GAP:[/bold yellow] {c3['DETAIL_GAP']} | "
+                f"[bold red]LOST_IN_IMPORT:[/bold red] {c3['LOST_IN_IMPORT']} | "
+                f"[bold red]LOST_IN_EXPORT:[/bold red] {c3['LOST_IN_EXPORT']} | "
+                f"[bold magenta]EXTRA_IN_DERIVED:[/bold magenta] {c3['EXTRA_IN_DERIVED']}\n"
+                f"[bold cyan]Total Triangles:[/bold cyan] Orig IFC = {rep3.total_orig_ifc_triangles} | "
+                f"New IFC = {rep3.total_new_ifc_triangles} | HTML = {rep3.total_html_triangles}",
+                title="[bold green]debim 3-Way Parity (Orig IFC vs New IFC vs HTML)[/bold green]",
+                style="cyan",
+            )
+        )
+        return
+
+    try:
+        report = compare_html_ifc_parity(manifest_path, ifc_path=ifc_path)
+    except Exception as e:
+        console.print(f"[bold red]Parity Error:[/bold red]\n{e}")
+        sys.exit(1)
+
+    if args.format == "json":
+        import json as _json
+        print(_json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+        return
+
+    counts = report.counts_by_status
+    console.print(
+        Panel(
+            f"[bold cyan]Elements Compared:[/bold cyan] {len(report.entries)} tags\n"
+            f"[bold green]MATCH:[/bold green] {counts['MATCH']} | "
+            f"[bold yellow]DETAIL_GAP:[/bold yellow] {counts['DETAIL_GAP']} | "
+            f"[bold red]HTML_ONLY:[/bold red] {counts['HTML_ONLY']} | "
+            f"[bold magenta]IFC_ONLY:[/bold magenta] {counts['IFC_ONLY']}\n"
+            f"[bold cyan]Total Polygons:[/bold cyan] HTML = {report.total_html_faces} faces ({report.total_html_triangles} tris) "
+            f"vs IFC = {report.total_ifc_faces} faces ({report.total_ifc_triangles} tris)",
+            title="[bold green]debim HTML vs IFC Element-by-Element Parity[/bold green]",
+            style="cyan",
+        )
+    )
+
+    rows = [e for e in report.entries if not args.only_diffs or e.status != "MATCH"]
+    if rows:
+        tbl = Table(title="Per-Element Polygon Parity" + (" (Diffs Only)" if args.only_diffs else ""))
+        tbl.add_column("Tag")
+        tbl.add_column("Class")
+        tbl.add_column("HTML (F/T/Parts)", justify="right")
+        tbl.add_column("IFC (F/T/Parts)", justify="right")
+        tbl.add_column("Status")
+        limit = args.limit or len(rows)
+        for e in rows[:limit]:
+            tbl.add_row(
+                e.tag,
+                e.ifc_class,
+                f"{e.html_faces}/{e.html_triangles}/{e.html_parts}",
+                f"{e.ifc_faces}/{e.ifc_triangles}/{e.ifc_parts}",
+                e.status,
+            )
+        console.print(tbl)
+        if len(rows) > limit:
+            console.print(f"[dim]... and {len(rows) - limit} more rows (use --limit 0 to show all).[/dim]")
+
+
+def cmd_sanity(args):
+    manifest_target = getattr(args, "manifest", None) or getattr(args, "positional_manifest", None)
+    manifest_path = resolve_default_manifest_path(manifest_target)
+    if not manifest_path.exists():
+        console.print(f"[bold red]Error:[/bold red] Manifest '{manifest_path}' not found.")
+        sys.exit(1)
+
+    try:
+        report = run_placement_sanity(manifest_path, check_viewer_sleeves=not args.no_viewer_sleeves)
+    except Exception as e:
+        console.print(f"[bold red]Sanity Check Error:[/bold red]\n{e}")
+        sys.exit(1)
+
+    if args.format == "json":
+        import json as _json
+        print(_json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        lines = [
+            f"[bold cyan]Checked:[/bold cyan] {report.checked_devices} wall devices, "
+            f"{report.checked_openings} openings, {report.checked_ac_outdoor} AC outdoor units, "
+            f"{report.checked_sleeves} penetration sleeves",
+            f"[bold cyan]Findings:[/bold cyan] Errors={report.error_count}, Warnings={report.warning_count}",
+        ]
+        if not report.issues:
+            lines.append("[bold green]✓ All placement & orientation sanity checks passed![/bold green]")
+        else:
+            for iss in report.issues:
+                color = "red" if iss.severity == "ERROR" else "yellow"
+                lines.append(f"  [{color}][{iss.severity}] {iss.code} ({iss.tag}):[/{color}] {iss.message}")
+                if iss.hint:
+                    lines.append(f"      [dim]↳ Hint: {iss.hint}[/dim]")
+        console.print(
+            Panel(
+                "\n".join(lines),
+                title="[bold green]debim Placement & Orientation Sanity Audit[/bold green]",
+                style="cyan" if report.error_count == 0 else "red",
+            )
+        )
+
+    if args.strict and report.error_count > 0:
         sys.exit(1)
 
 
@@ -3826,6 +4060,58 @@ def build_parser() -> argparse.ArgumentParser:
     _add_manifest_args(p_derive, "Path to floorplan manifest")
     p_derive.add_argument("-o", "--output", help="Output path for emitted project manifest")
     p_derive.set_defaults(func=cmd_derive)
+
+    # space-to-walls
+    p_space_walls = subparsers.add_parser(
+        "space-to-walls",
+        help="Generate deduplicated exterior/interior walls, doors, and optional stairs from settled IfcSpace boxes",
+    )
+    _add_manifest_args(p_space_walls, "Path to space-box manifest (.debim/.yaml)")
+    p_space_walls.add_argument("-o", "--output", help="Output manifest path (default: <stem>_walled.debim)")
+    p_space_walls.add_argument("--ext-thickness", type=float, default=0.15, help="Exterior wall thickness in meters (default: 0.15)")
+    p_space_walls.add_argument("--int-thickness", type=float, default=0.10, help="Interior shared wall thickness in meters (default: 0.10)")
+    p_space_walls.add_argument("--ext-material", default="WALL_EXT_BRICK", help="Exterior wall material ID (default: WALL_EXT_BRICK)")
+    p_space_walls.add_argument("--int-material", default="WALL_INT_BLOCK", help="Interior wall material ID (default: WALL_INT_BLOCK)")
+    p_space_walls.add_argument("--door-width", type=float, default=0.90, help="Default door width in meters (default: 0.90)")
+    p_space_walls.add_argument("--door-height", type=float, default=2.00, help="Default door height in meters (default: 2.00)")
+    p_space_walls.add_argument("--auto-doors", action="store_true", help="Also place doors on shared walls >= door_width + 0.20m even without must_connect")
+    p_space_walls.add_argument("--with-stairs", action="store_true", help="Auto-generate IfcStair in spaces tagged/typed as STAIR across storeys")
+    p_space_walls.set_defaults(func=cmd_space_to_walls)
+
+    # function-diagram
+    p_func_diag = subparsers.add_parser(
+        "function-diagram",
+        help="Reconstruct actual passable Function Diagram (doors, open boundaries, stairs) and compare against design",
+    )
+    _add_manifest_args(p_func_diag, "Path to project manifest (.debim/.yaml)")
+    p_func_diag.add_argument("-f", "--format", choices=["text", "json", "mermaid"], default="text", help="Output format")
+    p_func_diag.add_argument("--min-opening", type=float, default=0.60, help="Minimum human-passable opening width in meters (default: 0.60)")
+    p_func_diag.add_argument("--strict", action="store_true", help="Exit with code 1 if any ERROR-level diagram anomaly is found")
+    p_func_diag.set_defaults(func=cmd_function_diagram)
+
+    # parity
+    p_parity = subparsers.add_parser(
+        "parity",
+        help="Compare HTML viewer vs IFC4 polygon/triangle counts element-by-element (by tag)",
+    )
+    _add_manifest_args(p_parity, "Path to project manifest (.debim/.yaml)")
+    p_parity.add_argument("--ifc", help="Optional pre-compiled .ifc file (auto-compiles if omitted)")
+    p_parity.add_argument("--orig-ifc", help="Optional original .ifc file for 3-way parity (Orig IFC vs New IFC vs HTML)")
+    p_parity.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format")
+    p_parity.add_argument("--only-diffs", action="store_true", help="Show only non-MATCH tags (DETAIL_GAP, HTML_ONLY, IFC_ONLY)")
+    p_parity.add_argument("--limit", type=int, default=40, help="Max rows to display in text table (0 = all, default: 40)")
+    p_parity.set_defaults(func=cmd_parity)
+
+    # sanity
+    p_sanity = subparsers.add_parser(
+        "sanity",
+        help="Audit MEP/fixture placement & orientation (switches in windows, AC facing wall, sleeve alignment)",
+    )
+    _add_manifest_args(p_sanity, "Path to project manifest (.debim/.yaml)")
+    p_sanity.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format")
+    p_sanity.add_argument("--no-viewer-sleeves", action="store_true", help="Skip HTML viewer sleeve axis check")
+    p_sanity.add_argument("--strict", action="store_true", help="Exit with code 1 if any ERROR-level issue is found")
+    p_sanity.set_defaults(func=cmd_sanity)
 
     # audit
     p_audit = subparsers.add_parser("audit", help="Run 5-Layer Architectural & Engineering Audit Matrix")

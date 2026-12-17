@@ -239,6 +239,8 @@ pub struct Profile {
     pub diameter: Option<f64>,
     #[serde(default)]
     pub thickness: Option<f64>,
+    #[serde(default)]
+    pub dimension: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -253,6 +255,8 @@ pub struct Dimensions {
     pub length: Option<f64>,
     #[serde(default)]
     pub thickness: Option<f64>,
+    #[serde(default)]
+    pub dimension: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -341,6 +345,8 @@ pub struct Placement {
     pub orientation: Option<String>,
     #[serde(default)]
     pub path: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    pub points: Option<Vec<serde_json::Value>>,
     #[serde(default)]
     pub from_offset: Option<[f64; 3]>,
     #[serde(default)]
@@ -479,8 +485,29 @@ pub struct Element {
     pub component: Option<String>,
     #[serde(default)]
     pub properties: Option<serde_json::Value>,
+    #[serde(default)]
+    pub piles: Option<PileGroupSpec>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
+}
+
+/// Pile group specification nested under `IfcFooting.piles`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PileGroupSpec {
+    #[serde(default)]
+    pub count: usize,
+    #[serde(default)]
+    pub spacing: Option<f64>,
+    #[serde(default = "default_pile_length")]
+    pub length: f64,
+    #[serde(default)]
+    pub profile: Option<Profile>,
+    #[serde(default)]
+    pub material: Option<String>,
+}
+
+fn default_pile_length() -> f64 {
+    6.0
 }
 
 /// Definition of a reusable parametric component (e.g. standard bathroom, hotel room, core).

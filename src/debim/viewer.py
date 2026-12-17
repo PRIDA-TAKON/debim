@@ -1542,18 +1542,25 @@ def generate_viewer_html(
             length = member.length or math.dist(p1, p2)
             if length <= 1e-4:
                 continue
-            z_shift = 0.0
+            up_v = getattr(member, "up_vector", None)
             if member.member_type == "PURLIN":
-                z_shift = 0.030
-            elif member.member_type in ("COMMON_RAFTER", "JACK_RAFTER", "HIP_RAFTER", "RIDGE_BEAM"):
-                z_shift = -0.050
-            cx = (p1[0] + p2[0]) / 2.0
-            cy = (p1[1] + p2[1]) / 2.0
-            cz = (p1[2] + p2[2]) / 2.0 + z_shift
+                if up_v:
+                    cx = (p1[0] + p2[0]) / 2.0 + up_v[0] * 0.030
+                    cy = (p1[1] + p2[1]) / 2.0 + up_v[1] * 0.030
+                    cz = (p1[2] + p2[2]) / 2.0 + up_v[2] * 0.030
+                else:
+                    cx = (p1[0] + p2[0]) / 2.0
+                    cy = (p1[1] + p2[1]) / 2.0
+                    cz = (p1[2] + p2[2]) / 2.0 + 0.030
+            else:
+                z_shift = -0.050 if member.member_type in ("COMMON_RAFTER", "JACK_RAFTER", "HIP_RAFTER", "RIDGE_BEAM") else 0.0
+                cx = (p1[0] + p2[0]) / 2.0
+                cy = (p1[1] + p2[1]) / 2.0
+                cz = (p1[2] + p2[2]) / 2.0 + z_shift
             dir_v = [(p2[0] - p1[0]) / length, (p2[1] - p1[1]) / length, (p2[2] - p1[2]) / length]
             dim = parse_framing_profile(member.profile, length)
 
-            elements_data.append({
+            framing_payload = {
                 "tag": member.tag,
                 "class": "IfcRoofFraming",
                 "material": member.material or "STEEL_SS400",
@@ -1565,7 +1572,10 @@ def generate_viewer_html(
                 "member_type": member.member_type,
                 "member_name": getattr(member, "name_th", None) or member.member_type.replace("_", " ").title(),
                 "profile": member.profile,
-            })
+            }
+            if up_v:
+                framing_payload["up_vector"] = list(up_v)
+            elements_data.append(framing_payload)
 
         for ridge in roof.ridges:
             if ridge.ridge_type in ("RIDGE", "HIP"):
@@ -3823,17 +3833,30 @@ def generate_viewer_html(
         elements_data.append(elem_entry)
 
     # Auto-detected Penetration Sleeves
+    pipe_dir_map: Dict[str, Tuple[float, float, float]] = {}
+    for _p in getattr(resolved, "pipes", []) or []:
+        _pts = getattr(_p, "waypoints", None) or [getattr(_p, "start_point", None), getattr(_p, "end_point", None)]
+        if len(_pts) >= 2 and _pts[0] and _pts[-1]:
+            _dx = float(_pts[-1][0]) - float(_pts[0][0])
+            _dy = float(_pts[-1][1]) - float(_pts[0][1])
+            _dz = float(_pts[-1][2]) - float(_pts[0][2])
+            _ln = math.sqrt(_dx * _dx + _dy * _dy + _dz * _dz)
+            if _ln > 1e-6:
+                pipe_dir_map[getattr(_p, "tag", "")] = (_dx / _ln, _dy / _ln, _dz / _ln)
+
     for sleeve in getattr(resolved, "penetration_sleeves", []) or []:
         s_tag = sleeve.proxy_element.get("tag", "SLEEVE") if isinstance(sleeve.proxy_element, dict) else getattr(sleeve, "id", "SLEEVE")
         s_pos = sleeve.intersection_point
         d_sleeve = sleeve.sleeve_diameter
         s_len = sleeve.sleeve_length
+        s_dir = pipe_dir_map.get(getattr(sleeve, "pipe_tag", ""), (0.0, 0.0, 1.0))
         elements_data.append({
             "tag": s_tag,
             "class": "IfcBuildingElementProxy",
             "predefined_type": "PROT_SLEEVE",
             "layer": "mep/plumbing/sleeves",
             "position": list(s_pos),
+            "direction_vector_3d": list(s_dir),
             "dimensions": {
                 "shape": "CYLINDER",
                 "radius": d_sleeve / 2.0,
@@ -5344,15 +5367,29 @@ def generate_viewer_html(
             if (data.direction_vector_3d) {{
                 const d = data.direction_vector_3d;
                 const dir = new THREE.Vector3(d[0], d[1], d[2]).normalize();
-                if (data.class === "IfcColumn") {{
+                if (data.class === "IfcColumn" || data.predefined_type === "PROT_SLEEVE") {{
                     const defaultDir = new THREE.Vector3(0, 0, 1);
                     const q = new THREE.Quaternion().setFromUnitVectors(defaultDir, dir);
                     mesh.quaternion.copy(q);
                     if (data.rotation_z) {{ mesh.rotateZ(data.rotation_z); }}
                 }} else if (data.class === "IfcBeam" || data.class === "IfcMember" || data.class === "IfcRoofFraming" || data.class === "IfcFasciaBoard" || data.class === "IfcRamp") {{
-                    const defaultDir = new THREE.Vector3(1, 0, 0);
-                    const q = new THREE.Quaternion().setFromUnitVectors(defaultDir, dir);
-                    mesh.quaternion.copy(q);
+                    if (data.up_vector) {{
+                        const up = new THREE.Vector3(data.up_vector[0], data.up_vector[1], data.up_vector[2]).normalize();
+                        const yAxis = new THREE.Vector3().crossVectors(up, dir);
+                        if (yAxis.lengthSq() > 1e-6) {{
+                            yAxis.normalize();
+                            const zAxis = new THREE.Vector3().crossVectors(dir, yAxis).normalize();
+                            const m = new THREE.Matrix4().makeBasis(dir, yAxis, zAxis);
+                            mesh.quaternion.setFromRotationMatrix(m);
+                        }} else {{
+                            const defaultDir = new THREE.Vector3(1, 0, 0);
+                            mesh.quaternion.setFromUnitVectors(defaultDir, dir);
+                        }}
+                    }} else {{
+                        const defaultDir = new THREE.Vector3(1, 0, 0);
+                        const q = new THREE.Quaternion().setFromUnitVectors(defaultDir, dir);
+                        mesh.quaternion.copy(q);
+                    }}
                 }}
             }} else if (data.rotation) {{
                 mesh.rotation.set(data.rotation[0], data.rotation[1], data.rotation[2]);

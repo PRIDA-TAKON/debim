@@ -546,13 +546,78 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
     // 5. Roofs
     for roof in &resolved.roofs {
         let r: &ResolvedRoof = roof;
-        if let Some((loc, prod_shape)) = write_polygon_extrusion(&mut out, &mut id, &r.boundary, r.elevation, 0.20) {
+        let roof_enum = match r.roof_type.to_uppercase().as_str() {
+            "HIP" => ".HIP_ROOF.",
+            "GABLE" => ".GABLE_ROOF.",
+            "SHED" | "MONO_PITCH" => ".SHED_ROOF.",
+            "FLAT" => ".FLAT_ROOF.",
+            _ => if r.pitch_deg > 0.5 { ".HIP_ROOF." } else { ".FLAT_ROOF." },
+        };
+        let shape_opt = if r.pitch_deg > 0.5 && r.boundary.len() >= 3 {
+            let n = r.boundary.len();
+            let cx = r.boundary.iter().map(|p| p[0]).sum::<f64>() / (n as f64);
+            let cy = r.boundary.iter().map(|p| p[1]).sum::<f64>() / (n as f64);
+            let xs_min = r.boundary.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+            let xs_max = r.boundary.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+            let ys_min = r.boundary.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+            let ys_max = r.boundary.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+            let half_span = ((xs_max - xs_min).min(ys_max - ys_min) * 0.5).max(0.5);
+            let apex_z = r.elevation + half_span * r.pitch_deg.to_radians().tan();
+
+            let loc = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, axis3d);
+
+            let mut eave_pts: Vec<usize> = Vec::with_capacity(n);
+            for p in &r.boundary {
+                let pid = id; id += 1;
+                let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pid, p[0], p[1], r.elevation);
+                eave_pts.push(pid);
+            }
+            let apex_pt = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", apex_pt, cx, cy, apex_z);
+
+            let mut face_ids: Vec<usize> = Vec::with_capacity(n + 1);
+            let base_refs: Vec<String> = eave_pts.iter().rev().map(|p| format!("#{}", p)).collect();
+            let base_loop = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCPOLYLOOP(({}));", base_loop, base_refs.join(","));
+            let base_bound = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCFACEOUTERBOUND(#{},.T.);", base_bound, base_loop);
+            let base_face = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCFACE((#{}));", base_face, base_bound);
+            face_ids.push(base_face);
+
+            for i in 0..n {
+                let p_a = eave_pts[i];
+                let p_b = eave_pts[(i + 1) % n];
+                let lp = id; id += 1;
+                let _ = writeln!(out, "#{}=IFCPOLYLOOP((#{},#{},#{}));", lp, p_a, p_b, apex_pt);
+                let bd = id; id += 1;
+                let _ = writeln!(out, "#{}=IFCFACEOUTERBOUND(#{},.T.);", bd, lp);
+                let fc = id; id += 1;
+                let _ = writeln!(out, "#{}=IFCFACE((#{}));", fc, bd);
+                face_ids.push(fc);
+            }
+
+            let face_refs: Vec<String> = face_ids.iter().map(|f| format!("#{}", f)).collect();
+            let shell = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCLOSEDSHELL(({}));", shell, face_refs.join(","));
+            let brep = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCFACETEDBREP(#{});", brep, shell);
+            let shape_rep = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','Brep',(#{}));", shape_rep, ctx_id, brep);
+            let prod_shape = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
+            Some((loc, prod_shape))
+        } else {
+            write_polygon_extrusion(&mut out, &mut id, &r.boundary, r.elevation, 0.20)
+        };
+        if let Some((loc, prod_shape)) = shape_opt {
             let roof_id = id; id += 1;
             let tag = escape_step_str(&r.tag);
             let _ = writeln!(
                 out,
-                "#{}=IFCROOF('{}',#{},'{}',$,$,#{},#{},'{}',.FLAT_ROOF.);",
-                roof_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag
+                "#{}=IFCROOF('{}',#{},'{}',$,$,#{},#{},'{}',{});",
+                roof_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag, roof_enum
             );
             let sid = storey_id_map.get(&r.storey).copied().unwrap_or(default_storey_id);
             storey_elements.entry(sid).or_default().push(roof_id);
@@ -591,17 +656,179 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         (loc, prod_shape)
     };
 
+    let write_multi_box_product = |out: &mut String, id: &mut usize, pos: [f64; 3], rot_deg: f64, parts: &[([f64; 3], f64, f64, f64)], prof_prefix: &str| -> (usize, usize) {
+        let pt = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, pos[0], pos[1], pos[2]);
+        let box_dir_x = if rot_deg.abs() > 1e-6 {
+            let rad = rot_deg.to_radians();
+            let d_id = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},0.));", d_id, rad.cos(), rad.sin());
+            d_id
+        } else {
+            dir_x
+        };
+        let pl_axis = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, box_dir_x);
+        let loc = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
+
+        let mut solid_refs: Vec<String> = Vec::with_capacity(parts.len());
+        for (idx, (off, w, d, h)) in parts.iter().enumerate() {
+            let pt_s = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt_s, off[0], off[1], off[2]);
+            let ax_s = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", ax_s, pt_s, dir_z, dir_x);
+            let pt_prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.));", pt_prof);
+            let ax_prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
+            let prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'{}_{}',#{},{:.3},{:.3});", prof, prof_prefix, idx, ax_prof, w.max(0.01), d.max(0.01));
+            let solid = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, ax_s, dir_z, h.max(0.01));
+            solid_refs.push(format!("#{}", solid));
+        }
+
+        let shape_rep = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',({}));", shape_rep, ctx_id, solid_refs.join(","));
+        let prod_shape = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
+        (loc, prod_shape)
+    };
+
+    let write_segment_solids = |out: &mut String, id: &mut usize, origin: [f64; 3], segments: &[([f64; 3], [f64; 3], f64, f64, bool)]| -> (usize, usize) {
+        let pt = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, origin[0], origin[1], origin[2]);
+        let pl_axis = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, dir_x);
+        let loc = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
+
+        let mut solid_refs: Vec<String> = Vec::with_capacity(segments.len());
+        let total = segments.len();
+        for (p0, p1, dim1, dim2, is_circle) in segments {
+            let dx = p1[0] - p0[0];
+            let dy = p1[1] - p0[1];
+            let dz = p1[2] - p0[2];
+            let seg_len = (dx * dx + dy * dy + dz * dz).sqrt();
+            if seg_len < 1e-6 && total > 1 && !solid_refs.is_empty() {
+                continue;
+            }
+            let (u, eff_len) = if seg_len >= 1e-6 {
+                ([dx / seg_len, dy / seg_len, dz / seg_len], seg_len)
+            } else {
+                ([1.0, 0.0, 0.0], 0.05)
+            };
+            let ref_dir = if u[2].abs() < 0.99 {
+                let rx = u[1];
+                let ry = -u[0];
+                let rl = (rx * rx + ry * ry).sqrt();
+                [rx / rl, ry / rl, 0.0]
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+
+            let pt_s = *id; *id += 1;
+            let _ = writeln!(
+                out,
+                "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));",
+                pt_s, p0[0] - origin[0], p0[1] - origin[1], p0[2] - origin[2]
+            );
+            let u_dir_id = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},{:.6}));", u_dir_id, u[0], u[1], u[2]);
+            let ref_dir_id = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCDIRECTION(({:.6},{:.6},{:.6}));", ref_dir_id, ref_dir[0], ref_dir[1], ref_dir[2]);
+            let ax_s = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", ax_s, pt_s, u_dir_id, ref_dir_id);
+
+            let pt_prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.));", pt_prof);
+            let ax_prof = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
+            let prof = *id; *id += 1;
+            if *is_circle {
+                let _ = writeln!(
+                    out,
+                    "#{}=IFCCIRCLEPROFILEDEF(.AREA.,'PipeProfile',#{},{:.4});",
+                    prof, ax_prof, dim1.max(0.01)
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'SegmentProfile',#{},{:.3},{:.3});",
+                    prof, ax_prof, dim1.max(0.01), dim2.max(0.01)
+                );
+            }
+            let solid = *id; *id += 1;
+            let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, ax_s, dir_z, eff_len.max(0.01));
+            solid_refs.push(format!("#{}", solid));
+        }
+
+        let shape_rep = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',({}));", shape_rep, ctx_id, solid_refs.join(","));
+        let prod_shape = *id; *id += 1;
+        let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
+        (loc, prod_shape)
+    };
+
+    let emit_railing = |out: &mut String, id: &mut usize, guid: String, rail: &crate::spatial::ResolvedRailing, sid: usize, storey_elements: &mut HashMap<usize, Vec<usize>>| {
+        let mut segs: Vec<([f64; 3], [f64; 3], f64, f64, bool)> = Vec::with_capacity(rail.posts.len() + rail.rails.len());
+        for (p_base, p_top) in &rail.posts {
+            segs.push((*p_base, *p_top, 0.04, 0.04, false));
+        }
+        for (p0, p1) in &rail.rails {
+            segs.push((*p0, *p1, 0.04, 0.05, false));
+        }
+        let (loc, prod_shape) = if let Some(first) = segs.first() {
+            write_segment_solids(out, id, first.0, &segs)
+        } else {
+            write_box_product(
+                out,
+                id,
+                [0.0, 0.0, 0.0],
+                1.0,
+                0.05,
+                rail.height.max(0.1),
+                0.0,
+                "RailingProfile",
+            )
+        };
+        let rail_id = *id; *id += 1;
+        let tag = escape_step_str(&rail.tag);
+        let rail_enum = match rail.predefined_type.to_uppercase().as_str() {
+            "HANDRAIL" => ".HANDRAIL.",
+            "GUARDRAIL" => ".GUARDRAIL.",
+            "BALUSTRADE" => ".BALUSTRADE.",
+            _ => ".NOTDEFINED.",
+        };
+        let _ = writeln!(
+            out,
+            "#{}=IFCRAILING('{}',#{},'{}',$,$,#{},#{},'{}',{});",
+            rail_id, guid, owner_hist_id, tag, loc, prod_shape, tag, rail_enum
+        );
+        storey_elements.entry(sid).or_default().push(rail_id);
+    };
+
     for stair in &resolved.stairs {
-        let run_len = (stair.total_risers.max(1) as f64) * 0.25;
-        let (loc, prod_shape) = write_box_product(
+        let n_steps = stair.total_risers.clamp(2, 40);
+        let riser_h = stair.height.max(0.5) / (n_steps as f64);
+        let tread_d = 0.25;
+        let mut step_parts: Vec<([f64; 3], f64, f64, f64)> = Vec::with_capacity(n_steps);
+        for i in 0..n_steps {
+            step_parts.push((
+                [0.0, (i as f64) * tread_d, (i as f64) * riser_h],
+                stair.width.max(0.5),
+                tread_d,
+                riser_h,
+            ));
+        }
+        let (loc, prod_shape) = write_multi_box_product(
             &mut out,
             &mut id,
             stair.position,
-            stair.width,
-            run_len,
-            stair.height.max(0.5),
             0.0,
-            "StairProfile",
+            &step_parts,
+            "StairStep",
         );
         let stair_id = id; id += 1;
         let tag = escape_step_str(&stair.tag);
@@ -618,51 +845,14 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         );
         let sid = storey_id_map.get(&stair.storey).copied().unwrap_or(default_storey_id);
         storey_elements.entry(sid).or_default().push(stair_id);
+        if let Some(ref stair_rail) = stair.railing {
+            emit_railing(&mut out, &mut id, next_guid(), stair_rail, sid, &mut storey_elements);
+        }
     }
 
     // 5b-bis. Railings
     for rail in &resolved.railings {
-        let (pos, len, rot_deg) = if let (Some(first), Some(last)) = (rail.rails.first(), rail.rails.last()) {
-            let p0 = first.0;
-            let p1 = last.1;
-            let dx = p1[0] - p0[0];
-            let dy = p1[1] - p0[1];
-            let l = (dx * dx + dy * dy).sqrt().max(0.1);
-            let mid = [
-                (p0[0] + p1[0]) * 0.5,
-                (p0[1] + p1[1]) * 0.5,
-                rail.posts.first().map(|p| p.0[2]).unwrap_or(0.0),
-            ];
-            (mid, l, dy.atan2(dx).to_degrees())
-        } else if let Some(post) = rail.posts.first() {
-            (post.0, 1.0, 0.0)
-        } else {
-            ([0.0, 0.0, 0.0], 1.0, 0.0)
-        };
-        let (loc, prod_shape) = write_box_product(
-            &mut out,
-            &mut id,
-            pos,
-            len,
-            0.05,
-            rail.height.max(0.1),
-            rot_deg,
-            "RailingProfile",
-        );
-        let rail_id = id; id += 1;
-        let tag = escape_step_str(&rail.tag);
-        let rail_enum = match rail.predefined_type.to_uppercase().as_str() {
-            "HANDRAIL" => ".HANDRAIL.",
-            "GUARDRAIL" => ".GUARDRAIL.",
-            "BALUSTRADE" => ".BALUSTRADE.",
-            _ => ".NOTDEFINED.",
-        };
-        let _ = writeln!(
-            out,
-            "#{}=IFCRAILING('{}',#{},'{}',$,$,#{},#{},'{}',{});",
-            rail_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag, rail_enum
-        );
-        storey_elements.entry(default_storey_id).or_default().push(rail_id);
+        emit_railing(&mut out, &mut id, next_guid(), rail, default_storey_id, &mut storey_elements);
     }
 
     // 5c. Furniture
@@ -719,15 +909,34 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
             }
         }
 
-        let (loc_fill, shape_fill) = write_box_product(
+        let fw = op.frame_width.clamp(0.03, 0.10);
+        let frame_d = op.thickness.max(0.08) + 0.02;
+        let w = op.width.max(0.20);
+        let h = op.height.max(0.20);
+        let inner_w = (w - 2.0 * fw).max(0.05);
+        let half_w = w * 0.5;
+        let is_window = op.class == "IfcWindow";
+        let bot_fw = if is_window { fw } else { 0.0 };
+        let panel_h = (h - fw - bot_fw).max(0.05);
+        let panel_d = if is_window { 0.015 } else { 0.035 };
+
+        let mut parts = vec![
+            ([-half_w + fw * 0.5, 0.0, 0.0], fw, frame_d, h),
+            ([half_w - fw * 0.5, 0.0, 0.0], fw, frame_d, h),
+            ([0.0, 0.0, h - fw], inner_w, frame_d, fw),
+            ([0.0, 0.0, bot_fw], inner_w, panel_d, panel_h),
+        ];
+        if is_window {
+            parts.push(([0.0, 0.0, 0.0], inner_w, frame_d, fw));
+        }
+
+        let (loc_fill, shape_fill) = write_multi_box_product(
             &mut out,
             &mut id,
             op.position,
-            op.width,
-            op.thickness.max(0.08),
-            op.height,
             op.rotation_deg,
-            if op.class == "IfcWindow" { "WindowProfile" } else { "DoorProfile" },
+            &parts,
+            if is_window { "WindowPart" } else { "DoorPart" },
         );
         let fill_id = id; id += 1;
         let tag = escape_step_str(&op.tag);
@@ -816,6 +1025,37 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
     for px in &resolved.proxies {
         let shape_opt = if px.boundary.len() >= 3 {
             write_polygon_extrusion(&mut out, &mut id, &px.boundary, px.elevation - px.thickness, px.thickness)
+        } else if !px.parts.is_empty() {
+            Some(write_multi_box_product(
+                &mut out,
+                &mut id,
+                px.position,
+                px.rotation_deg,
+                &px.parts,
+                "CivilPart",
+            ))
+        } else if px.predefined_type.as_deref() == Some("PROT_SLEEVE") {
+            let pt = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.3},{:.3},{:.3}));", pt, px.position[0], px.position[1], px.position[2]);
+            let pl_axis = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_z, dir_x);
+            let loc = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
+
+            let pt_prof = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT((0.,0.));", pt_prof);
+            let ax_prof = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
+            let prof = id; id += 1;
+            let radius = (px.width * 0.5).max(0.01);
+            let _ = writeln!(out, "#{}=IFCCIRCLEPROFILEDEF(.AREA.,'SleeveProfile',#{},{:.3});", prof, ax_prof, radius);
+            let solid = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, px.height.max(0.05));
+            let shape_rep = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
+            let prod_shape = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
+            Some((loc, prod_shape))
         } else {
             Some(write_box_product(
                 &mut out,
@@ -824,7 +1064,7 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
                 px.width,
                 px.depth,
                 px.height,
-                0.0,
+                px.rotation_deg,
                 "ProxyProfile",
             ))
         };
@@ -846,34 +1086,32 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         }
     }
 
-    // 5e. Pipe Segments
+    // 5e. Pipe & Duct Segments
     for pipe in &resolved.pipes {
-        let p0 = pipe.start_point;
-        let p1 = pipe.end_point;
-        let dx = p1[0] - p0[0];
-        let dy = p1[1] - p0[1];
-        let rot_deg = dy.atan2(dx).to_degrees();
-        let mid = [
-            (p0[0] + p1[0]) * 0.5,
-            (p0[1] + p1[1]) * 0.5,
-            (p0[2] + p1[2]) * 0.5,
-        ];
-        let (loc, prod_shape) = write_box_product(
-            &mut out,
-            &mut id,
-            mid,
-            pipe.length.max(0.05),
-            pipe.nominal_diameter.max(0.02),
-            pipe.nominal_diameter.max(0.02),
-            rot_deg,
-            "PipeProfile",
-        );
+        let pts: Vec<[f64; 3]> = if pipe.waypoints.len() >= 2 {
+            pipe.waypoints.clone()
+        } else {
+            vec![pipe.start_point, pipe.end_point]
+        };
+        let is_duct = pipe.class == "IfcDuctSegment";
+        let segs: Vec<([f64; 3], [f64; 3], f64, f64, bool)> = if is_duct
+            && (pipe.width.is_some() || pipe.height.is_some() || pipe.nominal_diameter <= 0.0)
+        {
+            let w = pipe.width.unwrap_or(0.30).max(0.02);
+            let h = pipe.height.unwrap_or(0.20).max(0.02);
+            pts.windows(2).map(|pt| (pt[0], pt[1], w, h, false)).collect()
+        } else {
+            let radius = pipe.nominal_diameter.max(0.02) * 0.5;
+            pts.windows(2).map(|pt| (pt[0], pt[1], radius, 0.0, true)).collect()
+        };
+        let (loc, prod_shape) = write_segment_solids(&mut out, &mut id, pts[0], &segs);
         let pipe_id = id; id += 1;
         let tag = escape_step_str(&pipe.tag);
+        let ifc_entity = if is_duct { "IFCDUCTSEGMENT" } else { "IFCPIPESEGMENT" };
         let _ = writeln!(
             out,
-            "#{}=IFCPIPESEGMENT('{}',#{},'{}',$,$,#{},#{},'{}',.RIGIDSEGMENT.);",
-            pipe_id, next_guid(), owner_hist_id, tag, loc, prod_shape, tag
+            "#{}={}('{}',#{},'{}',$,$,#{},#{},'{}',.RIGIDSEGMENT.);",
+            pipe_id, ifc_entity, next_guid(), owner_hist_id, tag, loc, prod_shape, tag
         );
         let sid = storey_id_map.get(&pipe.storey).copied().unwrap_or(default_storey_id);
         storey_elements.entry(sid).or_default().push(pipe_id);
@@ -1015,4 +1253,164 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
 
     out.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse_manifest_str;
+    use crate::spatial::resolve_manifest;
+
+    #[test]
+    fn test_step_writer_space_pipe_railing_and_mep_parity() {
+        let yaml = r#"
+project:
+  name: "ParityTest"
+grids:
+  axes_x: { "1": 0.0, "2": 6.0 }
+  axes_y: { "A": 0.0, "B": 4.0 }
+spatial_structure:
+  storeys:
+    - { id: "L1", name: "Level 1", elevation: 0.0, height: 3.0 }
+elements:
+  - { class: IfcSpace, tag: "SP-101", name: "Living Room", height: 2.8, placement: { boundary: [["1","A"],["2","A"],["2","B"],["1","B"]], storey: "L1" } }
+  - { class: IfcPipeSegment, tag: "P-01", nominal_diameter: 0.10, placement: { from_grid: ["1","A"], to_grid: ["2","B"], routing: "ORTHOGONAL_XY", storey: "L1" } }
+  - { class: IfcRailing, tag: "RL-01", predefined_type: "GUARDRAIL", height: 1.0, placement: { from_grid: ["1","A"], to_grid: ["2","A"], storey: "L1" } }
+  - { class: IfcLightFixture, tag: "LT-01", name: "Downlight", width: 0.2, depth: 0.2, height: 0.1, placement: { grid: ["1","A"], rotation_deg: 45.0, storey: "L1" } }
+  - { class: IfcPile, tag: "PL-01", width: 0.4, depth: 0.4, height: 6.0, placement: { grid: ["2","A"], storey: "L1" } }
+  - { class: IfcCableCarrierSegment, tag: "CT-01", width: 0.3, depth: 0.1, height: 0.05, placement: { from_grid: ["1","B"], to_grid: ["2","B"], storey: "L1" } }
+"#;
+        let manifest = parse_manifest_str(yaml).expect("parse yaml");
+        let resolved = resolve_manifest(&manifest);
+        let ifc = compile_to_native_ifc4(&resolved);
+
+        // 1. IfcSpace tag alignment (sp.tag in Name, sp.name in LongName)
+        assert!(
+            ifc.contains("IFCSPACE(") && ifc.contains("'SP-101'") && ifc.contains("'Living Room'"),
+            "IFCSPACE should include sp.tag and sp.name"
+        );
+        // 2. IfcPipeSegment circular profile
+        assert!(
+            ifc.contains("IFCCIRCLEPROFILEDEF(.AREA.,'PipeProfile'") && ifc.contains("IFCPIPESEGMENT("),
+            "IFCPIPESEGMENT should use IFCCIRCLEPROFILEDEF"
+        );
+        // 3. IfcRailing multi-part geometry (multiple solids in SweptSolid)
+        assert!(
+            ifc.contains("IFCRAILING(") && ifc.contains("'RL-01'"),
+            "IFCRAILING should be emitted"
+        );
+        let has_multi_solid_railing = ifc.lines().any(|line| {
+            line.contains("IFCSHAPEREPRESENTATION")
+                && line.contains("'SweptSolid'")
+                && line.matches('#').count() >= 5
+        });
+        assert!(has_multi_solid_railing, "Expected multi-solid SweptSolid for railing/pipe");
+        // 4. Proxies / MEP / Piles / Cable carriers
+        assert!(ifc.contains("IFCLIGHTFIXTURE("));
+        assert!(ifc.contains("IFCPILE("));
+        assert!(ifc.contains("IFCCABLECARRIERSEGMENT("));
+    }
+
+    #[test]
+    fn test_footing_piles_and_penetration_sleeves_in_ifc4() {
+        let yaml = r#"
+project:
+  name: "PileAndSleeveTest"
+grids:
+  axes_x: { "1": 0.0, "2": 4.0 }
+  axes_y: { "A": 0.0, "B": 4.0 }
+spatial_structure:
+  storeys:
+    - { id: "L1", name: "Level 1", elevation: 0.0, height: 3.0 }
+elements:
+  - class: IfcFooting
+    tag: "F1"
+    profile: { shape: BOX, width: 1.0, depth: 1.0, thickness: 0.5 }
+    placement: { grid: ["1", "A"], storey: "L1", offset_z: -0.5 }
+    piles: { count: 2, spacing: 0.6, profile: { shape: HEXAGONAL, dimension: 0.2 }, length: 6.0 }
+  - class: IfcSlab
+    tag: "SL-01"
+    thickness: 0.15
+    placement: { boundary: [["1","A"],["2","A"],["2","B"],["1","B"]], storey: "L1" }
+  - class: IfcPipeSegment
+    tag: "P-VERT"
+    nominal_diameter: 0.10
+    placement:
+      from_pos: [1.0, 1.0, -0.5]
+      to_pos: [1.0, 1.0, 1.0]
+      storey: "L1"
+"#;
+        let manifest = parse_manifest_str(yaml).expect("parse yaml");
+        let resolved = resolve_manifest(&manifest);
+        let ifc = compile_to_native_ifc4(&resolved);
+
+        assert!(ifc.contains("IFCPILE(") && ifc.contains("'F1-P1'") && ifc.contains("'F1-P2'"));
+        assert!(ifc.contains("IFCBUILDINGELEMENTPROXY(") && ifc.contains("'SLEEVE-P-VERT-SL-01'"));
+        assert!(ifc.contains("IFCCIRCLEPROFILEDEF(.AREA.,'SleeveProfile'"));
+    }
+
+    #[test]
+    fn test_mep_and_civil_ifc43_classes_resolution_and_step() {
+        let yaml = r#"
+project:
+  name: "MepAndCivilParityTest"
+grids:
+  axes_x: { "1": 0.0, "2": 6.0 }
+  axes_y: { "A": 0.0, "B": 4.0 }
+spatial_structure:
+  storeys:
+    - { id: "L1", name: "Level 1", elevation: 0.0, height: 3.5 }
+elements:
+  - { class: IfcElectricDistributionBoard, tag: "DB-01", board_type: "CONSUMER_UNIT", width: 0.45, depth: 0.15, height: 0.60, placement: { storey: "L1", grid: ["1", "A"] } }
+  - { class: IfcWasteTerminal, tag: "SAN-02", terminal_type: "FLOOR_DRAIN", width: 0.15, depth: 0.15, height: 0.10, placement: { storey: "L1", grid: ["1", "A"] } }
+  - { class: IfcAirTerminal, tag: "AIR-03", terminal_type: "DIFFUSER", width: 0.60, depth: 0.60, height: 0.15, placement: { storey: "L1", grid: ["1", "A"] } }
+  - { class: IfcDuctSegment, tag: "DUCT-04", system_type: "EXHAUST_AIR", width: 0.30, height: 0.20, placement: { storey: "L1", from_grid: ["1", "A"], to_grid: ["2", "A"] } }
+  - { class: IfcAlignment, tag: "CIV-05", placement: { storey: "L1", from_grid: ["1", "A"], to_grid: ["2", "A"] } }
+  - { class: IfcBridge, tag: "CIV-06", placement: { storey: "L1", from_grid: ["1", "A"], to_grid: ["2", "A"] } }
+  - { class: IfcEarthworksCut, tag: "EW-07", predefined_type: "CUT", placement: { storey: "L1", grid: ["1", "A"] } }
+  - { class: IfcEarthworksElement, tag: "EW-08", predefined_type: "RETAINING_STRUCTURE", placement: { storey: "L1", grid: ["1", "A"] } }
+  - { class: IfcEarthworksFill, tag: "EW-09", predefined_type: "EMBANKMENT", placement: { storey: "L1", grid: ["1", "A"] } }
+  - { class: IfcRailway, tag: "CIV-10", placement: { storey: "L1", from_grid: ["1", "A"], to_grid: ["2", "A"] } }
+  - { class: IfcRailwayPart, tag: "CIV-11", placement: { storey: "L1", from_grid: ["1", "A"], to_grid: ["2", "A"] } }
+  - { class: IfcRetainingWall, tag: "CIV-12", placement: { storey: "L1", from_grid: ["1", "A"], to_grid: ["2", "A"] } }
+  - { class: IfcTrackElement, tag: "CIV-13", placement: { storey: "L1", from_grid: ["1", "A"], to_grid: ["2", "A"] } }
+"#;
+        let manifest = parse_manifest_str(yaml).expect("parse yaml");
+        let diags = crate::diagnostics::validate_manifest(&manifest);
+        assert_eq!(diags.error_count, 0, "Diagnostics errors: {:?}", diags.diagnostics);
+        let resolved = resolve_manifest(&manifest);
+
+        let duct = resolved.pipes.iter().find(|p| p.tag == "DUCT-04").expect("duct");
+        assert_eq!(duct.class, "IfcDuctSegment");
+        assert!((duct.length - 6.0).abs() < 1e-6);
+        assert_eq!(duct.width, Some(0.30));
+        assert_eq!(duct.height, Some(0.20));
+
+        let bridge = resolved.proxies.iter().find(|p| p.tag == "CIV-06").expect("bridge");
+        assert_eq!(bridge.parts.len(), 3, "Bridge should have 1 deck + 2 piers");
+        let rwall = resolved.proxies.iter().find(|p| p.tag == "CIV-12").expect("retaining wall");
+        assert_eq!(rwall.parts.len(), 2, "RetainingWall should have footing + stem");
+        let track = resolved.proxies.iter().find(|p| p.tag == "CIV-13").expect("track");
+        assert_eq!(track.parts.len(), 12, "TrackElement (6m / 0.6m) should have 2 rails + 10 sleepers");
+
+        let ifc = compile_to_native_ifc4(&resolved);
+        for entity in [
+            "IFCELECTRICDISTRIBUTIONBOARD(",
+            "IFCWASTETERMINAL(",
+            "IFCAIRTERMINAL(",
+            "IFCDUCTSEGMENT(",
+            "IFCRECTANGLEPROFILEDEF(.AREA.,'SegmentProfile'",
+            "IFCALIGNMENT(",
+            "IFCBRIDGE(",
+            "IFCEARTHWORKSCUT(",
+            "IFCEARTHWORKSELEMENT(",
+            "IFCEARTHWORKSFILL(",
+            "IFCRAILWAY(",
+            "IFCRAILWAYPART(",
+            "IFCRETAININGWALL(",
+            "IFCTRACKELEMENT(",
+        ] {
+            assert!(ifc.contains(entity), "Missing IFC entity: {}", entity);
+        }
+    }
 }
