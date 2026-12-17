@@ -9,6 +9,7 @@ from debim.mesh_parity import (
     _normalize_html_parent_tag,
     compare_3way_ifc_html,
     compare_html_ifc_parity,
+    extract_rust_ir_element_polygons,
 )
 
 
@@ -368,6 +369,35 @@ def test_3way_parity_orig_ifc_vs_new_ifc_vs_html(tmp_path: Path, capsys):
     cli_main(["parity", "-m", str(manifest_path), "--orig-ifc", str(orig_ifc), "--format", "json"])
     out = json.loads(capsys.readouterr().out)
     assert out["summary"]["status_counts"]["MATCH_3WAY"] == 1
+
+
+def test_rust_ir_fast_path_parity(tmp_path: Path):
+    manifest_path = tmp_path / "ir_fast.debim"
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(
+            {
+                "schema": "IFC4-Minimal",
+                "project": {"id": "PRJ-IR", "name": "IR Fast"},
+                "spatial_structure": {"storeys": [{"id": "FL1", "name": "FL1", "elevation": 0.0, "height": 3.0}]},
+                "grids": {"axes_x": {"1": 0.0, "2": 4.0}, "axes_y": {"A": 0.0}},
+                "materials": [{"id": "CONC", "name": "Concrete", "category": "concrete"}],
+                "elements": [
+                    {
+                        "class": "IfcColumn",
+                        "tag": "C1",
+                        "material": "CONC",
+                        "profile": {"shape": "BOX", "width": 0.25, "depth": 0.25},
+                        "placement": {"grid": ["1", "A"], "base_storey": "FL1", "top_storey": "FL1"},
+                    }
+                ],
+            },
+            f,
+        )
+
+    ir_map = extract_rust_ir_element_polygons(manifest_path)
+    assert ir_map["C1"].triangles == 12
+    rep = compare_html_ifc_parity(manifest_path, use_rust_ir=True)
+    assert rep.counts_by_status["MATCH"] == 1
 
 
 def test_3way_parity_unnamed_sanitary_terminal_matches_by_global_id(tmp_path: Path, capsys):

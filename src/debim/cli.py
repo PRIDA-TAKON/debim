@@ -680,7 +680,11 @@ def cmd_parity(args):
         return
 
     try:
-        report = compare_html_ifc_parity(manifest_path, ifc_path=ifc_path)
+        report = compare_html_ifc_parity(
+            manifest_path,
+            ifc_path=ifc_path,
+            use_rust_ir=not getattr(args, "python_viewer", False),
+        )
     except Exception as e:
         console.print(f"[bold red]Parity Error:[/bold red]\n{e}")
         sys.exit(1)
@@ -4100,6 +4104,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_parity.add_argument("-f", "--format", choices=["text", "json"], default="text", help="Output format")
     p_parity.add_argument("--only-diffs", action="store_true", help="Show only non-MATCH tags (DETAIL_GAP, HTML_ONLY, IFC_ONLY)")
     p_parity.add_argument("--limit", type=int, default=40, help="Max rows to display in text table (0 = all, default: 40)")
+    p_parity.add_argument("--python-viewer", action="store_true", help="Force Python viewer.py HTML extraction instead of Rust `debim ir` fast path")
     p_parity.set_defaults(func=cmd_parity)
 
     # sanity

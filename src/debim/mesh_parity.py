@@ -606,20 +606,156 @@ def extract_html_element_polygons(manifest_path: Path) -> Dict[str, MeshStats]:
     return result
 
 
+def _poly_prism_counts(boundary: Any) -> Tuple[int, int]:
+    if isinstance(boundary, list) and len(boundary) >= 3:
+        n = len(boundary)
+        if n > 3 and boundary[0] == boundary[-1]:
+            n -= 1
+        return n + 2, max(4, 4 * n - 4)
+    return 6, 12
+
+
+def extract_rust_ir_element_polygons(
+    manifest_path: Path,
+    rust_bin: Optional[Path] = None,
+) -> Dict[str, MeshStats]:
+    """
+    Fast path: invoke Rust `debim ir` to resolve manifest in milliseconds and
+    compute per-tag (faces, triangles, parts) matching viewer_3d.html without
+    running Python load_manifest/viewer.py.
+    """
+    if rust_bin is None:
+        rust_bin = Path(__file__).parent / "_bin" / ("debim.exe" if sys.platform == "win32" else "debim")
+    if not rust_bin.exists():
+        raise FileNotFoundError(f"Rust debim binary not found at {rust_bin}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ir_path = Path(tmp) / f"{manifest_path.stem}.ir.json"
+        proc = subprocess.run(
+            [str(rust_bin), "ir", "-m", str(manifest_path), "-o", str(ir_path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if proc.returncode != 0 or not ir_path.exists():
+            raise RuntimeError(f"Rust ir failed: {proc.stderr or proc.stdout}")
+        ir_data = json.loads(ir_path.read_text(encoding="utf-8"))
+
+    resolved = ir_data.get("resolved") or {}
+    result: Dict[str, MeshStats] = {}
+
+    def _add(tag: str, cls: str, faces: int, tris: int, parts: int = 1) -> None:
+        if not tag:
+            return
+        if tag in result:
+            result[tag].faces += faces
+            result[tag].triangles += tris
+            result[tag].parts += parts
+        else:
+            result[tag] = MeshStats(tag=tag, ifc_class=cls.upper(), faces=faces, triangles=tris, parts=parts)
+
+    for col in resolved.get("columns") or []:
+        _add(str(col.get("tag") or ""), "IfcColumn", 6, 12)
+
+    for beam in resolved.get("beams") or []:
+        _add(str(beam.get("tag") or ""), "IfcBeam", 6, 12)
+
+    for wall in resolved.get("walls") or []:
+        if wall.get("is_curved"):
+            segs = int(wall.get("arc_segments") or 24)
+            _add(str(wall.get("tag") or ""), "IfcWall", 2 * segs + 2, 4 * segs)
+        else:
+            layers = wall.get("layers") or []
+            n_parts = max(1, len(layers))
+            _add(str(wall.get("tag") or ""), "IfcWall", n_parts * 6, n_parts * 12, parts=n_parts)
+
+    for cw in resolved.get("curtain_walls") or []:
+        _add(str(cw.get("tag") or ""), "IfcCurtainWall", 6, 12)
+
+    for slab in resolved.get("slabs") or []:
+        f, t = _poly_prism_counts(slab.get("boundary"))
+        _add(str(slab.get("tag") or ""), "IfcSlab", f, t)
+
+    for sp in resolved.get("spaces") or []:
+        f, t = _poly_prism_counts(sp.get("boundary"))
+        _add(str(sp.get("tag") or ""), "IfcSpace", f, t)
+
+    for cov in resolved.get("coverings") or []:
+        f, t = _poly_prism_counts(cov.get("boundary"))
+        _add(str(cov.get("tag") or ""), "IfcCovering", f, t)
+
+    for roof in resolved.get("roofs") or []:
+        bnd = roof.get("boundary") or []
+        if float(roof.get("pitch_deg") or 0.0) > 0.5 and len(bnd) >= 3:
+            n = len(bnd)
+            _add(str(roof.get("tag") or ""), "IfcRoof", n + 1, max(4, 2 * n - 2))
+        else:
+            f, t = _poly_prism_counts(bnd)
+            _add(str(roof.get("tag") or ""), "IfcRoof", f, t)
+
+    for stair in resolved.get("stairs") or []:
+        n_steps = max(2, min(40, int(stair.get("total_risers") or 12)))
+        _add(str(stair.get("tag") or ""), "IfcStair", n_steps * 6, n_steps * 12, parts=n_steps)
+
+    for rail in resolved.get("railings") or []:
+        n_parts = max(1, len(rail.get("posts") or []) + len(rail.get("rails") or []))
+        _add(str(rail.get("tag") or ""), "IfcRailing", n_parts * 6, n_parts * 12, parts=n_parts)
+
+    for furn in resolved.get("furniture") or []:
+        _add(str(furn.get("tag") or ""), str(furn.get("class") or "IfcFurniture"), 6, 12)
+
+    for ftg in resolved.get("footings") or []:
+        _add(str(ftg.get("tag") or ""), "IfcFooting", 6, 12)
+
+    for op in resolved.get("openings") or []:
+        cls = str(op.get("class") or "IfcDoor")
+        if cls == "IfcWindow":
+            _add(str(op.get("tag") or ""), cls, 30, 60, parts=5)
+        else:
+            _add(str(op.get("tag") or ""), cls, 24, 48, parts=4)
+
+    for pipe in resolved.get("pipes") or []:
+        cls = str(pipe.get("class") or "IfcPipeSegment")
+        segs = max(1, len(pipe.get("waypoints") or []) - 1)
+        if cls == "IfcDuctSegment":
+            _add(str(pipe.get("tag") or ""), cls, segs * 6, segs * 12, parts=segs)
+        else:
+            _add(str(pipe.get("tag") or ""), cls, segs * 34, segs * 128, parts=segs)
+
+    for px in resolved.get("proxies") or []:
+        cls = str(px.get("class") or "IfcBuildingElementProxy")
+        if px.get("predefined_type") == "PROT_SLEEVE":
+            _add(str(px.get("tag") or ""), cls, 34, 128)
+        elif px.get("parts"):
+            n_parts = len(px["parts"])
+            _add(str(px.get("tag") or ""), cls, n_parts * 6, n_parts * 12, parts=n_parts)
+        elif px.get("boundary"):
+            f, t = _poly_prism_counts(px.get("boundary"))
+            _add(str(px.get("tag") or ""), cls, f, t)
+        else:
+            _add(str(px.get("tag") or ""), cls, 6, 12)
+
+    return result
+
+
 def compare_html_ifc_parity(
     manifest_path: Path,
     ifc_path: Optional[Path] = None,
+    *,
+    use_rust_ir: bool = True,
 ) -> ParityReport:
     """
     Compare HTML viewer meshes vs compiled IFC4 STEP geometry element-by-element (by tag).
     If ifc_path is None, compiles manifest_path to a temporary IFC4 file automatically.
+    Uses Rust `debim ir` fast path when available unless `use_rust_ir=False`.
     """
     tmp_dir_ctx = None
     try:
+        rust_bin = Path(__file__).parent / "_bin" / ("debim.exe" if sys.platform == "win32" else "debim")
         if ifc_path is None:
             tmp_dir_ctx = tempfile.TemporaryDirectory()
             ifc_path = Path(tmp_dir_ctx.name) / f"{manifest_path.stem}.ifc"
-            rust_bin = Path(__file__).parent / "_bin" / ("debim.exe" if sys.platform == "win32" else "debim")
             if rust_bin.exists():
                 proc = subprocess.run(
                     [str(rust_bin), "compile", "-m", str(manifest_path), "-o", str(ifc_path)],
@@ -634,7 +770,13 @@ def compare_html_ifc_parity(
                 from debim.compiler import compile_to_ifc
                 compile_to_ifc(manifest_path, ifc_path)
 
-        html_map = extract_html_element_polygons(manifest_path)
+        if use_rust_ir and rust_bin.exists():
+            try:
+                html_map = extract_rust_ir_element_polygons(manifest_path, rust_bin=rust_bin)
+            except Exception:
+                html_map = extract_html_element_polygons(manifest_path)
+        else:
+            html_map = extract_html_element_polygons(manifest_path)
         ifc_map = extract_ifc_element_polygons(ifc_path)
 
         # Re-normalize HTML sub-tags against IFC tags as well (e.g. ROOF-MAIN-HIP-Purlin-1 -> ROOF-MAIN-HIP)
