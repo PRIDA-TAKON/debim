@@ -33,11 +33,13 @@ jobs:
         working-directory: debim-rs
         run: cargo test -p debim-core -p debim-cli
 
-      - name: Build Native PyO3 Core (debim._core)
+      - name: Build Native PyO3 Core (debim._core) & Rust CLI (debim._bin/debim)
         working-directory: debim-rs
         run: |
-          cargo build --release -p debim-py
+          cargo build --release -p debim-py -p debim-cli
           cp target/release/lib_core.so ../src/debim/_core.abi3.so
+          mkdir -p ../src/debim/_bin
+          cp target/release/debim ../src/debim/_bin/debim
 
       - name: Install Python dependencies
         run: |
