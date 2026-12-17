@@ -4,11 +4,16 @@ Lightweight 3D Web Viewer generator and local HTTP preview server for debim.
 
 import json
 import math
+import os
 import re
+import subprocess
+import sys
+import tempfile
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 import webbrowser
+import yaml
 
 from debim.resolver import (
     ResolvedDoor,
@@ -589,17 +594,88 @@ def _emit_railing_elements(
 
 
 
+def _get_rust_debim_bin() -> Optional[Path]:
+    bin_name = "debim.exe" if sys.platform == "win32" else "debim"
+    candidate = Path(__file__).resolve().parent / "_bin" / bin_name
+    return candidate if candidate.is_file() else None
+
+
+def _generate_rust_viewer_html(
+    manifest: Union[ProjectManifest, ResolvedManifest, Path, str],
+) -> Optional[str]:
+    """Generate unified 3D HTML via Rust `debim view` using templates/viewer_3d.html."""
+    rust_bin = _get_rust_debim_bin()
+    if rust_bin is None:
+        return None
+
+    template_path = Path(__file__).resolve().parent / "templates" / "viewer_3d.html"
+    if not template_path.is_file():
+        return None
+
+    env = os.environ.copy()
+    env["DEBIM_VIEWER_TEMPLATE"] = str(template_path)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_dir = Path(tmpdir)
+        if isinstance(manifest, (str, Path)):
+            manifest_path = Path(manifest)
+            if not manifest_path.is_file():
+                return None
+        elif isinstance(manifest, ProjectManifest):
+            manifest_path = tmp_dir / "manifest.debim"
+            manifest_path.write_text(
+                yaml.safe_dump(
+                    manifest.model_dump(mode="json", by_alias=True, exclude_none=True),
+                    allow_unicode=True,
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+        elif isinstance(manifest, ResolvedManifest):
+            manifest_path = tmp_dir / "manifest.debim"
+            manifest_path.write_text(
+                yaml.safe_dump(
+                    manifest.manifest.model_dump(mode="json", by_alias=True, exclude_none=True),
+                    allow_unicode=True,
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+        else:
+            return None
+
+        out_html = tmp_dir / "viewer.html"
+        proc = subprocess.run(
+            [str(rust_bin), "view", "-m", str(manifest_path), "-o", str(out_html)],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        if proc.returncode == 0 and out_html.is_file():
+            return out_html.read_text(encoding="utf-8")
+    return None
+
+
 def generate_viewer_html(
     manifest: Union[ProjectManifest, ResolvedManifest, Path, str],
     live_reload: bool = False,
     camera_pos: Optional[Tuple[float, float, float]] = None,
     camera_target: Optional[Tuple[float, float, float]] = None,
     camera_view: Optional[str] = None,
+    use_rust: bool = False,
+    legacy_python: bool = True,
 ) -> str:
     """
-    Generate a self-contained, standalone 3D web viewer HTML string
-    using CDN-hosted Three.js and OrbitControls with a Hierarchical Layer Explorer.
+    Generate a self-contained, standalone 3D web viewer HTML string.
+    When `use_rust=True` (or `legacy_python=False`), delegates to Rust `debim view`
+    with `templates/viewer_3d.html` and falls back to the legacy Python sceneData
+    generator if the Rust binary is unavailable or cannot parse the manifest.
     """
+    if use_rust or not legacy_python:
+        rust_html = _generate_rust_viewer_html(manifest)
+        if rust_html is not None:
+            return rust_html
     if isinstance(manifest, (str, Path)):
         manifest_obj = load_manifest(manifest)
         resolved = resolve_manifest(manifest_obj)

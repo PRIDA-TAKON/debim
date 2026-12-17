@@ -62,7 +62,9 @@ fn main() {
                 commands::execute_spec_compile(&manifest, &map, output.as_deref())
             }
         },
-        Commands::View { manifest, output } => commands::execute_view(&manifest, &output),
+        Commands::View { manifest, output, template } => {
+            commands::execute_view(&manifest, &output, template.as_deref())
+        }
         Commands::Import { input, output, engine, strict_geometry } => {
             commands::execute_import(&input, &output, &engine, strict_geometry)
         }

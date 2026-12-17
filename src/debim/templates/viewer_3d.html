@@ -117,9 +117,14 @@
     const matSlab = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 });
     const matRoof = new THREE.MeshStandardMaterial({ color: 0x9e4734, roughness: 0.6, side: THREE.DoubleSide });
     const matRoofCap = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.65, side: THREE.DoubleSide });
+    const matFascia = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.7 });
     const matRafter = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.5 });
     const matPurlin = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 });
     const matHipRafter = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 });
+    const matPost = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.55 });
+    const matRail = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.55 });
+    const matCable = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.6 });
+    const matRailingGlass = new THREE.MeshStandardMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.35, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false });
     const matSpace = new THREE.MeshStandardMaterial({ color: 0x22c55e, transparent: true, opacity: 0.22, depthWrite: false });
     const matTileFloor = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1 });
     const matTileWall = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 });
@@ -131,6 +136,9 @@
     const matProxy = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65, transparent: true, opacity: 0.85 });
 
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 10);
+    const unitSphere = new THREE.SphereGeometry(1, 10, 8);
+    const UP_Y = new THREE.Vector3(0, 1, 0);
     const dummy = new THREE.Object3D();
     const pickables = [];
 
@@ -556,17 +564,36 @@
 
     function toThree(p) { return new THREE.Vector3(p[0], p[2], -p[1]); }
 
+    const roofBeamBatches = new Map();
     function addRoofBeam(p1, p2, w, h, mat, infoObj) {
       const a = toThree(p1), b = toThree(p2);
       const dir = new THREE.Vector3().subVectors(b, a);
       const len = dir.length();
       if (len < 1e-4) return;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), mat);
-      mesh.position.copy(a).addScaledVector(dir, 0.5);
-      mesh.lookAt(b);
-      mesh.userData = infoObj;
-      groups.Roofs.add(mesh);
-      pickables.push(mesh);
+      let list = roofBeamBatches.get(mat);
+      if (!list) { list = []; roofBeamBatches.set(mat, list); }
+      list.push({ a, b, dir, len, w, h, info: infoObj });
+    }
+    function flushRoofBeams() {
+      roofBeamBatches.forEach((items, mat) => {
+        if (items.length === 0) return;
+        const im = new THREE.InstancedMesh(unitBox, mat, items.length);
+        const meta = [];
+        items.forEach((it, idx) => {
+          dummy.position.copy(it.a).addScaledVector(it.dir, 0.5);
+          dummy.lookAt(it.b);
+          dummy.scale.set(it.w, it.h, it.len);
+          dummy.updateMatrix();
+          im.setMatrixAt(idx, dummy.matrix);
+          meta.push(it.info);
+        });
+        im.instanceMatrix.needsUpdate = true;
+        im.computeBoundingSphere();
+        im.userData = { instancedMeta: meta };
+        groups.Roofs.add(im);
+        pickables.push(im);
+      });
+      roofBeamBatches.clear();
     }
 
     function addRoofSlope(pts3d, thickness, normalOffset, mat, infoObj) {
@@ -592,6 +619,7 @@
       geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
       geom.computeVertexNormals();
       const mesh = new THREE.Mesh(geom, mat);
+      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom, 20), new THREE.LineBasicMaterial({ color: 0x431407, transparent: true, opacity: 0.35 })));
       mesh.userData = infoObj;
       groups.Roofs.add(mesh);
       pickables.push(mesh);
@@ -651,7 +679,7 @@
       const orient = (r.ridge_orientation || '').toUpperCase();
       const c1 = [x0, y0, z0], c2 = [x1, y0, z0], c3 = [x1, y1, z0], c4 = [x0, y1, z0];
       const info = { class: 'IfcRoof', tag: r.tag, info: `${rt} ${r.pitch_deg}° Area=${(r.actual_area || 0).toFixed(2)}m²` };
-      const planes = [], ridges = [], hips = [], verges = [];
+      const planes = [], ridges = [], hips = [], verges = [], eaves = [];
 
       if (rt === 'GABLE') {
         const alongY = orient === 'Y' || (orient === 'ALONG_LENGTH' && l >= w) || (orient === '' && l > w);
@@ -661,12 +689,14 @@
           planes.push([c1, r1, r2, c4], [c2, c3, r2, r1]);
           ridges.push([r1, r2]);
           verges.push([c1, r1], [c2, r1], [c4, r2], [c3, r2]);
+          eaves.push([c1, c4], [c2, c3]);
         } else {
           const zr = z0 + (l / 2) * Math.tan(pitchRad), ym = (y0 + y1) / 2;
           const r1 = [x0, ym, zr], r2 = [x1, ym, zr];
           planes.push([c1, c2, r2, r1], [c4, r1, r2, c3]);
           ridges.push([r1, r2]);
           verges.push([c1, r1], [c4, r1], [c2, r2], [c3, r2]);
+          eaves.push([c1, c2], [c4, c3]);
         }
       } else {
         // HIP (default for pitched non-gable)
@@ -685,6 +715,7 @@
           if (r2[0] - r1[0] > 0.01) ridges.push([r1, r2]);
           hips.push([c1, r1], [c4, r1], [c2, r2], [c3, r2]);
         }
+        eaves.push([c1, c2], [c2, c3], [c3, c4], [c4, c1]);
       }
 
       planes.forEach(p => {
@@ -744,6 +775,7 @@
       });
 
       verges.forEach(([a, bp]) => addRoofBeam([a[0], a[1], a[2] - 0.05], [bp[0], bp[1], bp[2] - 0.05], 0.05, 0.10, matRafter, info));
+      eaves.forEach(([a, bp]) => addRoofBeam([a[0], a[1], a[2] - 0.08], [bp[0], bp[1], bp[2] - 0.08], 0.025, 0.18, matFascia, info));
       hips.forEach(([a, bp]) => {
         addRoofBeam([a[0], a[1], a[2] - 0.05], [bp[0], bp[1], bp[2] - 0.05], 0.06, 0.12, matHipRafter, info);
         addRidgeCap3D(a, bp, 0.105, 0.24, 0.06, info);
@@ -753,6 +785,7 @@
         addRidgeCap3D(a, bp, 0.105, 0.24, 0.06, info);
       });
     });
+    flushRoofBeams();
 
     const storeyElev = {};
     (resolved.storeys || []).forEach(st => { storeyElev[st.id] = st.elevation || 0; });
@@ -768,24 +801,102 @@
       return true;
     }
 
-    function addCylSegment(p1, p2, r, mat, info, grp) {
+    const railingCylBatches = new Map();
+    const railingBoxes = [];
+    const railingSpheres = [];
+
+    function queueRailingCyl(p1, p2, r, mat, info, grp) {
       const v1 = toThree(p1), v2 = toThree(p2);
       const dir = new THREE.Vector3().subVectors(v2, v1);
       const len = dir.length();
       if (len < 1e-4) return;
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), mat);
-      mesh.position.copy(v1).addScaledVector(dir, 0.5);
-      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-      mesh.userData = info;
-      grp.add(mesh);
-      pickables.push(mesh);
+      let grpMap = railingCylBatches.get(grp);
+      if (!grpMap) { grpMap = new Map(); railingCylBatches.set(grp, grpMap); }
+      let list = grpMap.get(mat);
+      if (!list) { list = []; grpMap.set(mat, list); }
+      list.push({ v1, dir, len, r, info });
+    }
+
+    function flushRailings() {
+      railingCylBatches.forEach((grpMap, grp) => {
+        grpMap.forEach((items, mat) => {
+          if (items.length === 0) return;
+          const im = new THREE.InstancedMesh(unitCyl, mat, items.length);
+          const meta = [];
+          items.forEach((it, idx) => {
+            dummy.position.copy(it.v1).addScaledVector(it.dir, 0.5);
+            dummy.quaternion.setFromUnitVectors(UP_Y, it.dir.clone().normalize());
+            dummy.scale.set(it.r, it.len, it.r);
+            dummy.updateMatrix();
+            im.setMatrixAt(idx, dummy.matrix);
+            meta.push(it.info);
+          });
+          im.instanceMatrix.needsUpdate = true;
+          im.computeBoundingSphere();
+          im.userData = { instancedMeta: meta };
+          grp.add(im);
+          pickables.push(im);
+        });
+      });
+      railingCylBatches.clear();
+
+      if (railingBoxes.length > 0) {
+        const byGrp = new Map();
+        railingBoxes.forEach(b => {
+          let list = byGrp.get(b.grp);
+          if (!list) { list = []; byGrp.set(b.grp, list); }
+          list.push(b);
+        });
+        byGrp.forEach((items, grp) => {
+          const im = new THREE.InstancedMesh(unitBox, matPost, items.length);
+          const meta = [];
+          items.forEach((it, idx) => {
+            dummy.position.copy(it.pos);
+            dummy.rotation.set(0, it.yaw, 0);
+            dummy.scale.set(it.sx, it.sy, it.sz);
+            dummy.updateMatrix();
+            im.setMatrixAt(idx, dummy.matrix);
+            meta.push(it.info);
+          });
+          im.instanceMatrix.needsUpdate = true;
+          im.computeBoundingSphere();
+          im.userData = { instancedMeta: meta };
+          grp.add(im);
+          pickables.push(im);
+        });
+        railingBoxes.length = 0;
+      }
+
+      if (railingSpheres.length > 0) {
+        const byGrp = new Map();
+        railingSpheres.forEach(s => {
+          let list = byGrp.get(s.grp);
+          if (!list) { list = []; byGrp.set(s.grp, list); }
+          list.push(s);
+        });
+        byGrp.forEach((items, grp) => {
+          const im = new THREE.InstancedMesh(unitSphere, matRail, items.length);
+          const meta = [];
+          items.forEach((it, idx) => {
+            dummy.position.copy(it.pos);
+            dummy.quaternion.identity();
+            dummy.scale.setScalar(it.r);
+            dummy.updateMatrix();
+            im.setMatrixAt(idx, dummy.matrix);
+            meta.push(it.info);
+          });
+          im.instanceMatrix.needsUpdate = true;
+          im.computeBoundingSphere();
+          im.userData = { instancedMeta: meta };
+          grp.add(im);
+          pickables.push(im);
+        });
+        railingSpheres.length = 0;
+      }
     }
 
     function renderRailing3D(rlg, grp) {
       if (!rlg) return;
-      const matPost = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.55 });
-      const matRail = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.55 });
-      const matGlass = new THREE.MeshStandardMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.35, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false });
       const info = { class: 'IfcRailing', tag: rlg.tag, info: `${rlg.predefined_type} H=${(rlg.height || 0.9).toFixed(2)}m` };
 
       const rails = rlg.rails || [];
@@ -805,15 +916,22 @@
             grp.add(m);
             pickables.push(m);
           }, undefined, () => {
-            addCylSegment(pb, pt, 0.02, matPost, info, grp);
+            const v1 = toThree(pb), v2 = toThree(pt);
+            const dir = new THREE.Vector3().subVectors(v2, v1);
+            const len = dir.length();
+            if (len >= 1e-4) {
+              const m = new THREE.Mesh(unitCyl, matPost);
+              m.position.copy(v1).addScaledVector(dir, 0.5);
+              m.quaternion.setFromUnitVectors(UP_Y, dir.normalize());
+              m.scale.set(0.02, len, 0.02);
+              m.userData = info;
+              grp.add(m);
+              pickables.push(m);
+            }
           });
         } else {
-          addCylSegment(pb, pt, 0.02, matPost, info, grp);
-          const bp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.01, 0.08), matPost);
-          bp.position.copy(toThree([pb[0], pb[1], pb[2] + 0.005]));
-          bp.rotation.y = yaw;
-          bp.userData = info;
-          grp.add(bp);
+          queueRailingCyl(pb, pt, 0.02, matPost, info, grp);
+          railingBoxes.push({ pos: toThree([pb[0], pb[1], pb[2] + 0.005]), yaw, sx: 0.08, sy: 0.01, sz: 0.08, info, grp });
         }
       });
 
@@ -823,20 +941,18 @@
       const joints = new Set();
 
       rails.forEach(([rs, re]) => {
-        addCylSegment(rs, re, 0.022, matRail, info, grp);
+        queueRailingCyl(rs, re, 0.022, matRail, info, grp);
         [rs, re].forEach(pt => {
           const k = pt.map(v => v.toFixed(3)).join(',');
           if (!joints.has(k)) {
             joints.add(k);
-            const sp = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), matRail);
-            sp.position.copy(toThree(pt));
-            grp.add(sp);
+            railingSpheres.push({ pos: toThree(pt), r: 0.024, info, grp });
           }
         });
         const bs = [rs[0], rs[1], rs[2] - h], be = [re[0], re[1], re[2] - h];
         if (rlg.layout === 'DOUBLE') {
           const drop = Math.min(0.25, h * 0.3);
-          addCylSegment([rs[0], rs[1], rs[2] - drop], [re[0], re[1], re[2] - drop], 0.016, matRail, info, grp);
+          queueRailingCyl([rs[0], rs[1], rs[2] - drop], [re[0], re[1], re[2] - drop], 0.016, matRail, info, grp);
         }
         if (infill === 'GLASS') {
           const v0 = toThree([bs[0], bs[1], bs[2] + 0.06]), v1 = toThree([be[0], be[1], be[2] + 0.06]);
@@ -847,22 +963,23 @@
             v0.x, v0.y, v0.z, v2.x, v2.y, v2.z, v3.x, v3.y, v3.z,
           ], 3));
           g.computeVertexNormals();
-          const gm = new THREE.Mesh(g, matGlass);
+          const gm = new THREE.Mesh(g, matRailingGlass);
           gm.userData = info;
           grp.add(gm);
+          pickables.push(gm);
         } else if (infill === 'BALUSTER') {
-          addCylSegment([bs[0], bs[1], bs[2] + 0.06], [be[0], be[1], be[2] + 0.06], 0.012, matRail, info, grp);
+          queueRailingCyl([bs[0], bs[1], bs[2] + 0.06], [be[0], be[1], be[2] + 0.06], 0.012, matRail, info, grp);
           const nBal = Math.max(1, Math.floor(Math.hypot(re[0] - rs[0], re[1] - rs[1]) / 0.12));
           for (let k = 1; k < nBal; k++) {
             const t = k / nBal;
             const bx = bs[0] + t * (be[0] - bs[0]), by = bs[1] + t * (be[1] - bs[1]);
             const bz0 = bs[2] + t * (be[2] - bs[2]) + 0.06, bz1 = rs[2] + t * (re[2] - rs[2]) - 0.03;
-            addCylSegment([bx, by, bz0], [bx, by, bz1], 0.008, matPost, info, grp);
+            queueRailingCyl([bx, by, bz0], [bx, by, bz1], 0.008, matPost, info, grp);
           }
         } else if (infill === 'CABLE') {
-          [0.2, 0.4, 0.6, 0.8].forEach(f => addCylSegment([bs[0], bs[1], bs[2] + h * f], [be[0], be[1], be[2] + h * f], 0.004, matRail, info, grp));
+          [0.2, 0.4, 0.6, 0.8].forEach(f => queueRailingCyl([bs[0], bs[1], bs[2] + h * f], [be[0], be[1], be[2] + h * f], 0.004, matCable, info, grp));
         } else {
-          [0.4, 0.7].forEach(f => addCylSegment([bs[0], bs[1], bs[2] + h * f], [be[0], be[1], be[2] + h * f], 0.011, matRail, info, grp));
+          [0.4, 0.7].forEach(f => queueRailingCyl([bs[0], bs[1], bs[2] + h * f], [be[0], be[1], be[2] + h * f], 0.011, matRail, info, grp));
         }
       });
     }
@@ -933,6 +1050,7 @@
     });
 
     (resolved.railings || []).forEach(r => renderRailing3D(r, groups.Railings));
+    flushRailings();
 
     // 7. Coverings (Floor Tiles / Ceilings — low-overhead extruded polygons or InstancedMesh)
     (resolved.coverings || []).forEach(cov => {

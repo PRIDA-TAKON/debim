@@ -233,6 +233,10 @@ pub enum Commands {
         /// Output HTML viewer file path
         #[arg(short = 'o', long = "output", default_value = "viewer.html")]
         output: PathBuf,
+
+        /// Optional custom HTML viewer template path (overrides DEBIM_VIEWER_TEMPLATE and built-in template)
+        #[arg(long = "template")]
+        template: Option<PathBuf>,
     },
 
     /// Imports an IFC file (IFC4/IFC2X3/IFC4X3) and converts it to declarative .debim / project.yaml

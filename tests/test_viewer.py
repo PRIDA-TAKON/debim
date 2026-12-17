@@ -420,3 +420,58 @@ elements:
     assert "drawRadialRings(subRgGroup" in html
     assert "drawRadialSpokes(subRgGroup" in html
     assert 'path: "general/grids/" + rName + "/sub_grids"' in html
+
+
+def test_generate_viewer_html_use_rust_unified_template(tmp_path: Path):
+    manifest_path = tmp_path / "rust_viewer.debim"
+    manifest_path.write_text(
+        """
+schema: IFC4-Minimal
+project:
+  id: PRJ-RUST-VIEW
+  name: Rust Unified Viewer Test
+  units:
+    length: METER
+spatial_structure:
+  storeys:
+    - id: L1
+      name: "Level 1"
+      elevation: 0.0
+      height: 3.0
+grids:
+  axes_x:
+    "1": 0.0
+    "2": 4.0
+  axes_y:
+    "A": 0.0
+    "B": 4.0
+materials:
+  - id: CONC
+    name: Concrete
+    category: CONCRETE
+elements:
+  - class: IfcColumn
+    tag: C-RUST-1
+    material: CONC
+    profile:
+      shape: BOX
+      width: 0.30
+      depth: 0.30
+    placement:
+      grid: ["1", "A"]
+      base_storey: L1
+      top_storey: L1
+""",
+        encoding="utf-8",
+    )
+
+    html_from_path = generate_viewer_html(manifest_path, use_rust=True)
+    assert "deBIM v2.0 3D Viewer" in html_from_path
+    assert "C-RUST-1" in html_from_path
+    assert "const IR =" in html_from_path
+
+    manifest_obj = load_manifest(manifest_path)
+    html_from_obj = generate_viewer_html(manifest_obj, legacy_python=False)
+    assert "deBIM v2.0 3D Viewer" in html_from_obj
+    assert "C-RUST-1" in html_from_obj
+    assert "const IR =" in html_from_obj
