@@ -248,4 +248,89 @@ END-ISO-10303-21;
             let _manifest: ProjectManifest = serde_yaml::from_str(&res.yaml).unwrap();
         }
     }
+
+    #[test]
+    fn test_ifc43_civil_rail_road_chimney_and_unnamed_sanitary_roundtrip() {
+        let ifc = r#"ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');
+FILE_NAME('civil_infra.ifc','2026-01-01T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('P_CIVIL',$,'Civil & Sanitary Test',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#10=IFCLOCALPLACEMENT($,#11);
+#11=IFCAXIS2PLACEMENT3D(#12,$,$);
+#12=IFCCARTESIANPOINT((10.,20.,0.));
+#20=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,2.0,1.0);
+#21=IFCDIRECTION((0.,0.,1.));
+#22=IFCEXTRUDEDAREASOLID(#20,$,#21,3.0);
+#23=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#22));
+#24=IFCPRODUCTDEFINITIONSHAPE($,$,(#23));
+#101=IFCSANITARYTERMINAL('2O2Fr$t4X7Zf8NOew3FLOH',$,$,$,$,#10,#24,$);
+#102=IFCSANITARYTERMINAL('2O2Fr$t4X7Zf8NOew3FLOI',$,$,$,$,#10,#24,$);
+#103=IFCTRACKELEMENT('GID_TRACK',$,'Track-01',$,$,#10,#24,$,$);
+#104=IFCEARTHWORKSFILL('GID_FILL',$,'Fill-01',$,$,#10,#24,$);
+#105=IFCEARTHWORKSCUT('GID_CUT',$,'Cut-01',$,$,#10,#24,$);
+#106=IFCEARTHWORKSELEMENT('GID_EW',$,'Earthworks-01',$,$,#10,#24,$);
+#107=IFCBRIDGE('GID_BRIDGE',$,'Bridge-01',$,$,#10,#24,$,$);
+#108=IFCROAD('GID_ROAD',$,'Road-01',$,$,#10,#24,$,$);
+#109=IFCALIGNMENT('GID_ALIGN',$,'Align-01',$,$,#10,#24,$);
+#110=IFCRAILWAY('GID_RAIL',$,'Rail-01',$,$,#10,#24,$,$);
+#111=IFCRAILWAYPART('GID_RAILP',$,'RailPart-01',$,$,#10,#24,$,$);
+#112=IFCRETAININGWALL('GID_RETWALL',$,'RetWall-01',$,$,#10,#24,$,$);
+#113=IFCCHIMNEY('GID_CHIM',$,'Chimney-01',$,$,#10,#24,$,$);
+ENDSEC;
+END-ISO-10303-21;
+"#;
+        let res = import_ifc_str(ifc, &ImportOptions::default()).unwrap();
+        assert_eq!(res.stats.schema, "IFC4X3_ADD2");
+        assert_eq!(res.stats.extracted_elements, 13);
+        assert!(res.fallback_global_ids.is_empty());
+
+        let manifest: ProjectManifest = serde_yaml::from_str(&res.yaml).unwrap();
+        assert_eq!(manifest.elements.len(), 13);
+
+        // Unnamed IFCSANITARYTERMINALs get deterministic unique SAN-<step_id> tags
+        let san101 = manifest.elements.iter().find(|e| e.tag.as_deref() == Some("SAN-101"));
+        let san102 = manifest.elements.iter().find(|e| e.tag.as_deref() == Some("SAN-102"));
+        assert!(san101.is_some(), "Unnamed IFCSANITARYTERMINAL #101 missing");
+        assert!(san102.is_some(), "Unnamed IFCSANITARYTERMINAL #102 missing");
+
+        // All civil/infra/chimney elements must be present with extracted dimensions
+        for expected_tag in &[
+            "Track-01",
+            "Fill-01",
+            "Cut-01",
+            "Earthworks-01",
+            "Bridge-01",
+            "Road-01",
+            "Align-01",
+            "Rail-01",
+            "RailPart-01",
+            "RetWall-01",
+            "Chimney-01",
+        ] {
+            let elem = manifest
+                .elements
+                .iter()
+                .find(|e| e.tag.as_deref() == Some(*expected_tag))
+                .unwrap_or_else(|| panic!("Missing imported element {}", expected_tag));
+            let dims = elem.dimensions.as_ref().expect("dimensions extracted");
+            assert!((dims.width.unwrap() - 2.0).abs() < 1e-3);
+            assert!((dims.depth.unwrap() - 1.0).abs() < 1e-3);
+            assert!((dims.height.unwrap() - 3.0).abs() < 1e-3);
+        }
+
+        // Round-trip back to native IFC4 STEP
+        let resolved = crate::spatial::resolve_manifest(&manifest);
+        assert_eq!(resolved.proxies.len(), 13);
+        let roundtrip_ifc = crate::step_writer::compile_to_native_ifc4(&resolved);
+        assert!(roundtrip_ifc.contains("IFCCHIMNEY("));
+        assert!(roundtrip_ifc.contains("IFCBUILDINGELEMENTPROXY("));
+        assert!(roundtrip_ifc.contains("Track-01"));
+        assert!(roundtrip_ifc.contains("SAN-101"));
+    }
 }

@@ -25,7 +25,9 @@ from debim.mesh_parity import compare_3way_ifc_html
 
 
 def run_benchmark(input_dir: Path, output_dir: Path, limit: int = 0) -> dict:
-    ifc_files = sorted(input_dir.rglob("*.ifc"))
+    ifc_files = sorted(
+        p for p in input_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".ifc"
+    )
     if limit > 0:
         ifc_files = ifc_files[:limit]
 

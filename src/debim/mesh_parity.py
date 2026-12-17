@@ -74,6 +74,14 @@ _IFC_PRODUCT_CLASSES = {
     "IFCRAILWAYPART",
     "IFCRETAININGWALL",
     "IFCTRACKELEMENT",
+    "IFCCHIMNEY",
+    "IFCGEOTECHNICALSTRATUM",
+    "IFCPAVEMENT",
+    "IFCKERB",
+    "IFCFACILITYPART",
+    "IFCBRIDGEPART",
+    "IFCTRANSPORTELEMENT",
+    "IFCSHADINGDEVICE",
 }
 
 _STEP_LINE_RE = re.compile(r"^#(\d+)\s*=\s*([A-Z0-9_]+)\s*\((.*)\)\s*;$", re.DOTALL)
@@ -86,6 +94,8 @@ class MeshStats:
     faces: int = 0
     triangles: int = 0
     parts: int = 0
+    alt_name: Optional[str] = None
+    global_id: Optional[str] = None
 
 
 @dataclass
@@ -297,6 +307,29 @@ def _ifc_item_geometry_counts(
                 return _ifc_item_geometry_counts(op_refs[0], entities, visited)
         return 6, 12
 
+    if etype == "IFCTRIANGULATEDFACESET":
+        # CoordIndex is arg 3 (0-indexed: Coordinates, Normals, Closed, CoordIndex, ...)
+        for arg in args[2:]:
+            if arg.startswith("(("):
+                n_tris = len(re.findall(r"\([^()]+\)", arg))
+                if n_tris > 0:
+                    return n_tris, n_tris
+        return 2, 2
+
+    if etype == "IFCPOLYGONALFACESET":
+        for arg in args[1:]:
+            if arg.startswith("("):
+                face_refs = _extract_refs(arg)
+                if face_refs:
+                    return len(face_refs), len(face_refs) * 2
+        return 6, 12
+
+    if etype in ("IFCSWEPTDISKSOLID", "IFCSWEPTDISKSOLIDPOLYGONAL"):
+        return 34, 128
+
+    if etype in ("IFCEXTRUDEDAREASOLIDTAPERED", "IFCREVOLVEDAREASOLID", "IFCSECTIONEDSOLIDHORIZONTAL"):
+        return 12, 24
+
     if etype == "IFCMAPPEDITEM":
         if args:
             src_refs = _extract_refs(args[0])
@@ -324,8 +357,10 @@ def extract_ifc_element_polygons(ifc_path: Path) -> Dict[str, MeshStats]:
     for eid, (etype, args) in entities.items():
         if etype not in _IFC_PRODUCT_CLASSES:
             continue
-        # Name is arg 2, Representation is arg 6, Tag is arg 7 (for most IfcBuildingElement).
+        # GlobalId is arg 0, Name is arg 2, Representation is arg 6, Tag is arg 7 (for most IfcBuildingElement).
         # Note: IFCSPACE has Name (tag) at arg 2 and LongName (display name) at arg 7.
+        raw_gid = _unquote_step(args[0]) if len(args) > 0 and args[0] != "$" else ""
+        global_id = raw_gid if raw_gid and raw_gid != "$" else None
         raw_name = _unquote_step(args[2]) if len(args) > 2 and args[2] != "$" else ""
         raw_tag = _unquote_step(args[7]) if len(args) > 7 and args[7] != "$" else ""
         if etype == "IFCSPACE":
@@ -359,8 +394,18 @@ def extract_ifc_element_polygons(ifc_path: Path) -> Dict[str, MeshStats]:
             result[tag].faces += faces
             result[tag].triangles += tris
             result[tag].parts += parts
+            if not result[tag].global_id and global_id:
+                result[tag].global_id = global_id
         else:
-            result[tag] = MeshStats(tag=tag, ifc_class=etype, faces=faces, triangles=tris, parts=parts)
+            result[tag] = MeshStats(
+                tag=tag,
+                ifc_class=etype,
+                faces=faces,
+                triangles=tris,
+                parts=parts,
+                alt_name=raw_name if raw_name and raw_name != "$" and raw_name != tag else None,
+                global_id=global_id,
+            )
 
     return result
 
@@ -732,6 +777,87 @@ def compare_3way_ifc_html(
     orig_map = extract_ifc_element_polygons(orig_ifc_path)
     two_way = compare_html_ifc_parity(manifest_path, ifc_path=new_ifc_path)
     derived_by_tag = {e.tag: e for e in two_way.entries}
+
+    # Re-key orig_map when derived_by_tag uses Name, GlobalId-derived tag, or proxy/synthetic fallback
+    rekeyed_orig: Dict[str, MeshStats] = {}
+    claimed_derived: set[str] = set()
+    unmatched_orig: List[Tuple[str, MeshStats]] = []
+
+    def _add_rekeyed(key: str, o_st: MeshStats) -> None:
+        if key in rekeyed_orig:
+            rekeyed_orig[key].faces += o_st.faces
+            rekeyed_orig[key].triangles += o_st.triangles
+            rekeyed_orig[key].parts += o_st.parts
+        else:
+            rekeyed_orig[key] = MeshStats(
+                tag=key,
+                ifc_class=o_st.ifc_class,
+                faces=o_st.faces,
+                triangles=o_st.triangles,
+                parts=o_st.parts,
+                alt_name=o_st.alt_name,
+                global_id=o_st.global_id,
+            )
+
+    # Pass 1: Direct tag match or alt_name match
+    for o_tag, o_st in orig_map.items():
+        if o_tag in derived_by_tag and o_tag not in claimed_derived:
+            claimed_derived.add(o_tag)
+            _add_rekeyed(o_tag, o_st)
+        elif o_st.alt_name and o_st.alt_name in derived_by_tag and o_st.alt_name not in claimed_derived:
+            claimed_derived.add(o_st.alt_name)
+            _add_rekeyed(o_st.alt_name, o_st)
+        else:
+            unmatched_orig.append((o_tag, o_st))
+
+    # Pass 2: Match by GlobalId or GlobalId[:8] prefix embedded in derived tag (e.g. TERM-<gid8>, SAN-<gid8>)
+    still_unmatched: List[Tuple[str, MeshStats]] = []
+    for o_tag, o_st in unmatched_orig:
+        matched_tag: Optional[str] = None
+        if o_st.global_id:
+            gid = o_st.global_id
+            gid8 = gid[:8] if len(gid) >= 8 else gid
+            for d_tag in derived_by_tag:
+                if d_tag in claimed_derived:
+                    continue
+                if gid in d_tag or (len(gid8) >= 6 and gid8 in d_tag):
+                    matched_tag = d_tag
+                    break
+        if matched_tag is not None:
+            claimed_derived.add(matched_tag)
+            _add_rekeyed(matched_tag, o_st)
+        else:
+            still_unmatched.append((o_tag, o_st))
+
+    # Pass 3: For synthetic fallback tags (e.g. IFCSANITARYTERMINAL_123), match 1-to-1 in order
+    # with an unmatched derived entry of the same ifc_class (or compatible proxy class).
+    _PROXY_CLASSES = {"IFCBUILDINGELEMENTPROXY", "IFCCUSTOMELEMENT"}
+    for o_tag, o_st in still_unmatched:
+        matched_tag = None
+        is_synthetic = bool(re.match(rf"^{re.escape(o_st.ifc_class)}_\d+$", o_tag))
+        if is_synthetic:
+            orig_cls = o_st.ifc_class.upper()
+            # Prefer exact ifc_class match first, then compatible proxy class
+            for d_tag, d_entry in derived_by_tag.items():
+                if d_tag in claimed_derived:
+                    continue
+                if d_entry.ifc_class.upper() == orig_cls:
+                    matched_tag = d_tag
+                    break
+            if matched_tag is None:
+                for d_tag, d_entry in derived_by_tag.items():
+                    if d_tag in claimed_derived:
+                        continue
+                    if d_entry.ifc_class.upper() in _PROXY_CLASSES:
+                        matched_tag = d_tag
+                        break
+        if matched_tag is not None:
+            claimed_derived.add(matched_tag)
+            _add_rekeyed(matched_tag, o_st)
+        else:
+            _add_rekeyed(o_tag, o_st)
+
+    orig_map = rekeyed_orig
 
     all_tags = sorted(set(orig_map.keys()) | set(derived_by_tag.keys()))
     report = ThreeWayParityReport()

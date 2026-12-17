@@ -368,3 +368,58 @@ def test_3way_parity_orig_ifc_vs_new_ifc_vs_html(tmp_path: Path, capsys):
     cli_main(["parity", "-m", str(manifest_path), "--orig-ifc", str(orig_ifc), "--format", "json"])
     out = json.loads(capsys.readouterr().out)
     assert out["summary"]["status_counts"]["MATCH_3WAY"] == 1
+
+
+def test_3way_parity_unnamed_sanitary_terminal_matches_by_global_id(tmp_path: Path, capsys):
+    import re
+
+    gid = "2O2Fr$t4X7Zf8NOew3FLOH"
+    gid8 = gid[:8]
+    imported_tag = f"TERM-{gid8}"
+
+    manifest_path = tmp_path / "sanitary.debim"
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(
+            {
+                "schema": "IFC4-Minimal",
+                "project": {"id": "PRJ-SAN", "name": "Sanitary 3-Way Test"},
+                "spatial_structure": {
+                    "storeys": [{"id": "FL1", "name": "FL1", "elevation": 0.0, "height": 3.0}]
+                },
+                "grids": {"axes_x": {"1": 0.0}, "axes_y": {"A": 0.0}},
+                "materials": [{"id": "CERAMIC", "name": "Ceramic", "category": "ceramic"}],
+                "elements": [
+                    {
+                        "class": "IfcSanitaryTerminal",
+                        "tag": imported_tag,
+                        "material": "CERAMIC",
+                        "dimensions": {"width": 0.45, "depth": 0.65, "height": 0.75},
+                        "placement": {"grid": ["1", "A"], "storey": "FL1"},
+                    }
+                ],
+            },
+            f,
+            sort_keys=False,
+        )
+
+    orig_ifc = tmp_path / "orig.ifc"
+    cli_main(["compile", "-m", str(manifest_path), "-o", str(orig_ifc)])
+    capsys.readouterr()
+
+    # Simulate an external buildingSMART IFC where IFCSANITARYTERMINAL has Name=$ and Tag=$
+    ifc_text = orig_ifc.read_text(encoding="utf-8")
+    ifc_text_unnamed = re.sub(
+        r"(IFCSANITARYTERMINAL\()'[^']*'((?:,[^,]*){1}),'[^']*'((?:,[^,]*){4}),[^,]*((?:,[^)]*)\);)",
+        rf"\g<1>'{gid}'\g<2>,$\g<3>,$\g<4>",
+        ifc_text,
+        count=1,
+    )
+    assert ifc_text_unnamed != ifc_text
+    orig_ifc.write_text(ifc_text_unnamed, encoding="utf-8")
+
+    rep3 = compare_3way_ifc_html(orig_ifc, manifest_path)
+    assert rep3.counts_by_status["LOST_IN_IMPORT"] == 0
+    assert rep3.counts_by_status["EXTRA_IN_DERIVED"] == 0
+    assert rep3.counts_by_status["MATCH_3WAY"] == 1
+    assert rep3.entries[0].tag == imported_tag
+    assert rep3.entries[0].status == "MATCH_3WAY"

@@ -429,6 +429,19 @@ fn is_concrete_ifc_element(upper_type: &str) -> bool {
             | "IFCTENDONCONDUIT"
             | "IFCSURFACEFEATURE"
             | "IFCSIGN"
+            // IFC4.3 Infrastructure / Civil / Rail / Road / Earthworks
+            | "IFCTRACKELEMENT"
+            | "IFCEARTHWORKSFILL"
+            | "IFCEARTHWORKSCUT"
+            | "IFCEARTHWORKSELEMENT"
+            | "IFCBRIDGE"
+            | "IFCBRIDGEPART"
+            | "IFCROAD"
+            | "IFCROADPART"
+            | "IFCALIGNMENT"
+            | "IFCRAILWAY"
+            | "IFCRAILWAYPART"
+            | "IFCRETAININGWALL"
     )
 }
 
@@ -1498,7 +1511,14 @@ pub fn emit_manifest(
                 record_fallback(&gid, geom);
                 let tag = model
                     .name(term_id)
-                    .unwrap_or_else(|| format!("TERM-{}", short_gid(&gid)));
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        if *term_cls == "IFCSANITARYTERMINAL" {
+                            format!("SAN-{}", term_id)
+                        } else {
+                            format!("TERM-{}", short_gid(&gid))
+                        }
+                    });
                 let st_info = graph.storey_info(term_id);
                 let (placement, dims) = if *term_cls == "IFCSANITARYTERMINAL" {
                     build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation)
@@ -1551,30 +1571,6 @@ pub fn emit_manifest(
                     "layer": "mep/fittings",
                 }));
             }
-        }
-
-        // Chimneys
-        for chim_id in model.ids_by_exact_type("IFCCHIMNEY").iter().copied() {
-            let gid = elem_gid(model, chim_id);
-            if !extracted_gids.insert(gid.clone()) {
-                continue;
-            }
-            let geom = geoms.get(&chim_id);
-            record_fallback(&gid, geom);
-            let tag = model
-                .name(chim_id)
-                .unwrap_or_else(|| format!("CHIMNEY-{}", short_gid(&gid)));
-            let st_info = graph.storey_info(chim_id);
-            let (placement, dims) =
-                build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation);
-            elements.push(json!({
-                "class": "IfcChimney",
-                "tag": tag,
-                "name": tag,
-                "dimensions": dims,
-                "placement": placement,
-                "layer": "architecture/chimneys",
-            }));
         }
 
         // Energy Conversion Devices
@@ -1632,6 +1628,31 @@ pub fn emit_manifest(
                 "layer": "mep/flow_moving",
             }));
         }
+    }
+
+    // Chimneys (architectural element; always extracted regardless of include_mep)
+    for chim_id in model.ids_by_exact_type("IFCCHIMNEY").iter().copied() {
+        let gid = elem_gid(model, chim_id);
+        if !extracted_gids.insert(gid.clone()) {
+            continue;
+        }
+        let geom = geoms.get(&chim_id);
+        record_fallback(&gid, geom);
+        let tag = model
+            .name(chim_id)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| format!("CHIMNEY-{}", short_gid(&gid)));
+        let st_info = graph.storey_info(chim_id);
+        let (placement, dims) =
+            build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation);
+        elements.push(json!({
+            "class": "IfcChimney",
+            "tag": tag,
+            "name": tag,
+            "dimensions": dims,
+            "placement": placement,
+            "layer": "architecture/chimneys",
+        }));
     }
 
     // 4.19 Proxies, Accessories, Plates, Parts
@@ -1693,6 +1714,7 @@ pub fn emit_manifest(
         let prefix = tname.strip_prefix("IFC").unwrap_or(&tname);
         let tag = model
             .name(eid)
+            .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| format!("{}-{}", prefix, short_gid(&gid)));
         let st_info = graph.storey_info(eid);
         let (placement, dims) =
@@ -2407,6 +2429,18 @@ fn pascal_ifc_name(upper: &str) -> String {
         "IFCFLOWSTORAGEDEVICE" => "IfcFlowStorageDevice",
         "IFCFLOWTREATMENTDEVICE" => "IfcFlowTreatmentDevice",
         "IFCELEMENTASSEMBLY" => "IfcElementAssembly",
+        "IFCTRACKELEMENT" => "IfcTrackElement",
+        "IFCEARTHWORKSFILL" => "IfcEarthworksFill",
+        "IFCEARTHWORKSCUT" => "IfcEarthworksCut",
+        "IFCEARTHWORKSELEMENT" => "IfcEarthworksElement",
+        "IFCBRIDGE" => "IfcBridge",
+        "IFCBRIDGEPART" => "IfcBridgePart",
+        "IFCROAD" => "IfcRoad",
+        "IFCROADPART" => "IfcRoadPart",
+        "IFCALIGNMENT" => "IfcAlignment",
+        "IFCRAILWAY" => "IfcRailway",
+        "IFCRAILWAYPART" => "IfcRailwayPart",
+        "IFCRETAININGWALL" => "IfcRetainingWall",
         other => {
             if let Some(rest) = other.strip_prefix("IFC") {
                 let mut s = String::from("Ifc");
