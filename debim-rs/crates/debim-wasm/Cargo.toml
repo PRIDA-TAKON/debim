@@ -13,6 +13,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 debim-core = { path = "../debim-core", default-features = false, features = ["ifc-import", "step-writer", "qto", "compliance", "diff"] }
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
 serde.workspace = true
 serde_yaml.workspace = true
 serde_json.workspace = true
