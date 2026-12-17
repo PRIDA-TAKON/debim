@@ -413,6 +413,8 @@ pub struct ResolvedProxy {
     pub rotation_deg: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<([f64; 3], f64, f64, f64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<[f64; 3]>,
 }
 
 fn default_pipe_class() -> String {
@@ -2226,6 +2228,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                                 fixture_name_th: None,
                                 rotation_deg: 0.0,
                                 parts: Vec::new(),
+                                direction: None,
                             });
                         }
                     }
@@ -2616,6 +2619,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     fixture_name_th: elem.fixture_name_th.clone(),
                     rotation_deg,
                     parts,
+                    direction: None,
                 });
             }
         }
@@ -2646,6 +2650,15 @@ fn detect_penetration_sleeves(resolved: &mut ResolvedManifest) {
         for w in pipe.waypoints.windows(2) {
             let p1 = w[0];
             let p2 = w[1];
+            let seg_dx = p2[0] - p1[0];
+            let seg_dy = p2[1] - p1[1];
+            let seg_dz = p2[2] - p1[2];
+            let seg_len = (seg_dx * seg_dx + seg_dy * seg_dy + seg_dz * seg_dz).sqrt();
+            let seg_dir = if seg_len > 1e-6 {
+                Some([seg_dx / seg_len, seg_dy / seg_len, seg_dz / seg_len])
+            } else {
+                None
+            };
 
             // 1. Slab intersections
             for slab in &resolved.slabs {
@@ -2680,6 +2693,7 @@ fn detect_penetration_sleeves(resolved: &mut ResolvedManifest) {
                             fixture_name_th: None,
                             rotation_deg: 0.0,
                             parts: Vec::new(),
+                            direction: seg_dir,
                         });
                     }
                 }
@@ -2725,6 +2739,7 @@ fn detect_penetration_sleeves(resolved: &mut ResolvedManifest) {
                         fixture_name_th: None,
                         rotation_deg: 0.0,
                         parts: Vec::new(),
+                        direction: seg_dir,
                     });
                 }
             }
@@ -2769,6 +2784,7 @@ fn detect_penetration_sleeves(resolved: &mut ResolvedManifest) {
                         fixture_name_th: None,
                         rotation_deg: 0.0,
                         parts: Vec::new(),
+                        direction: seg_dir,
                     });
                 }
             }

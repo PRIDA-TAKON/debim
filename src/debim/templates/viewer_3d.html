@@ -985,7 +985,20 @@
       const info = { class: cls, tag: px.tag, info: `${px.name || px.tag} (${px.material || ''}) (${px.storey})` };
       const ft = [px.fixture_type, px.predefined_type, px.tag, px.fixture_name_th, px.name].filter(Boolean).join(' ').trim();
       const matKey = `${px.material || ''} ${px.tag || ''} ${px.name || ''}`.toUpperCase();
-      if (cls === 'IfcSanitaryTerminal' || cls === 'IfcWasteTerminal') {
+      if (px.predefined_type === 'PROT_SLEEVE') {
+        const cylGeom = new THREE.CylinderGeometry(w * 0.5, w * 0.5, h, 16);
+        const mesh = new THREE.Mesh(cylGeom, matProxy);
+        mesh.position.set(px.position[0], px.position[2] + h / 2, -px.position[1]);
+        if (px.direction && px.direction.length >= 3) {
+          const dVec = new THREE.Vector3(px.direction[0], px.direction[2], -px.direction[1]).normalize();
+          if (dVec.lengthSq() > 1e-6) {
+            mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dVec);
+          }
+        }
+        mesh.userData = info;
+        groups.Pipes.add(mesh);
+        pickables.push(mesh);
+      } else if (cls === 'IfcSanitaryTerminal' || cls === 'IfcWasteTerminal') {
         const g = debimLowPoly ? debimLowPoly.createSanitary(ft, w, d, h, px) : new THREE.Group();
         g.position.set(px.position[0], px.position[2] + h / 2, -px.position[1]);
         if (px.rotation_deg) g.rotation.y = THREE.MathUtils.degToRad(px.rotation_deg);
