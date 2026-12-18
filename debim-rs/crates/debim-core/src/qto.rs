@@ -87,6 +87,10 @@ pub struct QtoItem {
     #[serde(default)]
     pub area_m2: f64,
     #[serde(default)]
+    pub net_area_m2: f64,
+    #[serde(default)]
+    pub net_volume_m3: f64,
+    #[serde(default)]
     pub perimeter_m: f64,
     pub concrete_m3: f64,
     pub formwork_m2: f64,
@@ -236,6 +240,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: col.material.clone(),
             length_m: col.height,
             area_m2: col.width * col.depth,
+            net_area_m2: col.width * col.depth,
+            net_volume_m3: raw_vol,
             perimeter_m: 2.0 * (col.width + col.depth),
             concrete_m3: vol,
             formwork_m2: form,
@@ -274,6 +280,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: beam.material.clone(),
             length_m: beam.length,
             area_m2: beam.width * beam.length,
+            net_area_m2: beam.width * beam.length,
+            net_volume_m3: raw_vol,
             perimeter_m: 2.0 * (beam.width + beam.depth),
             concrete_m3: vol,
             formwork_m2: form,
@@ -344,6 +352,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: wall.material.clone(),
             length_m: wall.length,
             area_m2: net_area,
+            net_area_m2: net_area,
+            net_volume_m3: raw_vol,
             perimeter_m: 2.0 * (wall.length + wall.height),
             concrete_m3: vol,
             formwork_m2: form,
@@ -356,6 +366,7 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
     // 3b. Curtain Walls (always glazing / metal, never concrete or masonry)
     for cw in &resolved.curtain_walls {
         let area = cw.length * cw.height;
+        let raw_vol = area * cw.thickness;
         summary.total_glazing_area_m2 += area;
         summary.items.push(QtoItem {
             tag: cw.tag.clone(),
@@ -364,6 +375,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: cw.material.clone(),
             length_m: cw.length,
             area_m2: area,
+            net_area_m2: area,
+            net_volume_m3: raw_vol,
             perimeter_m: 2.0 * (cw.length + cw.height),
             concrete_m3: 0.0,
             formwork_m2: 0.0,
@@ -405,6 +418,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: slab.material.clone(),
             length_m: 0.0,
             area_m2: slab.area,
+            net_area_m2: slab.area,
+            net_volume_m3: raw_vol,
             perimeter_m: polygon_perimeter(&slab.boundary),
             concrete_m3: vol,
             formwork_m2: form,
@@ -436,13 +451,34 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
         summary.total_rebar_kg += rebar;
         summary.total_steel_kg += steel_kg;
 
+        let stair_len: f64 = stair
+            .flights
+            .iter()
+            .map(|fl| {
+                let dx = fl.end_point[0] - fl.start_point[0];
+                let dy = fl.end_point[1] - fl.start_point[1];
+                (dx * dx + dy * dy).sqrt()
+            })
+            .sum();
+        let stair_area: f64 = stair
+            .flights
+            .iter()
+            .map(|fl| {
+                let dx = fl.end_point[0] - fl.start_point[0];
+                let dy = fl.end_point[1] - fl.start_point[1];
+                (dx * dx + dy * dy).sqrt() * fl.width
+            })
+            .sum();
+
         summary.items.push(QtoItem {
             tag: stair.tag.clone(),
             class: "IfcStair".to_string(),
             storey: stair.storey.clone(),
             material: stair.material.clone(),
-            length_m: 0.0,
+            length_m: stair_len,
             area_m2: 0.0,
+            net_area_m2: stair_area,
+            net_volume_m3: raw_vol,
             perimeter_m: 0.0,
             concrete_m3: vol,
             formwork_m2: form,
@@ -465,6 +501,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: roof.material.clone(),
             length_m: 0.0,
             area_m2: roof.actual_area,
+            net_area_m2: roof.actual_area,
+            net_volume_m3: 0.0,
             perimeter_m: polygon_perimeter(&roof.boundary),
             concrete_m3: 0.0,
             formwork_m2: 0.0,
@@ -484,6 +522,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: String::new(),
             length_m: 0.0,
             area_m2: sp.area,
+            net_area_m2: sp.area,
+            net_volume_m3: sp.area * sp.height,
             perimeter_m: polygon_perimeter(&sp.boundary),
             concrete_m3: 0.0,
             formwork_m2: 0.0,
@@ -525,6 +565,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: ft.material.clone(),
             length_m: ft.width,
             area_m2: ft.area,
+            net_area_m2: ft.area,
+            net_volume_m3: raw_vol,
             perimeter_m: if ft.boundary.len() >= 3 {
                 polygon_perimeter(&ft.boundary)
             } else {
@@ -547,6 +589,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: cov.material.clone(),
             length_m: cov.width,
             area_m2: cov.area,
+            net_area_m2: cov.area,
+            net_volume_m3: cov.area * cov.thickness,
             perimeter_m: if cov.boundary.len() >= 3 {
                 polygon_perimeter(&cov.boundary)
             } else {
@@ -569,6 +613,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: String::new(),
             length_m: op.width,
             area_m2: op.area,
+            net_area_m2: op.area,
+            net_volume_m3: op.width * op.height * op.thickness,
             perimeter_m: 2.0 * (op.width + op.height),
             concrete_m3: 0.0,
             formwork_m2: 0.0,
@@ -580,13 +626,16 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
 
     // 11. Furniture / FurnishingElement
     for furn in &resolved.furniture {
+        let area = furn.width * furn.depth;
         summary.items.push(QtoItem {
             tag: furn.tag.clone(),
             class: furn.class.clone(),
             storey: furn.storey.clone(),
             material: furn.material.clone(),
             length_m: furn.width,
-            area_m2: furn.width * furn.depth,
+            area_m2: area,
+            net_area_m2: area,
+            net_volume_m3: area * furn.height,
             perimeter_m: 2.0 * (furn.width + furn.depth),
             concrete_m3: 0.0,
             formwork_m2: 0.0,
@@ -613,8 +662,10 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             class: px.class.clone(),
             storey: px.storey.clone(),
             material: px.material.clone(),
-            length_m: px.width,
+            length_m: px.width.max(px.depth),
             area_m2: area,
+            net_area_m2: area,
+            net_volume_m3: area * px.height,
             perimeter_m: perim,
             concrete_m3: 0.0,
             formwork_m2: 0.0,
@@ -626,10 +677,13 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
 
     // 13. Pipe & Duct Segments
     for pipe in &resolved.pipes {
-        let perim = if pipe.class == "IfcDuctSegment" && (pipe.width.is_some() || pipe.height.is_some()) {
-            2.0 * (pipe.width.unwrap_or(0.30) + pipe.height.unwrap_or(0.20))
+        let (perim, cross_area) = if pipe.class == "IfcDuctSegment" && (pipe.width.is_some() || pipe.height.is_some()) {
+            let w = pipe.width.unwrap_or(0.30);
+            let h = pipe.height.unwrap_or(0.20);
+            (2.0 * (w + h), w * h)
         } else {
-            std::f64::consts::PI * pipe.nominal_diameter
+            let r = pipe.nominal_diameter * 0.5;
+            (std::f64::consts::PI * pipe.nominal_diameter, std::f64::consts::PI * r * r)
         };
         summary.items.push(QtoItem {
             tag: pipe.tag.clone(),
@@ -638,6 +692,8 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             material: pipe.material.clone(),
             length_m: pipe.length,
             area_m2: 0.0,
+            net_area_m2: perim * pipe.length,
+            net_volume_m3: cross_area * pipe.length,
             perimeter_m: perim,
             concrete_m3: 0.0,
             formwork_m2: 0.0,
@@ -853,5 +909,110 @@ elements:
             "Unexpected clash warning: {:?}",
             audit.issues
         );
+    }
+
+    #[test]
+    fn test_base_quantities_all_classes_and_materials() {
+        let yaml = r#"
+project:
+  name: "Base Quantities Test"
+spatial_structure:
+  storeys:
+    - { id: L1, name: Ground, elevation: 0.0, height: 3.0 }
+grids:
+  axes_x: { "1": 0.0, "2": 5.0 }
+  axes_y: { "A": 0.0, "B": 4.0 }
+materials:
+  - { id: BRICK, name: "Clay Brick", category: masonry }
+  - { id: STEEL, name: "Structural Steel", category: steel }
+elements:
+  - class: IfcColumn
+    tag: COL_STEEL
+    material: STEEL
+    profile: { width: 0.30, depth: 0.30 }
+    placement: { grid: ["1", "A"], storey: L1 }
+  - class: IfcWall
+    tag: WALL_BRICK
+    material: BRICK
+    thickness: 0.20
+    height: 3.0
+    placement: { from_grid: ["1", "A"], to_grid: ["2", "A"], storey: L1 }
+  - class: IfcDoor
+    tag: D1
+    host_wall: WALL_BRICK
+    width: 1.0
+    height: 2.0
+    placement: { offset_distance: 1.0, storey: L1 }
+  - class: IfcWindow
+    tag: WIN1
+    host_wall: WALL_BRICK
+    width: 1.5
+    height: 1.0
+    sill_height: 1.0
+    placement: { offset_distance: 3.0, storey: L1 }
+  - class: IfcSpace
+    tag: SP1
+    name: "Living Room"
+    height: 3.0
+    placement:
+      boundary_points: [[0.0, 0.0], [5.0, 0.0], [5.0, 4.0], [0.0, 4.0]]
+      storey: L1
+  - class: IfcCustomElement
+    tag: CUST1
+    dimensions: { width: 2.0, depth: 1.5, height: 0.5 }
+    placement: { position: [2.5, 2.0], storey: L1 }
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).unwrap();
+        let resolved = resolve_manifest(&manifest);
+        let qto = calculate_qto(&resolved);
+
+        let by_tag: HashMap<&str, &QtoItem> =
+            qto.items.iter().map(|i| (i.tag.as_str(), i)).collect();
+
+        // Steel column: concrete_m3 == 0, net_volume_m3 = 0.3 * 0.3 * 3.0 = 0.27
+        let col = by_tag["COL_STEEL"];
+        assert_eq!(col.concrete_m3, 0.0);
+        assert!((col.net_volume_m3 - 0.27).abs() < 1e-6);
+        assert!((col.net_area_m2 - 0.09).abs() < 1e-6);
+        assert!((col.length_m - 3.0).abs() < 1e-6);
+
+        // Brick wall: length=5, height=3 -> gross=15, openings=1*2 + 1.5*1 = 3.5 -> net_area=11.5, net_vol=2.3
+        let wall = by_tag["WALL_BRICK"];
+        assert_eq!(wall.concrete_m3, 0.0);
+        assert!((wall.length_m - 5.0).abs() < 1e-6);
+        assert!((wall.net_area_m2 - 11.5).abs() < 1e-6);
+        assert!((wall.net_volume_m3 - 2.3).abs() < 1e-6);
+
+        // Door & Window
+        let door = by_tag["D1"];
+        assert_eq!(door.concrete_m3, 0.0);
+        assert!((door.length_m - 1.0).abs() < 1e-6);
+        assert!((door.net_area_m2 - 2.0).abs() < 1e-6);
+        assert!(door.net_volume_m3 > 0.0);
+
+        let win = by_tag["WIN1"];
+        assert_eq!(win.concrete_m3, 0.0);
+        assert!((win.length_m - 1.5).abs() < 1e-6);
+        assert!((win.net_area_m2 - 1.5).abs() < 1e-6);
+        assert!(win.net_volume_m3 > 0.0);
+
+        // Space: 5 * 4 = 20 m2, height 3m -> 60 m3
+        let sp = by_tag["SP1"];
+        assert_eq!(sp.concrete_m3, 0.0);
+        assert_eq!(sp.length_m, 0.0);
+        assert!((sp.net_area_m2 - 20.0).abs() < 1e-6);
+        assert!((sp.net_volume_m3 - 60.0).abs() < 1e-6);
+
+        // Custom element: 2.0 * 1.5 * 0.5 = 1.5 m3, area = 3.0 m2, length = 2.0 m
+        let cust = by_tag["CUST1"];
+        assert_eq!(cust.concrete_m3, 0.0);
+        assert!((cust.length_m - 2.0).abs() < 1e-6);
+        assert!((cust.net_area_m2 - 3.0).abs() < 1e-6);
+        assert!((cust.net_volume_m3 - 1.5).abs() < 1e-6);
+
+        // Verify JSON serialization includes the new fields
+        let json = serde_json::to_string(&qto).unwrap();
+        assert!(json.contains("\"net_volume_m3\""));
+        assert!(json.contains("\"net_area_m2\""));
     }
 }

@@ -392,6 +392,9 @@ def _default_rust_bin() -> Path:
 
 
 def _debim_volume_from_rust_item(item: Dict[str, Any]) -> float:
+    net_vol = item.get("net_volume_m3")
+    if net_vol is not None and float(net_vol) > 0.0:
+        return float(net_vol)
     concrete = float(item.get("concrete_m3") or 0.0)
     if concrete > 0.0:
         return concrete
@@ -481,6 +484,12 @@ def extract_debim_qto_by_tag(
                 tag = item.get("tag")
                 if not tag:
                     continue
+                net_area = item.get("net_area_m2")
+                area_m2 = (
+                    float(net_area)
+                    if net_area is not None and float(net_area) > 0.0
+                    else float(item.get("area_m2") or 0.0)
+                )
                 out[tag] = DebimElementQto(
                     tag=tag,
                     ifc_class=str(item.get("class") or ""),
@@ -488,7 +497,7 @@ def extract_debim_qto_by_tag(
                     material=str(item.get("material") or ""),
                     global_id=tag_to_gid.get(tag),
                     volume_m3=_debim_volume_from_rust_item(item),
-                    area_m2=float(item.get("area_m2") or 0.0),
+                    area_m2=area_m2,
                     length_m=float(item.get("length_m") or 0.0),
                     formwork_m2=float(item.get("formwork_m2") or 0.0),
                     perimeter_m=float(item.get("perimeter_m") or 0.0),

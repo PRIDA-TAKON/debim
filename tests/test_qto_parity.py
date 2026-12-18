@@ -322,3 +322,113 @@ def test_compare_qto_parity_no_qto_and_mesh_gt(tmp_path: Path) -> None:
     assert report_mesh_gt.counts_by_status["MATCH"] == 3
     assert all(e.volume_source == "mesh" for e in report_mesh_gt.entries)
     assert report_mesh_gt.total_ifc_volume_m3 == pytest.approx(2.4 + 0.48 + 2.4, rel=1e-3)
+
+
+def test_qto_json_base_quantities_for_non_concrete_and_additional_classes(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    from debim.qto_parity import _default_rust_bin, extract_debim_qto_by_tag
+
+    rust_bin = _default_rust_bin()
+    if not rust_bin.exists():
+        pytest.skip("debim Rust binary not present")
+
+    manifest_path = tmp_path / "base_qto.debim"
+    manifest_path.write_text(
+        """
+project:
+  name: "Base Quantities Parity"
+spatial_structure:
+  storeys:
+    - { id: L1, name: Ground, elevation: 0.0, height: 3.0 }
+grids:
+  axes_x: { "1": 0.0, "2": 5.0 }
+  axes_y: { "A": 0.0, "B": 4.0 }
+materials:
+  - { id: BRICK, name: "Clay Brick", category: masonry }
+  - { id: STEEL, name: "Structural Steel", category: steel }
+elements:
+  - class: IfcColumn
+    tag: COL_STEEL
+    material: STEEL
+    profile: { width: 0.30, depth: 0.30 }
+    placement: { grid: ["1", "A"], storey: L1 }
+  - class: IfcWall
+    tag: WALL_BRICK
+    material: BRICK
+    thickness: 0.20
+    height: 3.0
+    placement: { from_grid: ["1", "A"], to_grid: ["2", "A"], storey: L1 }
+  - class: IfcDoor
+    tag: D1
+    host_wall: WALL_BRICK
+    width: 1.0
+    height: 2.0
+    placement: { offset_distance: 1.0, storey: L1 }
+  - class: IfcWindow
+    tag: WIN1
+    host_wall: WALL_BRICK
+    width: 1.5
+    height: 1.0
+    sill_height: 1.0
+    placement: { offset_distance: 3.0, storey: L1 }
+  - class: IfcSpace
+    tag: SP1
+    name: "Living Room"
+    height: 3.0
+    placement:
+      boundary_points: [[0.0, 0.0], [5.0, 0.0], [5.0, 4.0], [0.0, 4.0]]
+      storey: L1
+  - class: IfcCustomElement
+    tag: CUST1
+    dimensions: { width: 2.0, depth: 1.5, height: 0.5 }
+    placement: { position: [2.5, 2.0], storey: L1 }
+""".strip(),
+        encoding="utf-8",
+    )
+
+    proc = subprocess.run(
+        [str(rust_bin), "qto", "-m", str(manifest_path), "--format", "json"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    payload = json.loads(proc.stdout)
+    items = {it["tag"]: it for it in payload["items"]}
+
+    # Brick wall & Steel column: net_volume_m3 > 0, net_area_m2 > 0, length_m > 0 while concrete_m3 == 0
+    assert items["COL_STEEL"]["concrete_m3"] == 0.0
+    assert items["COL_STEEL"]["net_volume_m3"] == pytest.approx(0.27)
+    assert items["COL_STEEL"]["net_area_m2"] == pytest.approx(0.09)
+    assert items["COL_STEEL"]["length_m"] == pytest.approx(3.0)
+
+    assert items["WALL_BRICK"]["concrete_m3"] == 0.0
+    assert items["WALL_BRICK"]["net_area_m2"] == pytest.approx(11.5)
+    assert items["WALL_BRICK"]["net_volume_m3"] == pytest.approx(2.3)
+    assert items["WALL_BRICK"]["length_m"] == pytest.approx(5.0)
+
+    # IfcSpace, IfcDoor, IfcWindow, IfcCustomElement
+    assert items["SP1"]["net_area_m2"] == pytest.approx(20.0)
+    assert items["SP1"]["net_volume_m3"] == pytest.approx(60.0)
+    assert items["SP1"]["length_m"] == 0.0
+
+    assert items["D1"]["net_area_m2"] == pytest.approx(2.0)
+    assert items["D1"]["length_m"] == pytest.approx(1.0)
+    assert items["D1"]["net_volume_m3"] > 0.0
+
+    assert items["WIN1"]["net_area_m2"] == pytest.approx(1.5)
+    assert items["WIN1"]["length_m"] == pytest.approx(1.5)
+    assert items["WIN1"]["net_volume_m3"] > 0.0
+
+    assert items["CUST1"]["net_area_m2"] == pytest.approx(3.0)
+    assert items["CUST1"]["net_volume_m3"] == pytest.approx(1.5)
+    assert items["CUST1"]["length_m"] == pytest.approx(2.0)
+
+    # Verify extract_debim_qto_by_tag prefers net_volume_m3 / net_area_m2 / length_m
+    by_tag = extract_debim_qto_by_tag(manifest_path, rust_bin=rust_bin)
+    assert by_tag["WALL_BRICK"].volume_m3 == pytest.approx(2.3)
+    assert by_tag["WALL_BRICK"].area_m2 == pytest.approx(11.5)
+    assert by_tag["SP1"].volume_m3 == pytest.approx(60.0)
+    assert by_tag["CUST1"].volume_m3 == pytest.approx(1.5)
+    assert by_tag["CUST1"].length_m == pytest.approx(2.0)
