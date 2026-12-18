@@ -1344,17 +1344,22 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
                     let storey_h = storey_map.get(storey_id).map(|s| s.height).unwrap_or(3.5);
 
-                    let (w, d) = if let Some(prof) = &elem.profile {
-                        (prof.width.unwrap_or(0.3), prof.depth.unwrap_or(0.3))
-                    } else {
-                        (elem.width.unwrap_or(0.3), elem.depth.unwrap_or(0.3))
-                    };
                     let is_circle = elem
                         .profile
                         .as_ref()
                         .and_then(|p| p.shape.as_deref())
-                        .map(|s| s.eq_ignore_ascii_case("CIRCLE"))
+                        .map(|s| s.eq_ignore_ascii_case("CIRCLE") || s.eq_ignore_ascii_case("CIRCULAR"))
                         .unwrap_or(false);
+                    let (w, d) = if let Some(prof) = &elem.profile {
+                        if is_circle {
+                            let dia = prof.diameter.or(prof.width).or(prof.depth).unwrap_or(0.3);
+                            (dia, dia)
+                        } else {
+                            (prof.width.unwrap_or(0.3), prof.depth.unwrap_or(0.3))
+                        }
+                    } else {
+                        (elem.width.unwrap_or(0.3), elem.depth.unwrap_or(0.3))
+                    };
                     let h = elem.height.unwrap_or(storey_h);
 
                     resolved.columns.push(ResolvedColumn {

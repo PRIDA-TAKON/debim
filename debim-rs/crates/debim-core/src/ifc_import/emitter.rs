@@ -722,12 +722,16 @@ pub fn emit_manifest(
             }
         }
 
-        let shape_str = if is_circle { "CIRCLE" } else { "BOX" };
+        let profile_json = if is_circle {
+            json!({ "shape": "CIRCULAR", "diameter": round3(w.max(d)) })
+        } else {
+            json!({ "shape": "BOX", "width": round3(w), "depth": round3(d) })
+        };
         let mut obj = json!({
             "class": "IfcColumn",
             "tag": tag,
             "material": mat_id,
-            "profile": { "shape": shape_str, "width": round3(w), "depth": round3(d) },
+            "profile": profile_json,
             "placement": {
                 "grid": [gx, gy],
                 "base_storey": st_id,
