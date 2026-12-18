@@ -1,0 +1,324 @@
+"""Tests for src/debim/qto_parity.py."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import pytest
+import yaml
+
+ifcopenshell = pytest.importorskip("ifcopenshell")
+ifcopenshell_api = pytest.importorskip("ifcopenshell.api")
+
+
+def _create_box_extrusion(
+    f: Any,
+    context: Any,
+    width: float,
+    depth: float,
+    height: float,
+) -> Any:
+    """Create a centered rectangular IfcExtrudedAreaSolid in meters."""
+    pt = f.createIfcCartesianPoint((0.0, 0.0))
+    axis2d = f.createIfcAxis2Placement2D(pt, None)
+    profile = f.createIfcRectangleProfileDef("AREA", None, axis2d, float(width), float(depth))
+    origin = f.createIfcCartesianPoint((0.0, 0.0, 0.0))
+    z_dir = f.createIfcDirection((0.0, 0.0, 1.0))
+    x_dir = f.createIfcDirection((1.0, 0.0, 0.0))
+    pos = f.createIfcAxis2Placement3D(origin, z_dir, x_dir)
+    extrude_dir = f.createIfcDirection((0.0, 0.0, 1.0))
+    solid = f.createIfcExtrudedAreaSolid(profile, pos, extrude_dir, float(height))
+    shape_rep = f.createIfcShapeRepresentation(context, "Body", "SweptSolid", [solid])
+    return f.createIfcProductDefinitionShape(None, None, [shape_rep])
+
+
+def _place_at(f: Any, rel_to: Any, x: float, y: float, z: float) -> Any:
+    origin = f.createIfcCartesianPoint((float(x), float(y), float(z)))
+    axis = f.createIfcAxis2Placement3D(origin, None, None)
+    return f.createIfcLocalPlacement(rel_to, axis)
+
+
+def _attach_qto(
+    f: Any,
+    owner_history: Any,
+    elem: Any,
+    qto_set_name: str,
+    *,
+    volumes: Optional[Dict[str, float]] = None,
+    areas: Optional[Dict[str, float]] = None,
+    lengths: Optional[Dict[str, float]] = None,
+) -> None:
+    quantities: List[Any] = []
+    for k, v in (volumes or {}).items():
+        quantities.append(f.createIfcQuantityVolume(k, None, None, float(v)))
+    for k, v in (areas or {}).items():
+        quantities.append(f.createIfcQuantityArea(k, None, None, float(v)))
+    for k, v in (lengths or {}).items():
+        quantities.append(f.createIfcQuantityLength(k, None, None, float(v)))
+
+    qto_set = f.createIfcElementQuantity(
+        ifcopenshell.guid.new(),
+        owner_history,
+        qto_set_name,
+        None,
+        None,
+        quantities,
+    )
+    f.createIfcRelDefinesByProperties(
+        ifcopenshell.guid.new(),
+        owner_history,
+        None,
+        None,
+        [elem],
+        qto_set,
+    )
+
+
+def _build_synthetic_ifc_with_qto(
+    ifc_path: Path,
+    *,
+    include_qto: bool = True,
+    wall_net_vol_override: Optional[float] = None,
+) -> Dict[str, str]:
+    """
+    Build a minimal IFC4 model containing a Wall, Column, and Slab with
+    embedded IfcElementQuantity sets. Returns {tag: GlobalId}.
+    """
+    f = ifcopenshell.file(schema="IFC4")
+    proj = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcProject", name="QTO Parity Test")
+    ifcopenshell_api.run("unit.assign_unit", f, length={"is_metric": True, "raw": "METRE"})
+    ctx = ifcopenshell_api.run("context.add_context", f, context_type="Model")
+    body_ctx = ifcopenshell_api.run(
+        "context.add_context",
+        f,
+        context_type="Model",
+        context_identifier="Body",
+        target_view="MODEL_VIEW",
+        parent=ctx,
+    )
+
+    owner_history = f.createIfcOwnerHistory(
+        f.createIfcPersonAndOrganization(f.createIfcPerson(), f.createIfcOrganization()),
+        f.createIfcApplication(f.createIfcOrganization(), "1.0", "debim-test", "debim-test"),
+        None,
+        "ADDED",
+        None,
+        None,
+        None,
+        0,
+    )
+
+    site = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcSite", name="Site")
+    bldg = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcBuilding", name="Bldg")
+    storey = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcBuildingStorey", name="L1")
+    storey.Elevation = 0.0
+    storey2 = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcBuildingStorey", name="L2")
+    storey2.Elevation = 3.0
+
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=proj, products=[site])
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=site, products=[bldg])
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=bldg, products=[storey, storey2])
+
+    storey_pl = _place_at(f, None, 0.0, 0.0, 0.0)
+    storey.ObjectPlacement = storey_pl
+
+    # 1. Wall: 4.0m (X) x 0.2m (Y) x 3.0m (Z) -> Vol = 2.4 m3, SideArea = 12.0 m2, Length = 4.0m
+    wall_gid = ifcopenshell.guid.new()
+    wall = f.createIfcWall(
+        wall_gid,
+        owner_history,
+        "W-101",
+        None,
+        None,
+        _place_at(f, storey_pl, 2.0, 0.0, 0.0),
+        _create_box_extrusion(f, body_ctx, 4.0, 0.2, 3.0),
+        "W-101",
+    )
+
+    # 2. Column: 0.4m x 0.4m x 3.0m -> Vol = 0.48 m3, CrossSectionArea = 0.16 m2, Length = 3.0m
+    col_gid = ifcopenshell.guid.new()
+    col = f.createIfcColumn(
+        col_gid,
+        owner_history,
+        "C-101",
+        None,
+        None,
+        _place_at(f, storey_pl, 0.0, 0.0, 0.0),
+        _create_box_extrusion(f, body_ctx, 0.4, 0.4, 3.0),
+        "C-101",
+    )
+
+    # 3. Slab: 4.0m x 3.0m x 0.2m -> Vol = 2.4 m3, NetArea = 12.0 m2
+    slab_gid = ifcopenshell.guid.new()
+    slab = f.createIfcSlab(
+        slab_gid,
+        owner_history,
+        "S-101",
+        None,
+        None,
+        _place_at(f, storey_pl, 2.0, 1.5, 0.0),
+        _create_box_extrusion(f, body_ctx, 4.0, 3.0, 0.2),
+        "S-101",
+        "FLOOR",
+    )
+
+    ifcopenshell_api.run(
+        "spatial.assign_container",
+        f,
+        relating_structure=storey,
+        products=[wall, col, slab],
+    )
+
+    conc_mat = ifcopenshell_api.run("material.add_material", f, name="Concrete")
+    for elem in (wall, col, slab):
+        ifcopenshell_api.run("material.assign_material", f, products=[elem], material=conc_mat)
+
+    if include_qto:
+        _attach_qto(
+            f,
+            owner_history,
+            wall,
+            "Qto_WallBaseQuantities",
+            volumes={"NetVolume": wall_net_vol_override if wall_net_vol_override is not None else 2.4},
+            areas={"NetSideArea": 12.0},
+            lengths={"Length": 4.0},
+        )
+        _attach_qto(
+            f,
+            owner_history,
+            col,
+            "Qto_ColumnBaseQuantities",
+            volumes={"NetVolume": 0.48},
+            areas={"CrossSectionArea": 0.16},
+            lengths={"Length": 3.0},
+        )
+        _attach_qto(
+            f,
+            owner_history,
+            slab,
+            "Qto_SlabBaseQuantities",
+            volumes={"NetVolume": 2.4},
+            areas={"NetArea": 12.0},
+        )
+
+    f.write(str(ifc_path))
+    return {"W-101": wall_gid, "C-101": col_gid, "S-101": slab_gid}
+
+
+def _import_to_debim(ifc_path: Path, manifest_path: Path) -> None:
+    from debim.importer import import_ifc_to_manifest
+
+    manifest = import_ifc_to_manifest(ifc_path, engine="auto")
+    data = manifest.model_dump(by_alias=True, exclude_none=True, mode="json")
+    manifest_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def test_count_and_extract_ifc_embedded_qto(tmp_path: Path) -> None:
+    from debim.qto_parity import count_ifc_qto_elements, extract_ifc_embedded_qto
+
+    ifc_path = tmp_path / "model.ifc"
+    gids = _build_synthetic_ifc_with_qto(ifc_path, include_qto=True)
+
+    counts = count_ifc_qto_elements(ifc_path)
+    assert counts["has_qto"] is True
+    assert counts["qto_set_count"] == 3
+    assert counts["element_count"] == 3
+    assert counts["elements_with_volume"] == 3
+    assert counts["elements_with_area"] == 3
+    assert counts["elements_with_length"] == 2
+    assert set(counts["qto_sets"].keys()) == {
+        "Qto_WallBaseQuantities",
+        "Qto_ColumnBaseQuantities",
+        "Qto_SlabBaseQuantities",
+    }
+
+    extracted = extract_ifc_embedded_qto(ifc_path)
+    assert set(extracted.keys()) == set(gids.values())
+
+    wall_qto = extracted[gids["W-101"]]
+    assert wall_qto.tag == "W-101"
+    assert wall_qto.ifc_class == "IfcWall"
+    assert wall_qto.qto_set_name == "Qto_WallBaseQuantities"
+    assert wall_qto.volume_m3 == pytest.approx(2.4)
+    assert wall_qto.area_m2 == pytest.approx(12.0)
+    assert wall_qto.length_m == pytest.approx(4.0)
+
+    col_qto = extracted[gids["C-101"]]
+    assert col_qto.volume_m3 == pytest.approx(0.48)
+    assert col_qto.area_m2 == pytest.approx(0.16)
+    assert col_qto.length_m == pytest.approx(3.0)
+
+    slab_qto = extracted[gids["S-101"]]
+    assert slab_qto.volume_m3 == pytest.approx(2.4)
+    assert slab_qto.area_m2 == pytest.approx(12.0)
+
+
+def test_compare_qto_parity_end_to_end_match(tmp_path: Path) -> None:
+    from debim.qto_parity import compare_qto_parity, extract_debim_qto_by_tag
+
+    ifc_path = tmp_path / "model.ifc"
+    manifest_path = tmp_path / "project.debim"
+    _build_synthetic_ifc_with_qto(ifc_path, include_qto=True)
+    _import_to_debim(ifc_path, manifest_path)
+
+    debim_qto = extract_debim_qto_by_tag(manifest_path)
+    assert len(debim_qto) == 3
+
+    # Also verify Python fallback path works cleanly
+    debim_qto_py = extract_debim_qto_by_tag(manifest_path, rust_bin=tmp_path / "nonexistent_debim")
+    assert set(debim_qto_py.keys()) == set(debim_qto.keys())
+
+    report = compare_qto_parity(ifc_path, manifest_path, rel_tol=0.10)
+    assert report.counts_by_status["MATCH"] == 3
+    assert report.counts_by_status["QTO_DIFF"] == 0
+    assert report.counts_by_status["LOST_IN_QTO"] == 0
+    assert report.total_ifc_volume_m3 == pytest.approx(2.4 + 0.48 + 2.4, rel=1e-3)
+    assert report.total_debim_volume_m3 == pytest.approx(2.4 + 0.48 + 2.4, rel=1e-3)
+
+    d = report.to_dict()
+    assert d["summary"]["status_counts"]["MATCH"] == 3
+
+
+def test_compare_qto_parity_diff_and_lost_in_qto(tmp_path: Path) -> None:
+    from debim.qto_parity import compare_qto_parity
+
+    ifc_path = tmp_path / "model_diff.ifc"
+    manifest_path = tmp_path / "project.debim"
+    gids = _build_synthetic_ifc_with_qto(ifc_path, include_qto=True, wall_net_vol_override=9.6)
+    _import_to_debim(ifc_path, manifest_path)
+
+    # Remove S-101 from manifest to exercise LOST_IN_QTO
+    manifest_data = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest_data["elements"] = [
+        el for el in manifest_data["elements"] if el.get("tag") != "S-101"
+    ]
+    manifest_path.write_text(yaml.safe_dump(manifest_data, sort_keys=False), encoding="utf-8")
+
+    report = compare_qto_parity(ifc_path, manifest_path, rel_tol=0.10)
+    by_gid = {e.global_id: e for e in report.entries}
+
+    assert by_gid[gids["W-101"]].status == "QTO_DIFF"
+    assert by_gid[gids["C-101"]].status == "MATCH"
+    assert by_gid[gids["S-101"]].status == "LOST_IN_QTO"
+
+
+def test_compare_qto_parity_no_qto_and_mesh_gt(tmp_path: Path) -> None:
+    from debim.qto_parity import compare_qto_parity, count_ifc_qto_elements
+
+    ifc_path = tmp_path / "model_no_qto.ifc"
+    manifest_path = tmp_path / "project.debim"
+    _build_synthetic_ifc_with_qto(ifc_path, include_qto=False)
+    _import_to_debim(ifc_path, manifest_path)
+
+    counts = count_ifc_qto_elements(ifc_path)
+    assert counts["has_qto"] is False
+    assert counts["element_count"] == 0
+
+    report_no_gt = compare_qto_parity(ifc_path, manifest_path, compute_mesh_gt=False)
+    assert report_no_gt.counts_by_status["NO_QTO_IN_IFC"] == 3
+
+    report_mesh_gt = compare_qto_parity(ifc_path, manifest_path, compute_mesh_gt=True, rel_tol=0.10)
+    assert report_mesh_gt.counts_by_status["MATCH"] == 3
+    assert all(e.volume_source == "mesh" for e in report_mesh_gt.entries)
+    assert report_mesh_gt.total_ifc_volume_m3 == pytest.approx(2.4 + 0.48 + 2.4, rel=1e-3)

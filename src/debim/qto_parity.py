@@ -1,0 +1,751 @@
+"""
+Element-by-Element QTO Parity Checker (debim qto_parity).
+
+Compares per-element quantities from ``debim qto`` against:
+  1. Embedded IFC4/IFC2X3 ``IfcElementQuantity`` (``Qto_*BaseQuantities``) via
+     ``IfcRelDefinesByProperties``.
+  2. Optional ``ifcopenshell.geom`` mesh ground-truth volume and surface area
+     (when ``compute_mesh_gt=True``).
+
+Reports per-element status:
+  - MATCH         : Matched in both IFC and debim QTO within ``rel_tol``.
+  - QTO_DIFF      : Matched in both, but one or more quantities diverge beyond ``rel_tol``.
+  - NO_QTO_IN_IFC : Element has no comparable QTO in the original IFC.
+  - LOST_IN_QTO   : Element has QTO in the original IFC, but is missing from ``debim qto``.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from debim.mesh_parity import _extract_manifest_global_ids
+
+
+_VOLUMETRIC_CLASSES: Set[str] = {
+    "IFCCOLUMN",
+    "IFCBEAM",
+    "IFCWALL",
+    "IFCWALLSTANDARDCASE",
+    "IFCSLAB",
+    "IFCFOOTING",
+    "IFCSTAIR",
+    "IFCSTAIRFLIGHT",
+    "IFCPILE",
+    "IFCRAMP",
+    "IFCMEMBER",
+    "IFCPLATE",
+    "IFCRETAININGWALL",
+}
+
+_AREA_CLASSES: Set[str] = {
+    "IFCWALL",
+    "IFCWALLSTANDARDCASE",
+    "IFCSLAB",
+    "IFCROOF",
+    "IFCSPACE",
+    "IFCCOVERING",
+    "IFCCURTAINWALL",
+    "IFCDOOR",
+    "IFCWINDOW",
+    "IFCFOOTING",
+}
+
+_VOLUME_PRIORITY = ("NetVolume", "GrossVolume")
+_AREA_PRIORITY = (
+    "NetArea",
+    "NetSideArea",
+    "NetFloorArea",
+    "GrossArea",
+    "GrossSideArea",
+    "GrossFloorArea",
+    "NetFootprintArea",
+    "GrossFootprintArea",
+    "CrossSectionArea",
+)
+_LENGTH_PRIORITY = ("Length", "Height")
+
+
+@dataclass
+class IfcElementQto:
+    """Embedded (and optional mesh ground-truth) QTO for a single IFC element."""
+
+    global_id: str
+    tag: str
+    ifc_class: str
+    qto_set_name: str = ""
+    volume_m3: Optional[float] = None
+    net_volume_m3: Optional[float] = None
+    gross_volume_m3: Optional[float] = None
+    area_m2: Optional[float] = None
+    net_area_m2: Optional[float] = None
+    gross_area_m2: Optional[float] = None
+    net_side_area_m2: Optional[float] = None
+    length_m: Optional[float] = None
+    mesh_volume_m3: Optional[float] = None
+    mesh_area_m2: Optional[float] = None
+    quantities: Dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
+class DebimElementQto:
+    """Per-element QTO computed by ``debim qto``."""
+
+    tag: str
+    ifc_class: str
+    storey: str = ""
+    material: str = ""
+    global_id: Optional[str] = None
+    volume_m3: float = 0.0
+    area_m2: float = 0.0
+    length_m: float = 0.0
+    formwork_m2: float = 0.0
+    perimeter_m: float = 0.0
+    concrete_m3: float = 0.0
+    rebar_kg: float = 0.0
+    steel_kg: float = 0.0
+
+
+@dataclass
+class QtoParityEntry:
+    """Comparison result for a single element."""
+
+    tag: str
+    global_id: Optional[str]
+    ifc_class: str
+    qto_set_name: str = ""
+    status: str = "NO_QTO_IN_IFC"  # MATCH | QTO_DIFF | NO_QTO_IN_IFC | LOST_IN_QTO
+    ifc_volume_m3: Optional[float] = None
+    debim_volume_m3: Optional[float] = None
+    volume_rel_diff: Optional[float] = None
+    ifc_area_m2: Optional[float] = None
+    debim_area_m2: Optional[float] = None
+    area_rel_diff: Optional[float] = None
+    ifc_length_m: Optional[float] = None
+    debim_length_m: Optional[float] = None
+    length_rel_diff: Optional[float] = None
+    debim_formwork_m2: Optional[float] = None
+    volume_source: str = "none"  # embedded | mesh | none
+    notes: List[str] = field(default_factory=list)
+
+
+@dataclass
+class QtoParityReport:
+    """Aggregate QTO parity report across all matched and unmatched elements."""
+
+    entries: List[QtoParityEntry] = field(default_factory=list)
+    rel_tol: float = 0.10
+    compute_mesh_gt: bool = False
+    total_ifc_volume_m3: float = 0.0
+    total_debim_volume_m3: float = 0.0
+    total_ifc_area_m2: float = 0.0
+    total_debim_area_m2: float = 0.0
+
+    @property
+    def counts_by_status(self) -> Dict[str, int]:
+        counts = {"MATCH": 0, "QTO_DIFF": 0, "NO_QTO_IN_IFC": 0, "LOST_IN_QTO": 0}
+        for e in self.entries:
+            counts[e.status] = counts.get(e.status, 0) + 1
+        return counts
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "summary": {
+                "total_elements": len(self.entries),
+                "rel_tol": self.rel_tol,
+                "compute_mesh_gt": self.compute_mesh_gt,
+                "status_counts": self.counts_by_status,
+                "total_ifc_volume_m3": round(self.total_ifc_volume_m3, 6),
+                "total_debim_volume_m3": round(self.total_debim_volume_m3, 6),
+                "total_ifc_area_m2": round(self.total_ifc_area_m2, 6),
+                "total_debim_area_m2": round(self.total_debim_area_m2, 6),
+            },
+            "entries": [
+                {
+                    "tag": e.tag,
+                    "global_id": e.global_id,
+                    "class": e.ifc_class,
+                    "qto_set_name": e.qto_set_name,
+                    "status": e.status,
+                    "volume_source": e.volume_source,
+                    "ifc_volume_m3": e.ifc_volume_m3,
+                    "debim_volume_m3": e.debim_volume_m3,
+                    "volume_rel_diff": e.volume_rel_diff,
+                    "ifc_area_m2": e.ifc_area_m2,
+                    "debim_area_m2": e.debim_area_m2,
+                    "area_rel_diff": e.area_rel_diff,
+                    "ifc_length_m": e.ifc_length_m,
+                    "debim_length_m": e.debim_length_m,
+                    "length_rel_diff": e.length_rel_diff,
+                    "debim_formwork_m2": e.debim_formwork_m2,
+                    "notes": e.notes,
+                }
+                for e in self.entries
+            ],
+        }
+
+
+def _get_unit_scales(ifc_file: Any) -> Tuple[float, float, float]:
+    """Return (length_scale, area_scale, volume_scale) to convert IFC units to m, m2, m3."""
+    try:
+        import ifcopenshell.util.unit as ifc_unit
+
+        len_scale = float(ifc_unit.calculate_unit_scale(ifc_file, "LENGTHUNIT") or 1.0)
+        area_scale = float(ifc_unit.calculate_unit_scale(ifc_file, "AREAUNIT") or (len_scale ** 2))
+        vol_scale = float(ifc_unit.calculate_unit_scale(ifc_file, "VOLUMEUNIT") or (len_scale ** 3))
+        return len_scale, area_scale, vol_scale
+    except Exception:
+        return 1.0, 1.0, 1.0
+
+
+def _pick_first_present(quantities: Dict[str, float], priority: Tuple[str, ...]) -> Optional[float]:
+    for key in priority:
+        if key in quantities:
+            return quantities[key]
+    return None
+
+
+def _element_tag_from_ifc(elem: Any) -> str:
+    tag = getattr(elem, "Tag", None)
+    name = getattr(elem, "Name", None)
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    if isinstance(tag, str) and tag.strip():
+        return tag.strip()
+    gid = getattr(elem, "GlobalId", None)
+    if isinstance(gid, str) and gid.strip():
+        return gid.strip()
+    return f"{elem.is_a()}_{elem.id()}"
+
+
+def count_ifc_qto_elements(ifc_path: Path) -> Dict[str, Any]:
+    """
+    Fast scan of an IFC file to check whether it contains embedded
+    ``IfcElementQuantity`` (``Qto_*``) sets and how many elements have them.
+    """
+    import ifcopenshell
+
+    ifc_path = Path(ifc_path)
+    ifc_file = ifcopenshell.open(str(ifc_path))
+
+    qto_sets: Dict[str, int] = {}
+    elements_seen: Set[str] = set()
+    elements_with_volume: Set[str] = set()
+    elements_with_area: Set[str] = set()
+    elements_with_length: Set[str] = set()
+    qto_set_count = 0
+
+    for rel in ifc_file.by_type("IfcRelDefinesByProperties"):
+        prop_def = getattr(rel, "RelatingPropertyDefinition", None)
+        if prop_def is None or not prop_def.is_a("IfcElementQuantity"):
+            continue
+        qto_set_count += 1
+        set_name = getattr(prop_def, "Name", None) or "UnnamedQto"
+        qto_sets[set_name] = qto_sets.get(set_name, 0) + 1
+
+        has_vol = False
+        has_area = False
+        has_len = False
+        for q in getattr(prop_def, "Quantities", None) or ():
+            if q.is_a("IfcQuantityVolume") and getattr(q, "VolumeValue", None) is not None:
+                has_vol = True
+            elif q.is_a("IfcQuantityArea") and getattr(q, "AreaValue", None) is not None:
+                has_area = True
+            elif q.is_a("IfcQuantityLength") and getattr(q, "LengthValue", None) is not None:
+                has_len = True
+
+        for obj in getattr(rel, "RelatedObjects", None) or ():
+            gid = getattr(obj, "GlobalId", None)
+            if not gid:
+                continue
+            elements_seen.add(gid)
+            if has_vol:
+                elements_with_volume.add(gid)
+            if has_area:
+                elements_with_area.add(gid)
+            if has_len:
+                elements_with_length.add(gid)
+
+    return {
+        "ifc_path": str(ifc_path),
+        "has_qto": qto_set_count > 0 and len(elements_seen) > 0,
+        "qto_set_count": qto_set_count,
+        "element_count": len(elements_seen),
+        "elements_with_volume": len(elements_with_volume),
+        "elements_with_area": len(elements_with_area),
+        "elements_with_length": len(elements_with_length),
+        "qto_sets": qto_sets,
+    }
+
+
+def extract_ifc_embedded_qto(ifc_path: Path) -> Dict[str, IfcElementQto]:
+    """
+    Scan ``IfcRelDefinesByProperties`` -> ``IfcElementQuantity`` in ``ifc_path``
+    and return a mapping of ``GlobalId`` -> :class:`IfcElementQto`.
+    """
+    import ifcopenshell
+
+    ifc_path = Path(ifc_path)
+    ifc_file = ifcopenshell.open(str(ifc_path))
+    len_scale, area_scale, vol_scale = _get_unit_scales(ifc_file)
+
+    results: Dict[str, IfcElementQto] = {}
+
+    for rel in ifc_file.by_type("IfcRelDefinesByProperties"):
+        prop_def = getattr(rel, "RelatingPropertyDefinition", None)
+        if prop_def is None or not prop_def.is_a("IfcElementQuantity"):
+            continue
+
+        set_name = getattr(prop_def, "Name", None) or ""
+        vol_map: Dict[str, float] = {}
+        area_map: Dict[str, float] = {}
+        len_map: Dict[str, float] = {}
+        all_q: Dict[str, float] = {}
+
+        for q in getattr(prop_def, "Quantities", None) or ():
+            q_name = getattr(q, "Name", None) or ""
+            if q.is_a("IfcQuantityVolume"):
+                val = getattr(q, "VolumeValue", None)
+                if val is not None:
+                    scaled = float(val) * vol_scale
+                    vol_map[q_name] = scaled
+                    all_q[q_name] = scaled
+            elif q.is_a("IfcQuantityArea"):
+                val = getattr(q, "AreaValue", None)
+                if val is not None:
+                    scaled = float(val) * area_scale
+                    area_map[q_name] = scaled
+                    all_q[q_name] = scaled
+            elif q.is_a("IfcQuantityLength"):
+                val = getattr(q, "LengthValue", None)
+                if val is not None:
+                    scaled = float(val) * len_scale
+                    len_map[q_name] = scaled
+                    all_q[q_name] = scaled
+
+        if not all_q:
+            continue
+
+        for obj in getattr(rel, "RelatedObjects", None) or ():
+            gid = getattr(obj, "GlobalId", None)
+            if not gid:
+                continue
+
+            entry = results.get(gid)
+            if entry is None:
+                entry = IfcElementQto(
+                    global_id=gid,
+                    tag=_element_tag_from_ifc(obj),
+                    ifc_class=obj.is_a(),
+                    qto_set_name=set_name,
+                )
+                results[gid] = entry
+            elif set_name and (
+                not entry.qto_set_name
+                or ("BaseQuantities" in set_name and "BaseQuantities" not in entry.qto_set_name)
+            ):
+                entry.qto_set_name = set_name
+
+            entry.quantities.update(all_q)
+
+            if "NetVolume" in vol_map:
+                entry.net_volume_m3 = vol_map["NetVolume"]
+            if "GrossVolume" in vol_map:
+                entry.gross_volume_m3 = vol_map["GrossVolume"]
+            best_vol = _pick_first_present(vol_map, _VOLUME_PRIORITY)
+            if best_vol is None and vol_map:
+                best_vol = next(iter(vol_map.values()))
+            if best_vol is not None and (entry.volume_m3 is None or "NetVolume" in vol_map):
+                entry.volume_m3 = best_vol
+
+            if "NetArea" in area_map:
+                entry.net_area_m2 = area_map["NetArea"]
+            if "GrossArea" in area_map:
+                entry.gross_area_m2 = area_map["GrossArea"]
+            if "NetSideArea" in area_map:
+                entry.net_side_area_m2 = area_map["NetSideArea"]
+            best_area = _pick_first_present(area_map, _AREA_PRIORITY)
+            if best_area is None and area_map:
+                best_area = next(iter(area_map.values()))
+            if best_area is not None and (
+                entry.area_m2 is None
+                or any(k in area_map for k in ("NetArea", "NetSideArea", "NetFloorArea"))
+            ):
+                entry.area_m2 = best_area
+
+            best_len = _pick_first_present(len_map, _LENGTH_PRIORITY)
+            if best_len is None and len_map:
+                best_len = next(iter(len_map.values()))
+            if best_len is not None and (entry.length_m is None or "Length" in len_map):
+                entry.length_m = best_len
+
+    return results
+
+
+def _default_rust_bin() -> Path:
+    return Path(__file__).parent / "_bin" / ("debim.exe" if sys.platform == "win32" else "debim")
+
+
+def _debim_volume_from_rust_item(item: Dict[str, Any]) -> float:
+    concrete = float(item.get("concrete_m3") or 0.0)
+    if concrete > 0.0:
+        return concrete
+    steel_kg = float(item.get("steel_kg") or 0.0)
+    cls = str(item.get("class") or "")
+    if steel_kg > 0.0 and cls != "IfcRoof":
+        mat = str(item.get("material") or "").upper()
+        density = 2700.0 if ("ALUM" in mat or "METAL" in mat) and "STEEL" not in mat else 7850.0
+        return steel_kg / density
+    return 0.0
+
+
+def _debim_qto_from_python(manifest_path: Path, tag_to_gid: Dict[str, str]) -> Dict[str, DebimElementQto]:
+    from debim.qto import calculate_qto
+
+    report = calculate_qto(manifest_path)
+    out: Dict[str, DebimElementQto] = {}
+    for el in report.elements:
+        area = 0.0
+        if el.wall_finishes is not None:
+            area = float(getattr(el.wall_finishes, "net_wall_area", 0.0) or 0.0)
+        elif el.slab_finishes is not None:
+            area = float(getattr(el.slab_finishes, "slab_area", 0.0) or 0.0)
+        elif el.roof is not None:
+            area = float(getattr(el.roof, "roof_area", 0.0) or 0.0)
+        elif el.space is not None:
+            area = float(getattr(el.space, "area", 0.0) or 0.0)
+        elif el.covering is not None:
+            area = float(getattr(el.covering, "area", 0.0) or 0.0)
+        elif el.curtain_wall is not None:
+            area = float(getattr(el.curtain_wall, "facade_area", 0.0) or 0.0)
+        elif el.plate is not None:
+            area = float(getattr(el.plate, "area", 0.0) or 0.0)
+        elif el.wall_masonry_area > 0.0:
+            area = float(el.wall_masonry_area)
+
+        conc = float(el.concrete_volume or 0.0)
+        steel = float(el.structural_steel_weight or 0.0)
+        timber = float(el.timber_volume or 0.0)
+        vol = conc if conc > 0.0 else (timber if timber > 0.0 else (steel / 7850.0 if steel > 0.0 else 0.0))
+
+        out[el.tag] = DebimElementQto(
+            tag=el.tag,
+            ifc_class=el.element_class,
+            storey="",
+            material=el.material or "",
+            global_id=tag_to_gid.get(el.tag),
+            volume_m3=vol,
+            area_m2=area,
+            length_m=float(el.length or 0.0),
+            formwork_m2=float(el.formwork_area or 0.0),
+            perimeter_m=0.0,
+            concrete_m3=conc,
+            rebar_kg=float(el.total_rebar_weight or 0.0),
+            steel_kg=steel,
+        )
+    return out
+
+
+def extract_debim_qto_by_tag(
+    manifest_path: Path,
+    *,
+    rust_bin: Optional[Path] = None,
+) -> Dict[str, DebimElementQto]:
+    """
+    Run ``debim qto -m <manifest> --format json`` (falling back to Python
+    ``calculate_qto`` if the Rust binary is unavailable) and return a mapping
+    of ``tag`` -> :class:`DebimElementQto` enriched with ``global_id`` from
+    ``_extract_manifest_global_ids``.
+    """
+    manifest_path = Path(manifest_path)
+    tag_to_gid = _extract_manifest_global_ids(manifest_path)
+
+    bin_path = rust_bin if rust_bin is not None else _default_rust_bin()
+    if bin_path.exists():
+        try:
+            proc = subprocess.run(
+                [str(bin_path), "qto", "-m", str(manifest_path), "--format", "json"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            payload = json.loads(proc.stdout)
+            out: Dict[str, DebimElementQto] = {}
+            for item in payload.get("items") or []:
+                tag = item.get("tag")
+                if not tag:
+                    continue
+                out[tag] = DebimElementQto(
+                    tag=tag,
+                    ifc_class=str(item.get("class") or ""),
+                    storey=str(item.get("storey") or ""),
+                    material=str(item.get("material") or ""),
+                    global_id=tag_to_gid.get(tag),
+                    volume_m3=_debim_volume_from_rust_item(item),
+                    area_m2=float(item.get("area_m2") or 0.0),
+                    length_m=float(item.get("length_m") or 0.0),
+                    formwork_m2=float(item.get("formwork_m2") or 0.0),
+                    perimeter_m=float(item.get("perimeter_m") or 0.0),
+                    concrete_m3=float(item.get("concrete_m3") or 0.0),
+                    rebar_kg=float(item.get("rebar_kg") or 0.0),
+                    steel_kg=float(item.get("steel_kg") or 0.0),
+                )
+            return out
+        except Exception:
+            pass
+
+    return _debim_qto_from_python(manifest_path, tag_to_gid)
+
+
+def _compute_mesh_volume_and_area(
+    elem: Any,
+    geom_settings: Any,
+) -> Tuple[Optional[float], Optional[float]]:
+    """Tessellate an IFC element via ``ifcopenshell.geom`` and return (volume_m3, surface_area_m2)."""
+    import ifcopenshell.geom
+
+    try:
+        shape = ifcopenshell.geom.create_shape(geom_settings, elem)
+    except Exception:
+        return None, None
+
+    geom = shape.geometry
+    verts = geom.verts
+    faces = geom.faces
+    if not verts or not faces or len(faces) < 3:
+        return None, None
+
+    signed_vol_6 = 0.0
+    total_area_2 = 0.0
+
+    for idx in range(0, len(faces), 3):
+        i0 = faces[idx] * 3
+        i1 = faces[idx + 1] * 3
+        i2 = faces[idx + 2] * 3
+
+        x0, y0, z0 = verts[i0], verts[i0 + 1], verts[i0 + 2]
+        x1, y1, z1 = verts[i1], verts[i1 + 1], verts[i1 + 2]
+        x2, y2, z2 = verts[i2], verts[i2 + 1], verts[i2 + 2]
+
+        # v0 . (v1 x v2)
+        cx = y1 * z2 - z1 * y2
+        cy = z1 * x2 - x1 * z2
+        cz = x1 * y2 - y1 * x2
+        signed_vol_6 += x0 * cx + y0 * cy + z0 * cz
+
+        # |(v1 - v0) x (v2 - v0)|
+        ax, ay, az = x1 - x0, y1 - y0, z1 - z0
+        bx, by, bz = x2 - x0, y2 - y0, z2 - z0
+        nx = ay * bz - az * by
+        ny = az * bx - ax * bz
+        nz = ax * by - ay * bx
+        total_area_2 += math.sqrt(nx * nx + ny * ny + nz * nz)
+
+    return abs(signed_vol_6) / 6.0, total_area_2 / 2.0
+
+
+def _rel_diff(a: float, b: float) -> float:
+    if abs(a - b) <= 1e-4:
+        return 0.0
+    denom = max(abs(a), abs(b))
+    if denom <= 1e-9:
+        return 0.0
+    return abs(a - b) / denom
+
+
+def compare_qto_parity(
+    orig_ifc_path: Path,
+    manifest_path: Path,
+    *,
+    compute_mesh_gt: bool = False,
+    rel_tol: float = 0.10,
+    rust_bin: Optional[Path] = None,
+) -> QtoParityReport:
+    """
+    Compare original IFC element quantities (embedded ``IfcElementQuantity`` and/or
+    ``ifcopenshell.geom`` mesh ground truth when ``compute_mesh_gt=True``) against
+    ``debim qto`` output for ``manifest_path``.
+
+    Elements are matched by ``GlobalId`` first, then by ``tag``.
+    """
+    orig_ifc_path = Path(orig_ifc_path)
+    manifest_path = Path(manifest_path)
+
+    ifc_qto_by_gid = extract_ifc_embedded_qto(orig_ifc_path)
+    debim_by_tag = extract_debim_qto_by_tag(manifest_path, rust_bin=rust_bin)
+
+    if compute_mesh_gt:
+        import ifcopenshell
+        import ifcopenshell.geom
+
+        ifc_file = ifcopenshell.open(str(orig_ifc_path))
+        geom_settings = ifcopenshell.geom.settings()
+        geom_settings.set(geom_settings.USE_WORLD_COORDS, True)
+
+        for prod in ifc_file.by_type("IfcProduct"):
+            if prod.is_a("IfcSite") or prod.is_a("IfcBuilding") or prod.is_a("IfcBuildingStorey"):
+                continue
+            if getattr(prod, "Representation", None) is None:
+                continue
+            gid = getattr(prod, "GlobalId", None)
+            if not gid:
+                continue
+            mesh_vol, mesh_area = _compute_mesh_volume_and_area(prod, geom_settings)
+            if mesh_vol is None and mesh_area is None:
+                continue
+            existing = ifc_qto_by_gid.get(gid)
+            if existing is None:
+                existing = IfcElementQto(
+                    global_id=gid,
+                    tag=_element_tag_from_ifc(prod),
+                    ifc_class=prod.is_a(),
+                )
+                ifc_qto_by_gid[gid] = existing
+            existing.mesh_volume_m3 = mesh_vol
+            existing.mesh_area_m2 = mesh_area
+
+    # Build lookup indexes for debim_by_tag
+    gid_to_debim_tag: Dict[str, str] = {}
+    for d_tag, d_item in debim_by_tag.items():
+        if d_item.global_id and d_item.global_id not in gid_to_debim_tag:
+            gid_to_debim_tag[d_item.global_id] = d_tag
+
+    claimed_debim_tags: Set[str] = set()
+    report = QtoParityReport(rel_tol=rel_tol, compute_mesh_gt=compute_mesh_gt)
+
+    # Match IFC elements -> debim QTO (GlobalId first, then tag)
+    for gid, orig in sorted(ifc_qto_by_gid.items(), key=lambda kv: (kv[1].tag, kv[0])):
+        matched_d_tag: Optional[str] = None
+        cand_by_gid = gid_to_debim_tag.get(gid)
+        if cand_by_gid and cand_by_gid not in claimed_debim_tags:
+            matched_d_tag = cand_by_gid
+        elif orig.tag in debim_by_tag and orig.tag not in claimed_debim_tags:
+            matched_d_tag = orig.tag
+
+        # Determine IFC reference volume & area
+        ifc_vol: Optional[float] = None
+        vol_source = "none"
+        if orig.volume_m3 is not None:
+            ifc_vol = orig.volume_m3
+            vol_source = "embedded"
+        elif compute_mesh_gt and orig.mesh_volume_m3 is not None:
+            ifc_vol = orig.mesh_volume_m3
+            vol_source = "mesh"
+
+        ifc_area: Optional[float] = orig.area_m2
+        ifc_len: Optional[float] = orig.length_m
+
+        if matched_d_tag is None:
+            has_ifc_qto = (ifc_vol is not None) or (ifc_area is not None) or (ifc_len is not None)
+            status = "LOST_IN_QTO" if has_ifc_qto else "NO_QTO_IN_IFC"
+            report.entries.append(
+                QtoParityEntry(
+                    tag=orig.tag,
+                    global_id=gid,
+                    ifc_class=orig.ifc_class,
+                    qto_set_name=orig.qto_set_name,
+                    status=status,
+                    ifc_volume_m3=ifc_vol,
+                    ifc_area_m2=ifc_area,
+                    ifc_length_m=ifc_len,
+                    volume_source=vol_source,
+                    notes=["Present in IFC but missing from debim qto"] if has_ifc_qto else [],
+                )
+            )
+            if ifc_vol is not None:
+                report.total_ifc_volume_m3 += ifc_vol
+            if ifc_area is not None:
+                report.total_ifc_area_m2 += ifc_area
+            continue
+
+        claimed_debim_tags.add(matched_d_tag)
+        deb = debim_by_tag[matched_d_tag]
+
+        cls_upper = (deb.ifc_class or orig.ifc_class).upper()
+        notes: List[str] = []
+        diffs: List[float] = []
+
+        vol_diff: Optional[float] = None
+        if ifc_vol is not None and (cls_upper in _VOLUMETRIC_CLASSES or deb.volume_m3 > 0.0):
+            vol_diff = _rel_diff(ifc_vol, deb.volume_m3)
+            diffs.append(vol_diff)
+            if vol_diff > rel_tol:
+                notes.append(f"volume diff {vol_diff:.1%} (ifc={ifc_vol:.4f}, debim={deb.volume_m3:.4f})")
+
+        area_diff: Optional[float] = None
+        if ifc_area is not None and (cls_upper in _AREA_CLASSES or deb.area_m2 > 0.0):
+            area_diff = _rel_diff(ifc_area, deb.area_m2)
+            diffs.append(area_diff)
+            if area_diff > rel_tol:
+                notes.append(f"area diff {area_diff:.1%} (ifc={ifc_area:.4f}, debim={deb.area_m2:.4f})")
+
+        len_diff: Optional[float] = None
+        if ifc_len is not None and deb.length_m > 0.0:
+            len_diff = _rel_diff(ifc_len, deb.length_m)
+            diffs.append(len_diff)
+            if len_diff > rel_tol:
+                notes.append(f"length diff {len_diff:.1%} (ifc={ifc_len:.4f}, debim={deb.length_m:.4f})")
+
+        if not diffs:
+            status = "NO_QTO_IN_IFC"
+        elif any(d > rel_tol for d in diffs):
+            status = "QTO_DIFF"
+        else:
+            status = "MATCH"
+
+        report.entries.append(
+            QtoParityEntry(
+                tag=deb.tag,
+                global_id=gid,
+                ifc_class=deb.ifc_class or orig.ifc_class,
+                qto_set_name=orig.qto_set_name,
+                status=status,
+                ifc_volume_m3=ifc_vol,
+                debim_volume_m3=deb.volume_m3,
+                volume_rel_diff=vol_diff,
+                ifc_area_m2=ifc_area,
+                debim_area_m2=deb.area_m2,
+                area_rel_diff=area_diff,
+                ifc_length_m=ifc_len,
+                debim_length_m=deb.length_m,
+                length_rel_diff=len_diff,
+                debim_formwork_m2=deb.formwork_m2,
+                volume_source=vol_source,
+                notes=notes,
+            )
+        )
+        if ifc_vol is not None:
+            report.total_ifc_volume_m3 += ifc_vol
+        report.total_debim_volume_m3 += deb.volume_m3
+        if ifc_area is not None:
+            report.total_ifc_area_m2 += ifc_area
+        report.total_debim_area_m2 += deb.area_m2
+
+    # Remaining debim elements that had no IFC QTO entry
+    for d_tag, deb in sorted(debim_by_tag.items()):
+        if d_tag in claimed_debim_tags:
+            continue
+        report.entries.append(
+            QtoParityEntry(
+                tag=deb.tag,
+                global_id=deb.global_id,
+                ifc_class=deb.ifc_class,
+                status="NO_QTO_IN_IFC",
+                debim_volume_m3=deb.volume_m3,
+                debim_area_m2=deb.area_m2,
+                debim_length_m=deb.length_m,
+                debim_formwork_m2=deb.formwork_m2,
+                volume_source="none",
+                notes=["No embedded QTO found in original IFC"],
+            )
+        )
+        report.total_debim_volume_m3 += deb.volume_m3
+        report.total_debim_area_m2 += deb.area_m2
+
+    return report
