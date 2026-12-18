@@ -173,6 +173,28 @@ Just copy and send this prompt to your AI:
 
 Your agent will inspect the repository, install the dependencies, and verify everything automatically.
 
+### 📋 Required AI Onboarding, Schema & Closed-Loop Workflow
+
+Before authoring or modifying `.debim` manifests, every AI agent **must** follow this sequence:
+
+1. **Read Agent Rules & Schema:**
+   - Read [`AGENTS.md`](AGENTS.md) and [`docs/ARCHITECTURAL_WORKFLOW.md`](docs/ARCHITECTURAL_WORKFLOW.md) (Space-Box-First 8-step modeling sequence).
+   - Run `debim schema --compact` for the 1-page `.debim` YAML specification, or `debim schema -o debim.schema.json` for the full JSON Schema (schema file also bundled at [`.agents/skills/debim/schemas/debim.schema.json`](.agents/skills/debim/schemas/debim.schema.json)).
+2. **Key Schema Conventions:**
+   - **`IfcSlab`**: uses `placement.boundary` (polygon); **`IfcSpace` / `IfcSoil` / `IfcCovering`**: use `placement.boundary_points`.
+   - **`IfcColumn`**: uses `placement.offset_base: [0, 0, z]` and supports `profile.shape: "CIRCULAR"` (`diameter`) or `"BOX"` (`width`, `depth`).
+   - **`IfcWall`**: uses inline grid arithmetic (`from_grid: ["X0 + 0.075", "Y0"]`), optional `layers`, curved `radius`/`bulge`, and sloped `top_profile` / `clip_to_roof`.
+3. **Closed-Loop Verification Gate (Run Before Handoff):**
+   ```bash
+   debim validate -m project.debim              # Must reach error_count == 0
+   debim physics -m project.debim --format json # 3D load-path & floating element check (E501)
+   debim audit -m project.debim --physics       # 5-layer code compliance + clash + physics
+   debim qto -m project.debim --format json     # IFC Base Quantities (net_volume_m3, net_area_m2, length_m)
+   debim compile -m project.debim -o model.ifc  # Native Rust IFC4 STEP compiler
+   debim view -m project.debim -e viewer.html --no-browser # 3D HTML viewer (~30ms)
+   debim parity -m project.debim                # 3D HTML vs IFC4 triangle parity
+   ```
+
 ---
 
 ## 🔌 Model Context Protocol (MCP) Server
@@ -567,6 +589,36 @@ Empirically evaluating whether LLMs and Small Language Models (SLMs) hallucinate
 > 💡 **Key Takeaway:** Foundation language models lack intrinsic spatial coordinate math. By offloading volumetric geometry to `.debim`'s declarative compiler, AI agents eliminate spatial hallucinations and produce auditable, deterministic quantities.
 
 📦 **Kaggle Public Benchmark Dataset:** [debim-qto-anti-hallucination-benchmark](https://www.kaggle.com/datasets/pridatakon/debim-qto-anti-hallucination-benchmark)
+
+---
+
+### 4. 📐 3-Way Mesh Parity & Embedded IFC QTO Benchmark (378 Real-World & Adversarial IFCs)
+
+Benchmarked on our expanded public Kaggle corpus ([debim-real-ifc-benchmark](https://www.kaggle.com/datasets/pridatakon/debim-real-ifc-benchmark) — 371 real-world & regression IFC2X3/IFC4/IFC4X3 models up to 61.1 MB + 7 explicit reference/adversarial fixtures in `06_adversarial_and_standard_suite/`):
+
+#### A. 3D Mesh & IFC4 Export Parity (`Orig IFC ↔ .debim / New IFC4 ↔ 3D HTML`)
+- **`LOST_IN_EXPORT = 0`** across all evaluated models: every element in `.debim` compiles cleanly to standard IFC4 without export loss.
+- **Scale & Speed:** `351 / 363` (`<= 20 MB`) + `12 / 14` (`> 20 MB` & timeout suite, including 61.1 MB `HITOS_070308.ifc` in 67.9s and 37.8 MB `MEP.ifc`) completed `OK`; remaining `ERR`s were unsupported legacy/draft schemas (`IFC2X_FINAL`, `IFC4RC4`) or malformed source STEP syntax.
+- **Rust IR Parity Fast Path (`debim parity`):** `134.3ms` on `examples/custom_house_10x20/project.debim` (`MATCH: 782, DETAIL_GAP: 0, HTML_ONLY: 0, IFC_ONLY: 1`) vs `639.1ms` on legacy Python viewer.
+
+#### B. Raw QTO Parity (`debim qto` vs Embedded `IfcElementQuantity` across 208 Real IFCs)
+- **`208 / 208` files `OK`** (`0` errors, `0` timeouts) across all models carrying embedded `Qto_*BaseQuantities`.
+- **`LOST_IN_QTO = 0`** across all `8,843` embedded QTO elements (down from `4,833` in initial baseline).
+- **`MATCH = 6,709 / 8,162` comparable elements (`82.2%` within ±10% `rel_tol`)**, nearly **9x** higher than baseline (`756 → 6,709`):
+
+| Benchmark Progression (`test-qto-parity-371`) | V2 (Baseline) | V5 | V6 | **V7 (Latest)** |
+|---|---:|---:|---:|---:|
+| **Files `OK`** | 210 / 210 | 208 / 208 | 203 / 208 | **208 / 208 (`0 ERR`)** |
+| **`LOST_IN_QTO`** | 4,833 | 495 | **0** | **0** |
+| **`MATCH` (within ±10%)** | 756 | 1,778 | 3,942 | **6,709 (82.2%)** |
+| **`QTO_DIFF`** | 4,680 | 6,571 | 810 | **1,453** *(after restoring 5 large models)* |
+
+- **Representative Real-World Models (V7):** `architect.ifc` (`1,721 / 1,788` = **96.3%**, `lost = 0`), `HITOS_070308.ifc` (`1,351 / 1,742` = **77.6%**, `lost = 0`), `construction.ifc` (`240 / 315` = **76.2%**, `lost = 0`), `AC11-Institute-Var-2-IFC.ifc` (`157 / 229` = **68.6%**, `lost = 0`).
+
+> 🛡️ **Production Readiness Scope:** The core **`.debim → IFC4` (`LOST_IN_EXPORT = 0`), `.debim → 3D HTML`, and raw `debim qto` (`LOST_IN_QTO = 0`)** pipeline is production-ready. External IFC import (`IFC → .debim`) acts as a high-coverage starter and audit bridge with explicit uncertainty (`needs_review`, `debim parity`, `qto_parity`).
+
+📦 **Kaggle Dataset:** [debim-real-ifc-benchmark](https://www.kaggle.com/datasets/pridatakon/debim-real-ifc-benchmark)  
+🧪 **Kaggle Notebooks:** [test-371-ifc-debim-html](https://www.kaggle.com/code/pridatakon/test-371-ifc-debim-html) · [test-large-timeout-ifc-debim](https://www.kaggle.com/code/pridatakon/test-large-timeout-ifc-debim) · [test-qto-parity-371](https://www.kaggle.com/code/pridatakon/test-qto-parity-371)
 
 ---
 
