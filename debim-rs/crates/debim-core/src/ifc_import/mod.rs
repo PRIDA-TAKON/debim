@@ -333,4 +333,78 @@ END-ISO-10303-21;
         assert!(roundtrip_ifc.contains("Track-01"));
         assert!(roundtrip_ifc.contains("SAN-101"));
     }
+
+    #[test]
+    fn test_unique_tag_dedup_and_assembly_containers_and_product_catchall() {
+        let ifc = r#"ISO-10303-21;
+HEADER;
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('P1',$,'DupAndAssemblyTest',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#4=IFCSITE('S1',$,'Site',$,$,#10,$,$,.ELEMENT.,$,$,$,$,$);
+#5=IFCBUILDING('B1',$,'Bldg',$,$,#10,$,$,.ELEMENT.,$,$,$);
+#6=IFCBUILDINGSTOREY('ST1',$,'Level 1',$,$,#10,$,$,.ELEMENT.,0.0);
+#7=IFCRELAGGREGATES('R1',$,$,$,#1,(#4));
+#8=IFCRELAGGREGATES('R2',$,$,$,#4,(#5));
+#9=IFCRELAGGREGATES('R3',$,$,$,#5,(#6));
+#10=IFCLOCALPLACEMENT($,#11);
+#11=IFCAXIS2PLACEMENT3D(#12,$,$);
+#12=IFCCARTESIANPOINT((0.,0.,0.));
+#13=IFCLOCALPLACEMENT(#10,#14);
+#14=IFCAXIS2PLACEMENT3D(#15,$,$);
+#15=IFCCARTESIANPOINT((2.,0.,0.));
+#20=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,0.1,0.1);
+#21=IFCDIRECTION((0.,0.,1.));
+#22=IFCEXTRUDEDAREASOLID(#20,$,#21,3.0);
+#23=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#22));
+#24=IFCPRODUCTDEFINITIONSHAPE($,$,(#23));
+#30=IFCCURTAINWALL('GID_CW',$,'CW-Facade',$,$,#10,$,$);
+#31=IFCMEMBER('GID_MEM1AAAAAAAA',$,'Stud-A',$,$,#10,#24,$);
+#32=IFCMEMBER('GID_MEM2BBBBBBBB',$,'Stud-A',$,$,#13,#24,$);
+#33=IFCPLATE('GID_PLT1CCCCCCCC',$,'Glass-1',$,$,#10,#24,$);
+#34=IFCRELAGGREGATES('R_CW',$,$,$,#30,(#31,#32,#33));
+#35=IFCELEMENTASSEMBLY('GID_ASM',$,'Truss-1',$,$,#10,$,$,$,.TRUSS.);
+#36=IFCFASTENER('GID_FST1DDDDDDDD',$,'Stud-A',$,$,#10,#24,$);
+#37=IFCRELAGGREGATES('R_ASM',$,$,$,#35,(#36));
+#38=IFCFACILITYPART('GID_FP1EEEEEEEEE',$,'RoadDeck-1',$,$,#10,#24,$,.LONGITUDINAL.);
+#39=IFCRELCONTAINEDINSPATIALSTRUCTURE('R_ST',$,$,$,(#30,#35,#38),#6);
+ENDSEC;
+END-ISO-10303-21;
+"#;
+        let res = import_ifc_str(ifc, &ImportOptions::default()).unwrap();
+        let manifest: ProjectManifest = serde_yaml::from_str(&res.yaml).unwrap();
+        let tags: Vec<&str> = manifest
+            .elements
+            .iter()
+            .filter_map(|e| e.tag.as_deref())
+            .collect();
+
+        // Empty assembly containers with IsDecomposedBy children must not emit phantom boxes
+        assert!(!tags.contains(&"CW-Facade"));
+        assert!(!tags.contains(&"Truss-1"));
+
+        // Duplicate-named IfcMember + IfcFastener must all be emitted with deduplicated tags
+        assert!(tags.contains(&"Stud-A"));
+        assert!(tags.contains(&"Stud-A-GID_MEM2"));
+        assert!(tags.contains(&"Stud-A-GID_FST1"));
+        assert!(tags.contains(&"Glass-1"));
+
+        // Remaining IfcProduct with Representation (IfcFacilityPart) must be emitted
+        assert!(tags.contains(&"RoadDeck-1"));
+        assert_eq!(manifest.elements.len(), 5);
+
+        // Verify global_id is preserved in JSON manifest
+        let elems_json = res.manifest["elements"].as_array().unwrap();
+        let gids: Vec<&str> = elems_json
+            .iter()
+            .filter_map(|e| e["global_id"].as_str())
+            .collect();
+        assert!(gids.contains(&"GID_MEM1AAAAAAAA"));
+        assert!(gids.contains(&"GID_MEM2BBBBBBBB"));
+        assert!(gids.contains(&"GID_FST1DDDDDDDD"));
+        assert!(gids.contains(&"GID_FP1EEEEEEEEE"));
+    }
 }

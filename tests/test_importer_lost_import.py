@@ -87,7 +87,8 @@ def _save_manifest(manifest, path: Path) -> None:
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 
-def test_duplicate_name_elements_matched_without_false_lost_in_import(tmp_path: Path):
+@pytest.mark.parametrize("engine", ["python", "rust"])
+def test_duplicate_name_elements_matched_without_false_lost_in_import(tmp_path: Path, engine: str):
     orig_ifc = tmp_path / "dup_names.ifc"
     gid1 = ifcopenshell.guid.new()
     gid2 = ifcopenshell.guid.new()
@@ -116,7 +117,7 @@ def test_duplicate_name_elements_matched_without_false_lost_in_import(tmp_path: 
 
     _write_minimal_ifc4_with_boxes(orig_ifc, build)
 
-    manifest = import_ifc_to_manifest(orig_ifc, assets_dir=str(tmp_path / "assets"), engine="python")
+    manifest = import_ifc_to_manifest(orig_ifc, assets_dir=str(tmp_path / "assets"), engine=engine)
     col_tags = [e.tag for e in manifest.elements if e.class_ == "IfcColumn"]
     assert len(col_tags) == 2
     assert len(set(col_tags)) == 2  # Deduplicated
@@ -130,7 +131,8 @@ def test_duplicate_name_elements_matched_without_false_lost_in_import(tmp_path: 
     assert rep3.counts_by_status["MATCH_3WAY"] == 2
 
 
-def test_curtain_wall_assembly_preserves_member_and_plate_geometry(tmp_path: Path):
+@pytest.mark.parametrize("engine", ["python", "rust"])
+def test_curtain_wall_assembly_preserves_member_and_plate_geometry(tmp_path: Path, engine: str):
     orig_ifc = tmp_path / "curtain_wall.ifc"
 
     def build(ifc, storey, make_box_rep, make_placement):
@@ -170,7 +172,7 @@ def test_curtain_wall_assembly_preserves_member_and_plate_geometry(tmp_path: Pat
 
     _write_minimal_ifc4_with_boxes(orig_ifc, build)
 
-    manifest = import_ifc_to_manifest(orig_ifc, assets_dir=str(tmp_path / "assets"), engine="python")
+    manifest = import_ifc_to_manifest(orig_ifc, assets_dir=str(tmp_path / "assets"), engine=engine)
     tags = {e.tag for e in manifest.elements}
     assert "Mullion-1" in tags
     assert "Glass-1" in tags
@@ -185,7 +187,8 @@ def test_curtain_wall_assembly_preserves_member_and_plate_geometry(tmp_path: Pat
     assert rep3.counts_by_status["MATCH_3WAY"] == 2
 
 
-def test_non_element_ifc_product_with_representation_imported(tmp_path: Path):
+@pytest.mark.parametrize("engine", ["python", "rust"])
+def test_non_element_ifc_product_with_representation_imported(tmp_path: Path, engine: str):
     """IFC4.3 IfcFacilityPart (non-IfcElement IfcProduct) with Representation is imported instead of dropped."""
     orig_ifc = tmp_path / "civil_ifc43.ifc"
     ifc = ifcopenshell.file(schema="IFC4X3")
@@ -252,7 +255,7 @@ def test_non_element_ifc_product_with_representation_imported(tmp_path: Path):
     ifc.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=storey, RelatedObjects=[fp])
     ifc.write(str(orig_ifc))
 
-    manifest = import_ifc_to_manifest(orig_ifc, assets_dir=str(tmp_path / "assets"), engine="python")
+    manifest = import_ifc_to_manifest(orig_ifc, assets_dir=str(tmp_path / "assets"), engine=engine)
     fp_elems = [e for e in manifest.elements if e.tag == "RoadDeck-1"]
     assert len(fp_elems) == 1
     assert fp_elems[0].source == f"ifc/IfcFacilityPart/RoadDeck-1#{fp_gid}"

@@ -337,11 +337,15 @@ def _patch_fallback_geometry_multithreaded(
         if isinstance(st, dict) and "id" in st:
             storey_elev_by_id[str(st["id"])] = float(st.get("elevation", 0.0))
 
-    # Build lookup from tag/short-gid -> list of mutable element dicts in manifest_dict
+    # Build lookup from global_id / tag / short-gid -> list of mutable element dicts in manifest_dict
+    elems_by_gid: Dict[str, List[Dict[str, Any]]] = {}
     elems_by_tag: Dict[str, List[Dict[str, Any]]] = {}
     for el in manifest_dict.get("elements", []):
-        if isinstance(el, dict) and el.get("tag"):
-            elems_by_tag.setdefault(str(el["tag"]), []).append(el)
+        if isinstance(el, dict):
+            if el.get("global_id"):
+                elems_by_gid.setdefault(str(el["global_id"]), []).append(el)
+            if el.get("tag"):
+                elems_by_tag.setdefault(str(el["tag"]), []).append(el)
 
     try:
         settings = ifcopenshell.geom.settings()
@@ -370,8 +374,10 @@ def _patch_fallback_geometry_multithreaded(
                     h_val = round(float(d_ext[2]), 3)
                     if w_val > 0 and d_val > 0 and h_val > 0:
                         ent = ifc_file.by_guid(gid)
-                        tag_key = entity_tags_by_gid.get(gid)
-                        targets = elems_by_tag.get(tag_key, []) if tag_key else []
+                        targets = elems_by_gid.get(gid, [])
+                        if not targets:
+                            tag_key = entity_tags_by_gid.get(gid)
+                            targets = elems_by_tag.get(tag_key, []) if tag_key else []
                         if not targets and gid:
                             short = gid[:8]
                             for t_k, t_list in elems_by_tag.items():

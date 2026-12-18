@@ -458,6 +458,12 @@ pub fn emit_manifest(
     for (tname, ids) in model.iter_types() {
         if is_concrete_ifc_element(tname) || (options.include_spaces && tname == "IFCSPACE") {
             candidate_ids.extend_from_slice(ids);
+        } else if !is_excluded_product_type(tname) {
+            for &eid in ids {
+                if is_product_with_representation(model, eid) {
+                    candidate_ids.push(eid);
+                }
+            }
         }
     }
     candidate_ids.sort_unstable();
@@ -506,8 +512,29 @@ pub fn emit_manifest(
     let mut materials = MaterialRegistry::new();
     let mut elements: Vec<Value> = Vec::with_capacity(candidate_ids.len());
     let mut extracted_gids: HashSet<String> = HashSet::with_capacity(candidate_ids.len());
+    let mut used_tags: HashSet<String> = HashSet::with_capacity(candidate_ids.len());
+    let decomposed_parents: HashSet<EntityId> =
+        graph.parent_aggregate.values().copied().collect();
     let mut fallback_gids: Vec<String> = Vec::new();
     let mut fallback_gid_set: HashSet<String> = HashSet::new();
+
+    let mut unique_tag = |base_tag: String, gid: &str| -> String {
+        if used_tags.insert(base_tag.clone()) {
+            return base_tag;
+        }
+        let cand = format!("{}-{}", base_tag, short_gid(gid));
+        if used_tags.insert(cand.clone()) {
+            return cand;
+        }
+        let mut idx = 2usize;
+        loop {
+            let final_tag = format!("{}-{}", cand, idx);
+            if used_tags.insert(final_tag.clone()) {
+                return final_tag;
+            }
+            idx += 1;
+        }
+    };
 
     let mut record_fallback = |gid: &str, geom: Option<&ElementGeometry>| {
         if let Some(g) = geom {
@@ -529,9 +556,12 @@ pub fn emit_manifest(
             None => continue, // Not hosted on IfcWall/IfcRoof (e.g. CurtainWall) -> catch-all handles it!
         };
         extracted_gids.insert(gid.clone());
-        let tag = model
-            .name(door_id)
-            .unwrap_or_else(|| format!("DOOR-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(door_id)
+                .unwrap_or_else(|| format!("DOOR-{}", short_gid(&gid))),
+            &gid,
+        );
         let (w, h) = extract_opening_dims(model, graph, door_id, 0.90, 2.00);
         let (offset, flipped) =
             compute_opening_offset_and_flip(model, graph, &geoms, door_id, host_id, w);
@@ -566,9 +596,12 @@ pub fn emit_manifest(
             None => continue,
         };
         extracted_gids.insert(gid.clone());
-        let tag = model
-            .name(win_id)
-            .unwrap_or_else(|| format!("WIN-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(win_id)
+                .unwrap_or_else(|| format!("WIN-{}", short_gid(&gid))),
+            &gid,
+        );
         let (w, h) = extract_opening_dims(model, graph, win_id, 1.20, 1.50);
         let (offset, flipped) =
             compute_opening_offset_and_flip(model, graph, &geoms, win_id, host_id, w);
@@ -605,9 +638,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&col_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(col_id)
-            .unwrap_or_else(|| format!("COL-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(col_id)
+                .unwrap_or_else(|| format!("COL-{}", short_gid(&gid))),
+            &gid,
+        );
         let mut w = pset_length_m(
             model,
             graph,
@@ -671,9 +707,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&beam_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(beam_id)
-            .unwrap_or_else(|| format!("BEAM-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(beam_id)
+                .unwrap_or_else(|| format!("BEAM-{}", short_gid(&gid))),
+            &gid,
+        );
 
         let mut length = pset_length_m_large(
             model,
@@ -799,9 +838,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&wall_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(wall_id)
-            .unwrap_or_else(|| format!("WALL-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(wall_id)
+                .unwrap_or_else(|| format!("WALL-{}", short_gid(&gid))),
+            &gid,
+        );
         let mut length = pset_length_m_large(
             model,
             graph,
@@ -921,9 +963,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&slab_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(slab_id)
-            .unwrap_or_else(|| format!("SLAB-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(slab_id)
+                .unwrap_or_else(|| format!("SLAB-{}", short_gid(&gid))),
+            &gid,
+        );
         let mut th = pset_length_m(
             model,
             graph,
@@ -1003,9 +1048,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&ft_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(ft_id)
-            .unwrap_or_else(|| format!("F2-{:02}", idx + 1));
+        let tag = unique_tag(
+            model
+                .name(ft_id)
+                .unwrap_or_else(|| format!("F2-{:02}", idx + 1)),
+            &gid,
+        );
         let st_info = graph.storey_info(ft_id);
         let (placement, dims) = build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
         push_with_gid(
@@ -1032,9 +1080,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&roof_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(roof_id)
-            .unwrap_or_else(|| format!("ROOF-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(roof_id)
+                .unwrap_or_else(|| format!("ROOF-{}", short_gid(&gid))),
+            &gid,
+        );
         let st_id = graph.storey_info(roof_id).id.clone();
 
         let mut pitch = graph
@@ -1100,9 +1151,12 @@ pub fn emit_manifest(
             let geom = geoms.get(&sp_id);
             record_fallback(&gid, geom);
 
-            let tag = model
-                .name(sp_id)
-                .unwrap_or_else(|| format!("SPACE-{}", short_gid(&gid)));
+            let tag = unique_tag(
+                model
+                    .name(sp_id)
+                    .unwrap_or_else(|| format!("SPACE-{}", short_gid(&gid))),
+                &gid,
+            );
             let long_name = model
                 .get_arg(sp_id, 7)
                 .and_then(|v| v.as_str().map(|s| s.to_string()))
@@ -1156,9 +1210,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&cov_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(cov_id)
-            .unwrap_or_else(|| format!("COV-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(cov_id)
+                .unwrap_or_else(|| format!("COV-{}", short_gid(&gid))),
+            &gid,
+        );
         let st_info = graph.storey_info(cov_id);
         let st_id = st_info.id.clone();
         let st_elev = st_info.elevation;
@@ -1255,11 +1312,20 @@ pub fn emit_manifest(
             if !extracted_gids.insert(gid.clone()) {
                 continue;
             }
+            if *cls == "IFCSTAIR"
+                && !has_own_geometry(model, eid)
+                && decomposed_parents.contains(&eid)
+            {
+                continue;
+            }
             let geom = geoms.get(&eid);
             record_fallback(&gid, geom);
-            let tag = model
-                .name(eid)
-                .unwrap_or_else(|| format!("{}-{}", prefix, short_gid(&gid)));
+            let tag = unique_tag(
+                model
+                    .name(eid)
+                    .unwrap_or_else(|| format!("{}-{}", prefix, short_gid(&gid))),
+                &gid,
+            );
             let st_info = graph.storey_info(eid);
             let (placement, dims) =
                 build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
@@ -1289,9 +1355,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&rail_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(rail_id)
-            .unwrap_or_else(|| format!("RAILING-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(rail_id)
+                .unwrap_or_else(|| format!("RAILING-{}", short_gid(&gid))),
+            &gid,
+        );
         let st_info = graph.storey_info(rail_id);
         let st_id = st_info.id.clone();
         let st_elev = st_info.elevation;
@@ -1364,9 +1433,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&mem_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(mem_id)
-            .unwrap_or_else(|| format!("MEMBER-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(mem_id)
+                .unwrap_or_else(|| format!("MEMBER-{}", short_gid(&gid))),
+            &gid,
+        );
         let st_info = graph.storey_info(mem_id);
         let (placement, dims) = if tag.to_ascii_lowercase().contains("stair") {
             build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation)
@@ -1402,9 +1474,12 @@ pub fn emit_manifest(
         let geom = geoms.get(&furn_id);
         record_fallback(&gid, geom);
 
-        let tag = model
-            .name(furn_id)
-            .unwrap_or_else(|| format!("FURN-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(furn_id)
+                .unwrap_or_else(|| format!("FURN-{}", short_gid(&gid))),
+            &gid,
+        );
         let st_info = graph.storey_info(furn_id);
         let (placement, dims) =
             build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
@@ -1470,9 +1545,12 @@ pub fn emit_manifest(
                 let geom = geoms.get(&seg_id);
                 record_fallback(&gid, geom);
 
-                let tag = model
-                    .name(seg_id)
-                    .unwrap_or_else(|| format!("SEG-{}", short_gid(&gid)));
+                let tag = unique_tag(
+                    model
+                        .name(seg_id)
+                        .unwrap_or_else(|| format!("SEG-{}", short_gid(&gid))),
+                    &gid,
+                );
                 let st_info = graph.storey_info(seg_id);
                 let layer = if *seg_cls == "IFCPIPESEGMENT" {
                     "mep/pipes"
@@ -1506,9 +1584,12 @@ pub fn emit_manifest(
             }
             let geom = geoms.get(&fc_id);
             record_fallback(&gid, geom);
-            let tag = model
-                .name(fc_id)
-                .unwrap_or_else(|| format!("FLOW_CTRL-{}", short_gid(&gid)));
+            let tag = unique_tag(
+                model
+                    .name(fc_id)
+                    .unwrap_or_else(|| format!("FLOW_CTRL-{}", short_gid(&gid))),
+                &gid,
+            );
             let st_info = graph.storey_info(fc_id);
             let (placement, dims) =
                 build_custom_placement_and_dims_default(geom, &st_info.id, st_info.elevation, [0.8, 0.5, 0.4]);
@@ -1539,9 +1620,12 @@ pub fn emit_manifest(
                 }
                 let geom = geoms.get(&eid);
                 record_fallback(&gid, geom);
-                let tag = model
-                    .name(eid)
-                    .unwrap_or_else(|| format!("{}-{}", prefix, short_gid(&gid)));
+                let tag = unique_tag(
+                    model
+                        .name(eid)
+                        .unwrap_or_else(|| format!("{}-{}", prefix, short_gid(&gid))),
+                    &gid,
+                );
                 let st_info = graph.storey_info(eid);
                 let (placement, dims) =
                     build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
@@ -1571,16 +1655,19 @@ pub fn emit_manifest(
                 }
                 let geom = geoms.get(&term_id);
                 record_fallback(&gid, geom);
-                let tag = model
-                    .name(term_id)
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| {
-                        if *term_cls == "IFCSANITARYTERMINAL" {
-                            format!("SAN-{}", term_id)
-                        } else {
-                            format!("TERM-{}", short_gid(&gid))
-                        }
-                    });
+                let tag = unique_tag(
+                    model
+                        .name(term_id)
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| {
+                            if *term_cls == "IFCSANITARYTERMINAL" {
+                                format!("SAN-{}", term_id)
+                            } else {
+                                format!("TERM-{}", short_gid(&gid))
+                            }
+                        }),
+                    &gid,
+                );
                 let st_info = graph.storey_info(term_id);
                 let (placement, dims) = if *term_cls == "IFCSANITARYTERMINAL" {
                     build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation)
@@ -1613,9 +1700,12 @@ pub fn emit_manifest(
                 }
                 let geom = geoms.get(&fit_id);
                 record_fallback(&gid, geom);
-                let tag = model
-                    .name(fit_id)
-                    .unwrap_or_else(|| format!("FIT-{}", short_gid(&gid)));
+                let tag = unique_tag(
+                    model
+                        .name(fit_id)
+                        .unwrap_or_else(|| format!("FIT-{}", short_gid(&gid))),
+                    &gid,
+                );
                 let st_info = graph.storey_info(fit_id);
                 let (placement, dims) = build_fitting_placement_and_dims(
                     model,
@@ -1655,9 +1745,12 @@ pub fn emit_manifest(
             }
             let geom = geoms.get(&ecd_id);
             record_fallback(&gid, geom);
-            let tag = model
-                .name(ecd_id)
-                .unwrap_or_else(|| format!("ECD-{}", short_gid(&gid)));
+            let tag = unique_tag(
+                model
+                    .name(ecd_id)
+                    .unwrap_or_else(|| format!("ECD-{}", short_gid(&gid))),
+                &gid,
+            );
             let st_info = graph.storey_info(ecd_id);
             let (placement, dims) =
                 build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation);
@@ -1687,9 +1780,12 @@ pub fn emit_manifest(
             }
             let geom = geoms.get(&fmd_id);
             record_fallback(&gid, geom);
-            let tag = model
-                .name(fmd_id)
-                .unwrap_or_else(|| format!("FMD-{}", short_gid(&gid)));
+            let tag = unique_tag(
+                model
+                    .name(fmd_id)
+                    .unwrap_or_else(|| format!("FMD-{}", short_gid(&gid))),
+                &gid,
+            );
             let st_info = graph.storey_info(fmd_id);
             let (placement, dims) =
                 build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation);
@@ -1716,10 +1812,13 @@ pub fn emit_manifest(
         }
         let geom = geoms.get(&chim_id);
         record_fallback(&gid, geom);
-        let tag = model
-            .name(chim_id)
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| format!("CHIMNEY-{}", short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(chim_id)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| format!("CHIMNEY-{}", short_gid(&gid))),
+            &gid,
+        );
         let st_info = graph.storey_info(chim_id);
         let (placement, dims) =
             build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation);
@@ -1752,9 +1851,12 @@ pub fn emit_manifest(
             }
             let geom = geoms.get(&eid);
             record_fallback(&gid, geom);
-            let tag = model
-                .name(eid)
-                .unwrap_or_else(|| format!("{}-{}", prefix, short_gid(&gid)));
+            let tag = unique_tag(
+                model
+                    .name(eid)
+                    .unwrap_or_else(|| format!("{}-{}", prefix, short_gid(&gid))),
+                &gid,
+            );
             let st_info = graph.storey_info(eid);
             let (placement, dims) =
                 build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
@@ -1793,15 +1895,24 @@ pub fn emit_manifest(
         if !extracted_gids.insert(gid.clone()) {
             continue;
         }
+        if matches!(tname.as_str(), "IFCCURTAINWALL" | "IFCELEMENTASSEMBLY")
+            && !has_own_geometry(model, eid)
+            && decomposed_parents.contains(&eid)
+        {
+            continue;
+        }
         let geom = geoms.get(&eid);
         record_fallback(&gid, geom);
 
         let pascal = pascal_ifc_name(&tname);
         let prefix = tname.strip_prefix("IFC").unwrap_or(&tname);
-        let tag = model
-            .name(eid)
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| format!("{}-{}", prefix, short_gid(&gid)));
+        let tag = unique_tag(
+            model
+                .name(eid)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| format!("{}-{}", prefix, short_gid(&gid))),
+            &gid,
+        );
         let st_info = graph.storey_info(eid);
         let (placement, dims) =
             build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
@@ -1846,6 +1957,58 @@ pub fn emit_manifest(
     let emit_ms = t_emit.elapsed_ms();
 
     (yaml, manifest_json, fallback_gids, geometry_ms, emit_ms, extracted_count)
+}
+
+fn has_own_geometry(model: &StepModel<'_>, eid: EntityId) -> bool {
+    let rep_id = match model.get_arg(eid, 6).and_then(|v| v.as_ref()) {
+        Some(id) => id,
+        None => return false,
+    };
+    model
+        .get_arg(rep_id, 2)
+        .and_then(|v| v.as_list().map(|l| !l.is_empty()))
+        .unwrap_or(false)
+}
+
+fn is_excluded_product_type(upper_type: &str) -> bool {
+    matches!(
+        upper_type,
+        "IFCOPENINGELEMENT"
+            | "IFCOPENINGSTANDARDCASE"
+            | "IFCPROJECT"
+            | "IFCSITE"
+            | "IFCBUILDING"
+            | "IFCBUILDINGSTOREY"
+            | "IFCSPACE"
+            | "IFCANNOTATION"
+            | "IFCGRID"
+            | "IFCPORT"
+            | "IFCDISTRIBUTIONPORT"
+    )
+}
+
+fn is_product_with_representation(model: &StepModel<'_>, eid: EntityId) -> bool {
+    if model.global_id(eid).is_none() {
+        return false;
+    }
+    let rep_id = match model.get_arg(eid, 6).and_then(|v| v.as_ref()) {
+        Some(id) => id,
+        None => return false,
+    };
+    let is_pds = model
+        .get(rep_id)
+        .map(|e| {
+            e.type_name.eq_ignore_ascii_case("IFCPRODUCTDEFINITIONSHAPE")
+                || e.type_name.eq_ignore_ascii_case("IFCPRODUCTREPRESENTATION")
+        })
+        .unwrap_or(false);
+    if !is_pds {
+        return false;
+    }
+    model
+        .get_arg(rep_id, 2)
+        .and_then(|v| v.as_list().map(|l| !l.is_empty()))
+        .unwrap_or(false)
 }
 
 fn is_mep_type(upper: &str) -> bool {
@@ -2546,6 +2709,14 @@ fn pascal_ifc_name(upper: &str) -> String {
         "IFCRAILWAY" => "IfcRailway",
         "IFCRAILWAYPART" => "IfcRailwayPart",
         "IFCRETAININGWALL" => "IfcRetainingWall",
+        "IFCFACILITY" => "IfcFacility",
+        "IFCFACILITYPART" => "IfcFacilityPart",
+        "IFCMARINEFACILITY" => "IfcMarineFacility",
+        "IFCSPATIALZONE" => "IfcSpatialZone",
+        "IFCEXTERNALSPATIALELEMENT" => "IfcExternalSpatialElement",
+        "IFCPAVEMENT" => "IfcPavement",
+        "IFCKERB" => "IfcKerb",
+        "IFCCOURSE" => "IfcCourse",
         other => {
             if let Some(rest) = other.strip_prefix("IFC") {
                 let mut s = String::from("Ifc");

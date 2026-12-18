@@ -495,9 +495,13 @@ fn extract_item_geometry(
                 }
             };
 
+            let extruded = src_res.extruded.map(|mut ext| {
+                ext.ext_dir_in_elem = target_mat.transform_vec(ext.ext_dir_in_elem);
+                ext
+            });
             MappedResult {
                 bbox: src_res.bbox.map(|bb| bb.transform(&target_mat)),
-                extruded: src_res.extruded,
+                extruded,
                 needs_fallback: src_res.needs_fallback,
             }
         }
@@ -625,7 +629,10 @@ fn extract_representation_map(
                 bb.merge(&sbb.transform(&inv_origin));
             }
             if extruded.is_none() {
-                extruded = sub.extruded;
+                extruded = sub.extruded.map(|mut ext| {
+                    ext.ext_dir_in_elem = inv_origin.transform_vec(ext.ext_dir_in_elem);
+                    ext
+                });
             }
             needs_fallback |= sub.needs_fallback;
         }
