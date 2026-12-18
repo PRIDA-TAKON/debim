@@ -125,13 +125,19 @@ pub struct ElementGeometry {
     pub extruded: Option<ExtrudedSolidInfo>,
     /// Start & end points of the `Axis` representation in element local space (meters).
     pub axis_local: Option<([f64; 3], [f64; 3])>,
+    /// 2D polygon footprint in world XY (for horizontal slabs/spaces) or un-foreshortened local XY (for tilted slabs).
+    pub footprint_xy: Option<Vec<[f64; 2]>>,
+    /// Variable wall height profile `[[s, height], ...]` along local X when Z varies along the wall.
+    pub wall_top_profile: Option<Vec<[f64; 2]>>,
     pub needs_fallback: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct MappedResult {
     bbox: Option<BBox3D>,
     extruded: Option<ExtrudedSolidInfo>,
+    footprint_xy: Option<Vec<[f64; 2]>>,
+    wall_top_profile: Option<Vec<[f64; 2]>>,
     needs_fallback: bool,
 }
 
@@ -192,6 +198,8 @@ pub fn extract_element_geometry(
                 world_bbox: None,
                 extruded: None,
                 axis_local: None,
+                footprint_xy: None,
+                wall_top_profile: None,
                 needs_fallback: false,
             };
         }
@@ -207,6 +215,8 @@ pub fn extract_element_geometry(
                 world_bbox: None,
                 extruded: None,
                 axis_local: None,
+                footprint_xy: None,
+                wall_top_profile: None,
                 needs_fallback: false,
             };
         }
@@ -216,6 +226,8 @@ pub fn extract_element_geometry(
     let mut fallback_bbox = BBox3D::empty();
     let mut extruded: Option<ExtrudedSolidInfo> = None;
     let mut axis_local: Option<([f64; 3], [f64; 3])> = None;
+    let mut footprint_local: Option<Vec<[f64; 2]>> = None;
+    let mut wall_top_profile: Option<Vec<[f64; 2]>> = None;
     let mut needs_fallback = false;
 
     for rep_ref in rep_list {
@@ -285,6 +297,12 @@ pub fn extract_element_geometry(
             if extruded.is_none() && res.extruded.is_some() {
                 extruded = res.extruded;
             }
+            if is_body && footprint_local.is_none() && res.footprint_xy.is_some() {
+                footprint_local = res.footprint_xy;
+            }
+            if is_body && wall_top_profile.is_none() && res.wall_top_profile.is_some() {
+                wall_top_profile = res.wall_top_profile;
+            }
             if let Some(bb) = res.bbox {
                 if is_body {
                     body_bbox.merge(&bb);
@@ -311,6 +329,19 @@ pub fn extract_element_geometry(
     };
 
     let world_bbox = final_local.map(|lb| lb.transform(&placement));
+    let footprint_xy = footprint_local.map(|poly| {
+        if placement.z_axis()[2].abs() >= 0.99 {
+            poly.into_iter()
+                .map(|p| {
+                    let wp = placement.transform_point([p[0], p[1], 0.0]);
+                    [wp[0], wp[1]]
+                })
+                .collect()
+        } else {
+            let tr = placement.translation();
+            poly.into_iter().map(|p| [tr[0] + p[0], tr[1] + p[1]]).collect()
+        }
+    });
 
     ElementGeometry {
         placement,
@@ -318,6 +349,8 @@ pub fn extract_element_geometry(
         world_bbox,
         extruded,
         axis_local,
+        footprint_xy,
+        wall_top_profile,
         needs_fallback,
     }
 }
@@ -331,19 +364,14 @@ fn extract_item_geometry(
 ) -> MappedResult {
     if depth > 16 {
         return MappedResult {
-            bbox: None,
-            extruded: None,
             needs_fallback: true,
+            ..Default::default()
         };
     }
     let ent = match model.get(item_id) {
         Some(e) => e,
         None => {
-            return MappedResult {
-                bbox: None,
-                extruded: None,
-                needs_fallback: false,
-            };
+            return MappedResult::default();
         }
     };
     let tname = ent.type_name.to_ascii_uppercase();
@@ -356,13 +384,14 @@ fn extract_item_geometry(
             // IFCFACETEDBREP(Outer[0], ...)
             let args = parse_arg_list(ent.raw_args);
             let mut bb = BBox3D::empty();
+            let mut fp: Option<Vec<[f64; 2]>> = None;
             if let Some(shell_id) = args.first().and_then(|v| v.as_ref()) {
-                collect_shell_bbox(model, shell_id, scale, &mut bb);
+                fp = collect_shell_bbox_and_footprint(model, shell_id, scale, &mut bb);
             }
             MappedResult {
                 bbox: if bb.is_valid() { Some(bb) } else { None },
-                extruded: None,
-                needs_fallback: false,
+                footprint_xy: fp,
+                ..Default::default()
             }
         }
 
@@ -370,17 +399,25 @@ fn extract_item_geometry(
             // SbsmBoundary / FbsmFaces is attr 0 (list of shells/face sets)
             let args = parse_arg_list(ent.raw_args);
             let mut bb = BBox3D::empty();
+            let mut best_fp: Option<Vec<[f64; 2]>> = None;
+            let mut best_area = 0.0f64;
             if let Some(list) = args.first().and_then(|v| v.as_list()) {
                 for item in list {
                     if let Some(sid) = item.as_ref() {
-                        collect_shell_bbox(model, sid, scale, &mut bb);
+                        if let Some(fp) = collect_shell_bbox_and_footprint(model, sid, scale, &mut bb) {
+                            let a = shoelace_area_2d(&fp);
+                            if a > best_area {
+                                best_area = a;
+                                best_fp = Some(fp);
+                            }
+                        }
                     }
                 }
             }
             MappedResult {
                 bbox: if bb.is_valid() { Some(bb) } else { None },
-                extruded: None,
-                needs_fallback: false,
+                footprint_xy: best_fp,
+                ..Default::default()
             }
         }
 
@@ -388,13 +425,26 @@ fn extract_item_geometry(
             // Coordinates (IfcCartesianPointList3D) is attr 0
             let args = parse_arg_list(ent.raw_args);
             let mut bb = BBox3D::empty();
+            let mut pts = Vec::new();
             if let Some(plist_id) = args.first().and_then(|v| v.as_ref()) {
-                collect_point_list_3d_bbox(model, plist_id, scale, &mut bb);
+                pts = collect_point_list_3d_bbox(model, plist_id, scale, &mut bb);
             }
+            let (footprint_xy, wall_top_profile) = if bb.is_valid() && !pts.is_empty() {
+                let fp = if tname == "IFCTRIANGULATEDFACESET" {
+                    extract_triangulated_footprint(&pts, &bb, ent.raw_args)
+                } else {
+                    None
+                };
+                let wp = extract_wall_top_profile_from_pts(&pts, &bb);
+                (fp, wp)
+            } else {
+                (None, None)
+            };
             MappedResult {
                 bbox: if bb.is_valid() { Some(bb) } else { None },
-                extruded: None,
-                needs_fallback: false,
+                footprint_xy,
+                wall_top_profile,
+                ..Default::default()
             }
         }
 
@@ -412,8 +462,7 @@ fn extract_item_geometry(
             }
             MappedResult {
                 bbox: if bb.is_valid() { Some(bb) } else { None },
-                extruded: None,
-                needs_fallback: false,
+                ..Default::default()
             }
         }
 
@@ -426,8 +475,7 @@ fn extract_item_geometry(
             }
             MappedResult {
                 bbox: if bb.is_valid() { Some(bb) } else { None },
-                extruded: None,
-                needs_fallback: false,
+                ..Default::default()
             }
         }
 
@@ -447,8 +495,7 @@ fn extract_item_geometry(
             bb.expand_point([corner[0] + xdim, corner[1] + ydim, corner[2] + zdim]);
             MappedResult {
                 bbox: if bb.is_valid() { Some(bb) } else { None },
-                extruded: None,
-                needs_fallback: false,
+                ..Default::default()
             }
         }
 
@@ -458,11 +505,7 @@ fn extract_item_geometry(
             let src_id = match args.first().and_then(|v| v.as_ref()) {
                 Some(id) => id,
                 None => {
-                    return MappedResult {
-                        bbox: None,
-                        extruded: None,
-                        needs_fallback: false,
-                    };
+                    return MappedResult::default();
                 }
             };
             let target_mat = args
@@ -499,9 +542,19 @@ fn extract_item_geometry(
                 ext.ext_dir_in_elem = target_mat.transform_vec(ext.ext_dir_in_elem);
                 ext
             });
+            let footprint_xy = src_res.footprint_xy.map(|poly| {
+                poly.into_iter()
+                    .map(|p| {
+                        let tp = target_mat.transform_point([p[0], p[1], 0.0]);
+                        [tp[0], tp[1]]
+                    })
+                    .collect()
+            });
             MappedResult {
                 bbox: src_res.bbox.map(|bb| bb.transform(&target_mat)),
                 extruded,
+                footprint_xy,
+                wall_top_profile: src_res.wall_top_profile,
                 needs_fallback: src_res.needs_fallback,
             }
         }
@@ -515,9 +568,8 @@ fn extract_item_geometry(
                     extract_item_geometry(model, fid, mapped_cache, strict_geometry, depth + 1)
                 }
                 None => MappedResult {
-                    bbox: None,
-                    extruded: None,
                     needs_fallback: true,
+                    ..Default::default()
                 },
             };
             if strict_geometry || res.bbox.is_none() {
@@ -533,9 +585,8 @@ fn extract_item_geometry(
         | "IFCEXTRUDEDAREASOLIDTAPERED" => {
             // Complex NURBS / B-Spline / revolved geometry -> flag for targeted Python fallback
             MappedResult {
-                bbox: None,
-                extruded: None,
                 needs_fallback: true,
+                ..Default::default()
             }
         }
 
@@ -562,16 +613,12 @@ fn extract_item_geometry(
             }
             MappedResult {
                 bbox: if bb.is_valid() { Some(bb) } else { None },
-                extruded: None,
                 needs_fallback: needs_fb,
+                ..Default::default()
             }
         }
 
-        _ => MappedResult {
-            bbox: None,
-            extruded: None,
-            needs_fallback: false,
-        },
+        _ => MappedResult::default(),
     }
 }
 
@@ -594,11 +641,7 @@ fn extract_representation_map(
     let rep_id = match args.get(1).and_then(|v| v.as_ref()) {
         Some(id) => id,
         None => {
-            return MappedResult {
-                bbox: None,
-                extruded: None,
-                needs_fallback: false,
-            };
+            return MappedResult::default();
         }
     };
 
@@ -609,16 +652,14 @@ fn extract_representation_map(
     {
         Some(l) => l,
         None => {
-            return MappedResult {
-                bbox: None,
-                extruded: None,
-                needs_fallback: false,
-            };
+            return MappedResult::default();
         }
     };
 
     let mut bb = BBox3D::empty();
     let mut extruded = None;
+    let mut footprint_xy = None;
+    let mut wall_top_profile = None;
     let mut needs_fallback = false;
 
     for it in items {
@@ -634,6 +675,19 @@ fn extract_representation_map(
                     ext
                 });
             }
+            if footprint_xy.is_none() {
+                footprint_xy = sub.footprint_xy.map(|poly| {
+                    poly.into_iter()
+                        .map(|p| {
+                            let tp = inv_origin.transform_point([p[0], p[1], 0.0]);
+                            [tp[0], tp[1]]
+                        })
+                        .collect()
+                });
+            }
+            if wall_top_profile.is_none() {
+                wall_top_profile = sub.wall_top_profile;
+            }
             needs_fallback |= sub.needs_fallback;
         }
     }
@@ -641,6 +695,8 @@ fn extract_representation_map(
     MappedResult {
         bbox: if bb.is_valid() { Some(bb) } else { None },
         extruded,
+        footprint_xy,
+        wall_top_profile,
         needs_fallback,
     }
 }
@@ -656,11 +712,7 @@ fn extract_extruded_area_solid(
     let profile_id = match args.first().and_then(|v| v.as_ref()) {
         Some(id) => id,
         None => {
-            return MappedResult {
-                bbox: None,
-                extruded: None,
-                needs_fallback: false,
-            };
+            return MappedResult::default();
         }
     };
     let pos_mat = args
@@ -677,7 +729,7 @@ fn extract_extruded_area_solid(
     let ext_dir = vec3_normalize(ext_dir_raw).unwrap_or([0.0, 0.0, 1.0]);
     let depth = args.get(3).and_then(|v| v.as_f64()).unwrap_or(0.0) * scale;
 
-    let prof = extract_profile_2d(model, profile_id, scale);
+    let mut prof = extract_profile_2d(model, profile_id, scale);
     let ext_dir_in_elem = pos_mat.transform_vec(ext_dir);
 
     let extruded_info = ExtrudedSolidInfo {
@@ -687,6 +739,21 @@ fn extract_extruded_area_solid(
         is_rect_profile: prof.as_ref().map(|p| p.is_rect).unwrap_or(false),
         profile_offset_x: prof.as_ref().map(|p| p.offset_x).unwrap_or(0.0),
         ext_dir_in_elem,
+    };
+
+    let footprint_xy = if ext_dir_in_elem[2].abs() > 0.7 {
+        prof.as_mut()
+            .and_then(|p| p.polygon.take())
+            .map(|poly| {
+                poly.into_iter()
+                    .map(|pt| {
+                        let tp = pos_mat.transform_point([pt[0], pt[1], 0.0]);
+                        [tp[0], tp[1]]
+                    })
+                    .collect()
+            })
+    } else {
+        None
     };
 
     let bbox = prof.map(|p| {
@@ -713,6 +780,8 @@ fn extract_extruded_area_solid(
     MappedResult {
         bbox,
         extruded: Some(extruded_info),
+        footprint_xy,
+        wall_top_profile: None,
         needs_fallback: false,
     }
 }
@@ -724,6 +793,7 @@ struct Profile2DBox {
     max_y: f64,
     is_rect: bool,
     offset_x: f64,
+    polygon: Option<Vec<[f64; 2]>>,
 }
 
 fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -> Option<Profile2DBox> {
@@ -743,6 +813,15 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 .unwrap_or_else(Mat4::identity);
             let offset_x = pmat.translation()[0];
             let (min_x, max_x, min_y, max_y) = transform_2d_rect(&pmat, xdim, ydim);
+            let hx = xdim * 0.5;
+            let hy = ydim * 0.5;
+            let rect_poly = [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)]
+                .iter()
+                .map(|&(cx, cy)| {
+                    let p = pmat.transform_point([cx, cy, 0.0]);
+                    [p[0], p[1]]
+                })
+                .collect();
             Some(Profile2DBox {
                 min_x,
                 max_x,
@@ -750,6 +829,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 max_y,
                 is_rect: true,
                 offset_x,
+                polygon: Some(rect_poly),
             })
         }
         "IFCCIRCLEPROFILEDEF" | "IFCCIRCLEHOLLOWPROFILEDEF" => {
@@ -768,6 +848,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 max_y: t[1] + r,
                 is_rect: false,
                 offset_x: t[0],
+                polygon: None,
             })
         }
         "IFCELLIPSEPROFILEDEF" => {
@@ -786,6 +867,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 max_y,
                 is_rect: false,
                 offset_x: pmat.translation()[0],
+                polygon: None,
             })
         }
         "IFCISHAPEPROFILEDEF"
@@ -810,6 +892,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 max_y,
                 is_rect: false,
                 offset_x: pmat.translation()[0],
+                polygon: None,
             })
         }
         "IFCARBITRARYCLOSEDPROFILEDEF" | "IFCARBITRARYPROFILEDEFWITHVOIDS" => {
@@ -823,11 +906,27 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
             let mut max_x = f64::NEG_INFINITY;
             let mut min_y = f64::INFINITY;
             let mut max_y = f64::NEG_INFINITY;
-            for p in pts {
+            let mut poly: Vec<[f64; 2]> = Vec::with_capacity(pts.len());
+            for p in &pts {
                 min_x = min_x.min(p[0]);
                 max_x = max_x.max(p[0]);
                 min_y = min_y.min(p[1]);
                 max_y = max_y.max(p[1]);
+                if let Some(last) = poly.last() {
+                    let dx: f64 = p[0] - last[0];
+                    let dy: f64 = p[1] - last[1];
+                    if dx * dx + dy * dy < 1e-8 {
+                        continue;
+                    }
+                }
+                poly.push([p[0], p[1]]);
+            }
+            if poly.len() >= 2 {
+                let first = poly[0];
+                let last = poly[poly.len() - 1];
+                if (first[0] - last[0]).hypot(first[1] - last[1]) < 1e-4 {
+                    poly.pop();
+                }
             }
             Some(Profile2DBox {
                 min_x,
@@ -836,6 +935,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 max_y,
                 is_rect: false,
                 offset_x: (min_x + max_x) * 0.5,
+                polygon: if poly.len() >= 3 { Some(poly) } else { None },
             })
         }
         "IFCDERIVEDPROFILEDEF" => {
@@ -864,13 +964,20 @@ fn transform_2d_rect(pmat: &Mat4, xdim: f64, ydim: f64) -> (f64, f64, f64, f64) 
     (min_x, max_x, min_y, max_y)
 }
 
-/// Collect vertices from `IfcClosedShell` / `IfcOpenShell` / `IfcConnectedFaceSet` -> `IfcFace` -> `IfcPolyLoop`.
-fn collect_shell_bbox(model: &StepModel<'_>, shell_id: EntityId, scale: f64, bb: &mut BBox3D) {
+/// Collect vertices from `IfcClosedShell` / `IfcOpenShell` / `IfcConnectedFaceSet` -> `IfcFace` -> `IfcPolyLoop`,
+/// and return the largest horizontal bottom-face polygon in XY (if any).
+fn collect_shell_bbox_and_footprint(
+    model: &StepModel<'_>,
+    shell_id: EntityId,
+    scale: f64,
+    bb: &mut BBox3D,
+) -> Option<Vec<[f64; 2]>> {
     // CfsFaces is attr 0 on IfcConnectedFaceSet (parent of ClosedShell / OpenShell)
     let faces = match model.get_arg(shell_id, 0) {
         Some(StepValue::List(l)) => l,
-        _ => return,
+        _ => return None,
     };
+    let mut horiz_faces: Vec<(f64, Vec<[f64; 2]>)> = Vec::new();
     for f_ref in faces {
         let fid = match f_ref.as_ref() {
             Some(id) => id,
@@ -881,7 +988,7 @@ fn collect_shell_bbox(model: &StepModel<'_>, shell_id: EntityId, scale: f64, bb:
             Some(StepValue::List(l)) => l,
             _ => continue,
         };
-        for b_ref in bounds {
+        for (b_idx, b_ref) in bounds.into_iter().enumerate() {
             let bid = match b_ref.as_ref() {
                 Some(id) => id,
                 None => continue,
@@ -893,14 +1000,38 @@ fn collect_shell_bbox(model: &StepModel<'_>, shell_id: EntityId, scale: f64, bb:
             };
             // IfcPolyLoop(Polygon[0])
             if let Some(StepValue::List(pts)) = model.get_arg(loop_id, 0) {
+                let mut face_pts = Vec::with_capacity(pts.len());
                 for p_ref in pts {
                     if let Some(pid) = p_ref.as_ref() {
-                        bb.expand_point(resolve_cartesian_point(model, pid, scale));
+                        let pt = resolve_cartesian_point(model, pid, scale);
+                        bb.expand_point(pt);
+                        face_pts.push(pt);
+                    }
+                }
+                if b_idx == 0 && face_pts.len() >= 3 {
+                    let z0 = face_pts[0][2];
+                    if face_pts.iter().all(|p| (p[2] - z0).abs() < 0.005) {
+                        let poly: Vec<[f64; 2]> = face_pts.iter().map(|p| [p[0], p[1]]).collect();
+                        if shoelace_area_2d(&poly) > 1e-4 {
+                            horiz_faces.push((z0, poly));
+                        }
                     }
                 }
             }
         }
     }
+    if !bb.is_valid() || horiz_faces.is_empty() {
+        return None;
+    }
+    horiz_faces
+        .into_iter()
+        .filter(|(z, _)| (*z - bb.min[2]).abs() < 0.01)
+        .max_by(|a, b| {
+            shoelace_area_2d(&a.1)
+                .partial_cmp(&shoelace_area_2d(&b.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|(_, poly)| poly)
 }
 
 /// Collect vertices from `IfcCartesianPointList3D` or `IfcCartesianPointList2D`.
@@ -909,11 +1040,12 @@ fn collect_point_list_3d_bbox(
     plist_id: EntityId,
     scale: f64,
     bb: &mut BBox3D,
-) {
+) -> Vec<[f64; 3]> {
     // CoordList is attr 0: ((x1,y1,z1),(x2,y2,z2),...)
+    let mut out = Vec::new();
     let ent = match model.get(plist_id) {
         Some(e) => e,
-        None => return,
+        None => return out,
     };
     let raw = ent.raw_args.trim();
     // Fast-path numeric scanner for large coordinate lists (avoids allocating millions of StepValues)
@@ -947,6 +1079,7 @@ fn collect_point_list_3d_bbox(
                     }
                     if count >= 2 {
                         bb.expand_point(nums);
+                        out.push(nums);
                     }
                 }
                 i = j + 1;
@@ -955,6 +1088,168 @@ fn collect_point_list_3d_bbox(
         }
         i += 1;
     }
+    out
+}
+
+fn shoelace_area_2d(poly: &[[f64; 2]]) -> f64 {
+    if poly.len() < 3 {
+        return 0.0;
+    }
+    let mut sum = 0.0;
+    for i in 0..poly.len() {
+        let p1 = poly[i];
+        let p2 = poly[(i + 1) % poly.len()];
+        sum += p1[0] * p2[1] - p2[0] * p1[1];
+    }
+    0.5 * sum.abs()
+}
+
+/// Extract the outer 2D polygon boundary of the bottom face of an `IfcTriangulatedFaceSet`.
+fn extract_triangulated_footprint(
+    pts: &[[f64; 3]],
+    bb: &BBox3D,
+    raw_args: &str,
+) -> Option<Vec<[f64; 2]>> {
+    if bb.extents()[2] < 0.005 || pts.len() < 3 {
+        return None;
+    }
+    // IFCTRIANGULATEDFACESET(Coordinates[0], Normals[1], Closed[2], CoordIndex[3], ...)
+    let args = parse_arg_list(raw_args);
+    let idx_list = args.get(3).and_then(|v| v.as_list())?;
+
+    let mut edge_counts: HashMap<(usize, usize), usize> = HashMap::new();
+    for tri_val in idx_list {
+        let tri = match tri_val.as_list() {
+            Some(l) if l.len() >= 3 => l,
+            _ => continue,
+        };
+        let i0 = match tri[0].as_i64() {
+            Some(v) if v >= 1 && (v as usize) <= pts.len() => (v as usize) - 1,
+            _ => continue,
+        };
+        let i1 = match tri[1].as_i64() {
+            Some(v) if v >= 1 && (v as usize) <= pts.len() => (v as usize) - 1,
+            _ => continue,
+        };
+        let i2 = match tri[2].as_i64() {
+            Some(v) if v >= 1 && (v as usize) <= pts.len() => (v as usize) - 1,
+            _ => continue,
+        };
+        if (pts[i0][2] - bb.min[2]).abs() < 0.005
+            && (pts[i1][2] - bb.min[2]).abs() < 0.005
+            && (pts[i2][2] - bb.min[2]).abs() < 0.005
+        {
+            for (u, v) in [(i0, i1), (i1, i2), (i2, i0)] {
+                *edge_counts.entry((u, v)).or_insert(0) += 1;
+            }
+        }
+    }
+
+    let mut next_map: HashMap<usize, Vec<usize>> = HashMap::new();
+    for &(u, v) in edge_counts.keys() {
+        if !edge_counts.contains_key(&(v, u)) {
+            next_map.entry(u).or_default().push(v);
+        }
+    }
+    if next_map.is_empty() {
+        return None;
+    }
+
+    let mut best_poly: Option<Vec<[f64; 2]>> = None;
+    let mut best_area = 0.0f64;
+    let mut visited_starts: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let starts: Vec<usize> = next_map.keys().copied().collect();
+    for start in starts {
+        if visited_starts.contains(&start) {
+            continue;
+        }
+        let mut loop_idx = Vec::new();
+        let mut cur = start;
+        for _ in 0..=pts.len() {
+            if !visited_starts.insert(cur) {
+                break;
+            }
+            loop_idx.push(cur);
+            let next_opt = next_map.get_mut(&cur).and_then(|v| {
+                if v.is_empty() {
+                    None
+                } else {
+                    Some(v.remove(0))
+                }
+            });
+            match next_opt {
+                Some(nxt) if nxt == start => break,
+                Some(nxt) => cur = nxt,
+                None => break,
+            }
+        }
+        if loop_idx.len() >= 3 {
+            let poly: Vec<[f64; 2]> = loop_idx.iter().map(|&i| [pts[i][0], pts[i][1]]).collect();
+            let area = shoelace_area_2d(&poly);
+            if area > best_area {
+                best_area = area;
+                best_poly = Some(poly);
+            }
+        }
+    }
+    best_poly
+}
+
+/// Extract a gable/sloped wall `top_profile` (`[[s, height], ...]`) along local X from 3D vertices
+/// when the wall's top Z height varies by more than 2 cm along its length.
+fn extract_wall_top_profile_from_pts(pts: &[[f64; 3]], bb: &BBox3D) -> Option<Vec<[f64; 2]>> {
+    let length = bb.extents()[0];
+    let total_h = bb.extents()[2];
+    if length < 0.05 || total_h < 0.05 || pts.len() < 4 {
+        return None;
+    }
+
+    // Group max_z by 1mm X bucket
+    let mut by_x: std::collections::BTreeMap<i64, (f64, f64)> = std::collections::BTreeMap::new();
+    for p in pts {
+        let key = (p[0] * 1000.0).round() as i64;
+        let s = (p[0] - bb.min[0]).clamp(0.0, length);
+        let h = (p[2] - bb.min[2]).max(0.0);
+        by_x
+            .entry(key)
+            .and_modify(|e| {
+                if h > e.1 {
+                    *e = (s, h);
+                }
+            })
+            .or_insert((s, h));
+    }
+
+    let samples: Vec<[f64; 2]> = by_x.into_values().map(|(s, h)| [s, h]).collect();
+    if samples.len() < 2 {
+        return None;
+    }
+
+    // Upper convex hull (Andrew's monotone chain upper hull) so rafter pockets/notches don't dip the envelope
+    let mut hull: Vec<[f64; 2]> = Vec::new();
+    for pt in samples {
+        while hull.len() >= 2 {
+            let a = hull[hull.len() - 2];
+            let b = hull[hull.len() - 1];
+            let cross = (b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0]);
+            if cross >= -1e-6 {
+                hull.pop();
+            } else {
+                break;
+            }
+        }
+        hull.push(pt);
+    }
+
+    if hull.len() < 2 {
+        return None;
+    }
+    let min_h = hull.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    let max_h = hull.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+    if max_h - min_h <= 0.02 {
+        return None;
+    }
+    Some(hull)
 }
 
 /// Extract 3D polyline points (in meters) from common IFC curve entities.

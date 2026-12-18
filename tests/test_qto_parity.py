@@ -432,3 +432,156 @@ elements:
     assert by_tag["SP1"].volume_m3 == pytest.approx(60.0)
     assert by_tag["CUST1"].volume_m3 == pytest.approx(1.5)
     assert by_tag["CUST1"].length_m == pytest.approx(2.0)
+
+
+def test_compare_qto_parity_duplicate_beam_tags_match_by_global_id(tmp_path: Path) -> None:
+    """Duplicate element tags (e.g. 3 IfcBeams all named 'girder') match 1-to-1 by GlobalId."""
+    from debim.qto_parity import compare_qto_parity
+
+    f = ifcopenshell.file(schema="IFC4")
+    proj = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcProject", name="DupBeam")
+    ifcopenshell_api.run("unit.assign_unit", f, length={"is_metric": True, "raw": "METRE"})
+    ctx = ifcopenshell_api.run("context.add_context", f, context_type="Model")
+    body_ctx = ifcopenshell_api.run(
+        "context.add_context", f, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=ctx
+    )
+    owner_history = f.createIfcOwnerHistory(
+        f.createIfcPersonAndOrganization(f.createIfcPerson(), f.createIfcOrganization()),
+        f.createIfcApplication(f.createIfcOrganization(), "1.0", "debim-test", "debim-test"),
+        None, "ADDED", None, None, None, 0,
+    )
+    site = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcSite", name="Site")
+    bldg = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcBuilding", name="Bldg")
+    storey = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcBuildingStorey", name="L1")
+    storey.Elevation = 0.0
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=proj, products=[site])
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=site, products=[bldg])
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=bldg, products=[storey])
+    storey_pl = _place_at(f, None, 0.0, 0.0, 0.0)
+    storey.ObjectPlacement = storey_pl
+
+    lengths = [2.0, 4.0, 6.0]
+    gids = [ifcopenshell.guid.new() for _ in lengths]
+    beams = []
+    for idx, (gid, ln) in enumerate(zip(gids, lengths)):
+        beam = f.createIfcBeam(
+            gid, owner_history, "girder", None, None,
+            _place_at(f, storey_pl, 0.0, float(idx * 2), 3.0),
+            _create_box_extrusion(f, body_ctx, ln, 0.2, 0.4),
+            "girder",
+        )
+        _attach_qto(
+            f, owner_history, beam, "Qto_BeamBaseQuantities",
+            volumes={"NetVolume": 0.2 * 0.4 * ln},
+            lengths={"Length": ln},
+        )
+        beams.append(beam)
+    ifcopenshell_api.run("spatial.assign_container", f, relating_structure=storey, products=beams)
+
+    ifc_path = tmp_path / "dup_beams.ifc"
+    f.write(str(ifc_path))
+
+    manifest = {
+        "schema_version": "2.0.0",
+        "project": {"id": "DUP", "name": "DupBeam"},
+        "spatial_structure": {"storeys": [{"id": "L1", "name": "L1", "elevation": 0.0, "height": 3.0}]},
+        "materials": [{"id": "CONC", "name": "Concrete", "category": "concrete", "grade": "C28/35"}],
+        "grids": {
+            "axes_x": {"X0": 0.0, "X1": 2.0, "X2": 4.0, "X3": 6.0},
+            "axes_y": {"Y0": 0.0, "Y1": 2.0, "Y2": 4.0},
+        },
+        "elements": [
+            {
+                "class": "IfcBeam",
+                "tag": "girder",
+                "global_id": gids[idx],
+                "material": "CONC",
+                "profile": {"shape": "BOX", "width": 0.2, "depth": 0.4},
+                "placement": {
+                    "from_pos": [0.0, float(idx * 2), 3.0],
+                    "to_pos": [ln, float(idx * 2), 3.0],
+                    "storey": "L1",
+                },
+            }
+            for idx, ln in enumerate(lengths)
+        ],
+    }
+    manifest_path = tmp_path / "dup_beams.debim"
+    manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+
+    report = compare_qto_parity(ifc_path, manifest_path, rel_tol=0.05)
+    assert report.counts_by_status == {"MATCH": 3, "QTO_DIFF": 0, "NO_QTO_IN_IFC": 0, "LOST_IN_QTO": 0}
+    assert sorted(e.global_id for e in report.entries) == sorted(gids)
+
+
+def test_polygon_space_and_slab_qto_parity_via_rust_importer(tmp_path: Path) -> None:
+    """L-shaped IfcArbitraryClosedProfileDef IfcSpace and IfcSlab preserve polygon area in debim import."""
+    import subprocess
+    from debim.qto_parity import _default_rust_bin, compare_qto_parity
+
+    rust_bin = _default_rust_bin()
+    if not rust_bin.exists():
+        pytest.skip("debim Rust CLI binary not built")
+
+    f = ifcopenshell.file(schema="IFC4")
+    proj = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcProject", name="PolyParity")
+    ifcopenshell_api.run("unit.assign_unit", f, length={"is_metric": True, "raw": "METRE"})
+    ctx = ifcopenshell_api.run("context.add_context", f, context_type="Model")
+    body_ctx = ifcopenshell_api.run(
+        "context.add_context", f, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=ctx
+    )
+    owner_history = f.createIfcOwnerHistory(
+        f.createIfcPersonAndOrganization(f.createIfcPerson(), f.createIfcOrganization()),
+        f.createIfcApplication(f.createIfcOrganization(), "1.0", "debim-test", "debim-test"),
+        None, "ADDED", None, None, None, 0,
+    )
+    site = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcSite", name="Site")
+    bldg = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcBuilding", name="Bldg")
+    storey = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcBuildingStorey", name="L1")
+    storey.Elevation = 0.0
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=proj, products=[site])
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=site, products=[bldg])
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=bldg, products=[storey])
+    storey_pl = _place_at(f, None, 0.0, 0.0, 0.0)
+    storey.ObjectPlacement = storey_pl
+
+    # L-shape: 6x5 bbox (30 m2) minus 3x2 cutout (6 m2) = 24.0 m2
+    l_pts = [(0.0, 0.0), (6.0, 0.0), (6.0, 3.0), (3.0, 3.0), (3.0, 5.0), (0.0, 5.0), (0.0, 0.0)]
+
+    def _l_extrusion(height: float) -> Any:
+        cpts = [f.createIfcCartesianPoint(p) for p in l_pts]
+        poly = f.createIfcPolyline(cpts)
+        prof = f.createIfcArbitraryClosedProfileDef("AREA", None, poly)
+        pos = f.createIfcAxis2Placement3D(
+            f.createIfcCartesianPoint((0.0, 0.0, 0.0)),
+            f.createIfcDirection((0.0, 0.0, 1.0)),
+            f.createIfcDirection((1.0, 0.0, 0.0)),
+        )
+        solid = f.createIfcExtrudedAreaSolid(prof, pos, f.createIfcDirection((0.0, 0.0, 1.0)), float(height))
+        rep = f.createIfcShapeRepresentation(body_ctx, "Body", "SweptSolid", [solid])
+        return f.createIfcProductDefinitionShape(None, None, [rep])
+
+    slab = f.createIfcSlab(
+        ifcopenshell.guid.new(), owner_history, "L-SLAB", None, None,
+        _place_at(f, storey_pl, 0.0, 0.0, -0.2), _l_extrusion(0.2), "L-SLAB", "FLOOR",
+    )
+    _attach_qto(
+        f, owner_history, slab, "Qto_SlabBaseQuantities",
+        volumes={"NetVolume": 24.0 * 0.2}, areas={"NetArea": 24.0},
+    )
+    space = f.createIfcSpace(
+        ifcopenshell.guid.new(), owner_history, "L-SPACE", None, None,
+        _place_at(f, storey_pl, 0.0, 0.0, 0.0), _l_extrusion(3.0), "L-SPACE",
+    )
+    _attach_qto(f, owner_history, space, "Qto_SpaceBaseQuantities", areas={"NetFloorArea": 24.0})
+    ifcopenshell_api.run("spatial.assign_container", f, relating_structure=storey, products=[slab])
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=storey, products=[space])
+
+    ifc_path = tmp_path / "l_poly.ifc"
+    manifest_path = tmp_path / "l_poly.debim"
+    f.write(str(ifc_path))
+
+    subprocess.run([str(rust_bin), "import", "-i", str(ifc_path), "-o", str(manifest_path)], check=True)
+    report = compare_qto_parity(ifc_path, manifest_path, rel_tol=0.02, rust_bin=rust_bin)
+    assert report.counts_by_status["MATCH"] == 2
+    assert report.counts_by_status["QTO_DIFF"] == 0

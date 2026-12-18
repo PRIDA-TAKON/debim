@@ -1386,7 +1386,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
 
                     let dx = p2[0] - p1[0];
                     let dy = p2[1] - p1[1];
-                    let length = (dx * dx + dy * dy).sqrt();
+                    let dz = z2_pos - z1_pos;
+                    let length = (dx * dx + dy * dy + dz * dz).sqrt();
 
                     resolved.beams.push(ResolvedBeam {
                         tag,
@@ -1560,7 +1561,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
 
                     let dx = p2[0] - p1[0];
                     let dy = p2[1] - p1[1];
-                    let length = (dx * dx + dy * dy).sqrt();
+                    let dz = z2_pos - z1_pos;
+                    let length = (dx * dx + dy * dy + dz * dz).sqrt();
                     let thickness = elem.thickness.unwrap_or(0.10);
                     let height = elem.height.unwrap_or(storey_h);
 

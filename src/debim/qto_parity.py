@@ -407,11 +407,75 @@ def _debim_volume_from_rust_item(item: Dict[str, Any]) -> float:
     return 0.0
 
 
-def _debim_qto_from_python(manifest_path: Path, tag_to_gid: Dict[str, str]) -> Dict[str, DebimElementQto]:
+def _extract_manifest_tag_gid_lists(manifest_path: Path) -> Dict[str, List[str]]:
+    """Read a .debim YAML manifest and map element tag -> ordered list of IFC GlobalIds."""
+    import re
+
+    guid_re = re.compile(r"^[0-9A-Za-z_$]{22}$")
+    tag_to_gids: Dict[str, List[str]] = {}
+    try:
+        import yaml
+
+        data = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return tag_to_gids
+
+    def _walk(items: Any) -> None:
+        if not isinstance(items, list):
+            return
+        for el in items:
+            if not isinstance(el, dict):
+                continue
+            tag = el.get("tag")
+            gid = el.get("global_id") or el.get("GlobalId")
+            if not gid:
+                src = el.get("source")
+                if isinstance(src, str) and src:
+                    if "#" in src:
+                        cand = src.rsplit("#", 1)[-1].strip()
+                        if guid_re.match(cand):
+                            gid = cand
+                    if not gid and "/" in src:
+                        cand = src.rsplit("/", 1)[-1].strip()
+                        if guid_re.match(cand):
+                            gid = cand
+            if isinstance(tag, str) and tag and isinstance(gid, str) and gid:
+                tag_to_gids.setdefault(tag, []).append(gid)
+            children = el.get("children")
+            if children:
+                _walk(children)
+
+    _walk(data.get("elements"))
+    return tag_to_gids
+
+
+def _pop_gid_for_tag(
+    tag: str,
+    tag_to_gids: Dict[str, List[str]],
+    tag_cursors: Dict[str, int],
+    fallback_gid: Optional[str] = None,
+) -> Optional[str]:
+    if fallback_gid:
+        return fallback_gid
+    gids = tag_to_gids.get(tag)
+    if not gids:
+        return None
+    idx = tag_cursors.get(tag, 0)
+    tag_cursors[tag] = idx + 1
+    if idx < len(gids):
+        return gids[idx]
+    return gids[0]
+
+
+def _debim_qto_from_python(
+    manifest_path: Path,
+    tag_to_gids: Dict[str, List[str]],
+) -> List[DebimElementQto]:
     from debim.qto import calculate_qto
 
     report = calculate_qto(manifest_path)
-    out: Dict[str, DebimElementQto] = {}
+    out: List[DebimElementQto] = []
+    tag_cursors: Dict[str, int] = {}
     for el in report.elements:
         area = 0.0
         if el.wall_finishes is not None:
@@ -436,37 +500,42 @@ def _debim_qto_from_python(manifest_path: Path, tag_to_gid: Dict[str, str]) -> D
         timber = float(el.timber_volume or 0.0)
         vol = conc if conc > 0.0 else (timber if timber > 0.0 else (steel / 7850.0 if steel > 0.0 else 0.0))
 
-        out[el.tag] = DebimElementQto(
-            tag=el.tag,
-            ifc_class=el.element_class,
-            storey="",
-            material=el.material or "",
-            global_id=tag_to_gid.get(el.tag),
-            volume_m3=vol,
-            area_m2=area,
-            length_m=float(el.length or 0.0),
-            formwork_m2=float(el.formwork_area or 0.0),
-            perimeter_m=0.0,
-            concrete_m3=conc,
-            rebar_kg=float(el.total_rebar_weight or 0.0),
-            steel_kg=steel,
+        out.append(
+            DebimElementQto(
+                tag=el.tag,
+                ifc_class=el.element_class,
+                storey="",
+                material=el.material or "",
+                global_id=_pop_gid_for_tag(el.tag, tag_to_gids, tag_cursors),
+                volume_m3=vol,
+                area_m2=area,
+                length_m=float(el.length or 0.0),
+                formwork_m2=float(el.formwork_area or 0.0),
+                perimeter_m=0.0,
+                concrete_m3=conc,
+                rebar_kg=float(el.total_rebar_weight or 0.0),
+                steel_kg=steel,
+            )
         )
     return out
 
 
-def extract_debim_qto_by_tag(
+def extract_debim_qto(
     manifest_path: Path,
     *,
     rust_bin: Optional[Path] = None,
-) -> Dict[str, DebimElementQto]:
+) -> List[DebimElementQto]:
     """
     Run ``debim qto -m <manifest> --format json`` (falling back to Python
-    ``calculate_qto`` if the Rust binary is unavailable) and return a mapping
-    of ``tag`` -> :class:`DebimElementQto` enriched with ``global_id`` from
-    ``_extract_manifest_global_ids``.
+    ``calculate_qto`` if the Rust binary is unavailable) and return a list of
+    :class:`DebimElementQto` enriched with ``global_id`` from the manifest
+    (preserving duplicate tags 1-to-1).
     """
     manifest_path = Path(manifest_path)
-    tag_to_gid = _extract_manifest_global_ids(manifest_path)
+    tag_to_gids = _extract_manifest_tag_gid_lists(manifest_path)
+    if not tag_to_gids:
+        single_map = _extract_manifest_global_ids(manifest_path)
+        tag_to_gids = {k: [v] for k, v in single_map.items()}
 
     bin_path = rust_bin if rust_bin is not None else _default_rust_bin()
     if bin_path.exists():
@@ -479,7 +548,8 @@ def extract_debim_qto_by_tag(
                 check=True,
             )
             payload = json.loads(proc.stdout)
-            out: Dict[str, DebimElementQto] = {}
+            out: List[DebimElementQto] = []
+            tag_cursors: Dict[str, int] = {}
             for item in payload.get("items") or []:
                 tag = item.get("tag")
                 if not tag:
@@ -490,26 +560,47 @@ def extract_debim_qto_by_tag(
                     if net_area is not None and float(net_area) > 0.0
                     else float(item.get("area_m2") or 0.0)
                 )
-                out[tag] = DebimElementQto(
-                    tag=tag,
-                    ifc_class=str(item.get("class") or ""),
-                    storey=str(item.get("storey") or ""),
-                    material=str(item.get("material") or ""),
-                    global_id=tag_to_gid.get(tag),
-                    volume_m3=_debim_volume_from_rust_item(item),
-                    area_m2=area_m2,
-                    length_m=float(item.get("length_m") or 0.0),
-                    formwork_m2=float(item.get("formwork_m2") or 0.0),
-                    perimeter_m=float(item.get("perimeter_m") or 0.0),
-                    concrete_m3=float(item.get("concrete_m3") or 0.0),
-                    rebar_kg=float(item.get("rebar_kg") or 0.0),
-                    steel_kg=float(item.get("steel_kg") or 0.0),
+                gid = _pop_gid_for_tag(
+                    tag,
+                    tag_to_gids,
+                    tag_cursors,
+                    fallback_gid=item.get("global_id"),
+                )
+                out.append(
+                    DebimElementQto(
+                        tag=tag,
+                        ifc_class=str(item.get("class") or ""),
+                        storey=str(item.get("storey") or ""),
+                        material=str(item.get("material") or ""),
+                        global_id=gid,
+                        volume_m3=_debim_volume_from_rust_item(item),
+                        area_m2=area_m2,
+                        length_m=float(item.get("length_m") or 0.0),
+                        formwork_m2=float(item.get("formwork_m2") or 0.0),
+                        perimeter_m=float(item.get("perimeter_m") or 0.0),
+                        concrete_m3=float(item.get("concrete_m3") or 0.0),
+                        rebar_kg=float(item.get("rebar_kg") or 0.0),
+                        steel_kg=float(item.get("steel_kg") or 0.0),
+                    )
                 )
             return out
         except Exception:
             pass
 
-    return _debim_qto_from_python(manifest_path, tag_to_gid)
+    return _debim_qto_from_python(manifest_path, tag_to_gids)
+
+
+def extract_debim_qto_by_tag(
+    manifest_path: Path,
+    *,
+    rust_bin: Optional[Path] = None,
+) -> Dict[str, DebimElementQto]:
+    """
+    Run ``debim qto -m <manifest> --format json`` (falling back to Python
+    ``calculate_qto`` if the Rust binary is unavailable) and return a mapping
+    of ``tag`` -> :class:`DebimElementQto` enriched with ``global_id``.
+    """
+    return {item.tag: item for item in extract_debim_qto(manifest_path, rust_bin=rust_bin)}
 
 
 def _compute_mesh_volume_and_area(
@@ -587,7 +678,7 @@ def compare_qto_parity(
     manifest_path = Path(manifest_path)
 
     ifc_qto_by_gid = extract_ifc_embedded_qto(orig_ifc_path)
-    debim_by_tag = extract_debim_qto_by_tag(manifest_path, rust_bin=rust_bin)
+    debim_items = extract_debim_qto(manifest_path, rust_bin=rust_bin)
 
     if compute_mesh_gt:
         import ifcopenshell
@@ -619,23 +710,37 @@ def compare_qto_parity(
             existing.mesh_volume_m3 = mesh_vol
             existing.mesh_area_m2 = mesh_area
 
-    # Build lookup indexes for debim_by_tag
-    gid_to_debim_tag: Dict[str, str] = {}
-    for d_tag, d_item in debim_by_tag.items():
-        if d_item.global_id and d_item.global_id not in gid_to_debim_tag:
-            gid_to_debim_tag[d_item.global_id] = d_tag
+    # Build lookup indexes for debim_items: GlobalId first, then tag
+    gid_to_debim_idx: Dict[str, int] = {}
+    tag_to_debim_indices: Dict[str, List[int]] = {}
+    for idx, d_item in enumerate(debim_items):
+        if d_item.global_id and d_item.global_id not in gid_to_debim_idx:
+            gid_to_debim_idx[d_item.global_id] = idx
+        tag_to_debim_indices.setdefault(d_item.tag, []).append(idx)
 
-    claimed_debim_tags: Set[str] = set()
+    # First pass: strictly match by GlobalId 1-to-1 so duplicate tags never steal a GlobalId match
+    sorted_ifc = sorted(ifc_qto_by_gid.items(), key=lambda kv: (kv[1].tag, kv[0]))
+    gid_matched_idx: Dict[str, int] = {}
+    claimed_indices: Set[int] = set()
+    for gid, _orig in sorted_ifc:
+        cand_idx = gid_to_debim_idx.get(gid)
+        if cand_idx is not None and cand_idx not in claimed_indices:
+            gid_matched_idx[gid] = cand_idx
+            claimed_indices.add(cand_idx)
+
     report = QtoParityReport(rel_tol=rel_tol, compute_mesh_gt=compute_mesh_gt)
 
-    # Match IFC elements -> debim QTO (GlobalId first, then tag)
-    for gid, orig in sorted(ifc_qto_by_gid.items(), key=lambda kv: (kv[1].tag, kv[0])):
-        matched_d_tag: Optional[str] = None
-        cand_by_gid = gid_to_debim_tag.get(gid)
-        if cand_by_gid and cand_by_gid not in claimed_debim_tags:
-            matched_d_tag = cand_by_gid
-        elif orig.tag in debim_by_tag and orig.tag not in claimed_debim_tags:
-            matched_d_tag = orig.tag
+    # Second pass: resolve remaining by tag fallback and compute parity
+    for gid, orig in sorted_ifc:
+        matched_idx = gid_matched_idx.get(gid)
+        if matched_idx is None:
+            orig_cls = orig.ifc_class.upper()
+            cands = [i for i in tag_to_debim_indices.get(orig.tag, ()) if i not in claimed_indices]
+            if cands:
+                # Prefer same IFC class when falling back to tag
+                same_cls = [i for i in cands if debim_items[i].ifc_class.upper() == orig_cls]
+                matched_idx = same_cls[0] if same_cls else cands[0]
+                claimed_indices.add(matched_idx)
 
         # Determine IFC reference volume & area
         ifc_vol: Optional[float] = None
@@ -650,7 +755,7 @@ def compare_qto_parity(
         ifc_area: Optional[float] = orig.area_m2
         ifc_len: Optional[float] = orig.length_m
 
-        if matched_d_tag is None:
+        if matched_idx is None:
             has_ifc_qto = (ifc_vol is not None) or (ifc_area is not None) or (ifc_len is not None)
             status = "LOST_IN_QTO" if has_ifc_qto else "NO_QTO_IN_IFC"
             report.entries.append(
@@ -673,8 +778,7 @@ def compare_qto_parity(
                 report.total_ifc_area_m2 += ifc_area
             continue
 
-        claimed_debim_tags.add(matched_d_tag)
-        deb = debim_by_tag[matched_d_tag]
+        deb = debim_items[matched_idx]
 
         cls_upper = (deb.ifc_class or orig.ifc_class).upper()
         notes: List[str] = []
@@ -737,8 +841,8 @@ def compare_qto_parity(
         report.total_debim_area_m2 += deb.area_m2
 
     # Remaining debim elements that had no IFC QTO entry
-    for d_tag, deb in sorted(debim_by_tag.items()):
-        if d_tag in claimed_debim_tags:
+    for idx, deb in enumerate(debim_items):
+        if idx in claimed_indices:
             continue
         report.entries.append(
             QtoParityEntry(

@@ -753,6 +753,9 @@ pub fn emit_manifest(
         )
         .unwrap_or(0.4);
 
+        let has_pset_w = (w - 0.2).abs() >= 1e-6;
+        let has_pset_d = (d - 0.4).abs() >= 1e-6;
+
         if let Some(ext) = geom.and_then(|g| g.extruded.as_ref()) {
             if ext.depth > 0.0 {
                 length = ext.depth;
@@ -769,43 +772,89 @@ pub fn emit_manifest(
             }
         }
 
-        if ((w - 0.2).abs() < 1e-6 && (d - 0.4).abs() < 1e-6) || w <= 0.0 || d <= 0.0 {
+        let mat = geom.map(|g| g.placement).unwrap_or_else(Mat4::identity);
+        let st_info = graph.storey_info(beam_id);
+        let st_id = st_info.id.clone();
+        let st_elev = st_info.elevation;
+
+        let mut use_pos = false;
+        let mut start_w = [0.0f64; 3];
+        let mut end_w = [0.0f64; 3];
+
+        if geom.and_then(|g| g.extruded.as_ref()).is_none() {
             if let Some(lb) = geom.and_then(|g| g.local_bbox) {
                 let ext = lb.extents();
-                if ext[0] > 0.0 {
-                    w = ext[0];
-                }
-                if ext[2] > 0.0 {
-                    d = ext[2];
-                } else if ext[1] > 0.0 {
-                    d = ext[1];
+                let mut axes = [(0usize, ext[0]), (1usize, ext[1]), (2usize, ext[2])];
+                axes.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+                let long_axis = axes[2].0;
+                if axes[2].1 > 0.05 {
+                    if !has_pset_w && axes[0].1 > 0.005 {
+                        w = axes[0].1;
+                    }
+                    if !has_pset_d && axes[1].1 > 0.005 {
+                        d = axes[1].1;
+                    }
+                    let c = lb.center();
+                    let mut ls = c;
+                    let mut le = c;
+                    ls[long_axis] = lb.min[long_axis];
+                    le[long_axis] = lb.max[long_axis];
+                    start_w = mat.transform_point(ls);
+                    end_w = mat.transform_point(le);
+                    use_pos = true;
                 }
             }
         }
 
-        let mat = geom.map(|g| g.placement).unwrap_or_else(Mat4::identity);
-        let tr = mat.translation();
-        let mut dx = mat.x_axis()[0];
-        let mut dy = mat.x_axis()[1];
-        if let Some(ext) = geom.and_then(|g| g.extruded.as_ref()) {
-            let world_dir = mat.transform_vec(ext.ext_dir_in_elem);
-            let n = world_dir[0].hypot(world_dir[1]);
-            if n > 1e-4 {
-                dx = world_dir[0] / n;
-                dy = world_dir[1] / n;
+        if !use_pos {
+            let tr = mat.translation();
+            let mut dir3 = [mat.x_axis()[0], mat.x_axis()[1], mat.x_axis()[2]];
+            if let Some(ext) = geom.and_then(|g| g.extruded.as_ref()) {
+                let wd = mat.transform_vec(ext.ext_dir_in_elem);
+                let n3 = (wd[0] * wd[0] + wd[1] * wd[1] + wd[2] * wd[2]).sqrt();
+                if n3 > 1e-4 {
+                    dir3 = [wd[0] / n3, wd[1] / n3, wd[2] / n3];
+                }
+            } else {
+                let n3 = (dir3[0] * dir3[0] + dir3[1] * dir3[1] + dir3[2] * dir3[2]).sqrt();
+                if n3 > 1e-4 {
+                    dir3 = [dir3[0] / n3, dir3[1] / n3, dir3[2] / n3];
+                } else {
+                    dir3 = [1.0, 0.0, 0.0];
+                }
+            }
+            start_w = tr;
+            end_w = [
+                tr[0] + dir3[0] * length,
+                tr[1] + dir3[1] * length,
+                tr[2] + dir3[2] * length,
+            ];
+            if (end_w[2] - start_w[2]).abs() > 1e-3 {
+                use_pos = true;
             }
         }
-        let ex = tr[0] + dx * length;
-        let ey = tr[1] + dy * length;
-        let gx1 = grids.get_or_create_x(tr[0]);
-        let gy1 = grids.get_or_create_y(tr[1]);
-        let mut gx2 = grids.get_or_create_x(ex);
-        let gy2 = grids.get_or_create_y(ey);
-        if gx1 == gx2 && gy1 == gy2 {
-            gx2 = grids.get_or_create_x(ex + 0.1);
-        }
 
-        let st_id = graph.storey_info(beam_id).id.clone();
+        let placement_json = if use_pos {
+            json!({
+                "from_pos": [round3(start_w[0]), round3(start_w[1]), round3(start_w[2] - st_elev)],
+                "to_pos": [round3(end_w[0]), round3(end_w[1]), round3(end_w[2] - st_elev)],
+                "storey": st_id,
+            })
+        } else {
+            let gx1 = grids.get_or_create_x(start_w[0]);
+            let gy1 = grids.get_or_create_y(start_w[1]);
+            let mut gx2 = grids.get_or_create_x(end_w[0]);
+            let gy2 = grids.get_or_create_y(end_w[1]);
+            if gx1 == gx2 && gy1 == gy2 {
+                gx2 = grids.get_or_create_x(end_w[0] + 0.1);
+            }
+            json!({
+                "from_grid": [gx1, gy1],
+                "to_grid": [gx2, gy2],
+                "storey": st_id,
+            })
+        };
+
         let mat_id = materials.resolve(model, graph, beam_id, "CONC_280");
 
         let mut obj = json!({
@@ -813,11 +862,7 @@ pub fn emit_manifest(
             "tag": tag,
             "material": mat_id,
             "profile": { "shape": "BOX", "width": round3(w), "depth": round3(d) },
-            "placement": {
-                "from_grid": [gx1, gy1],
-                "to_grid": [gx2, gy2],
-                "storey": st_id,
-            }
+            "placement": placement_json
         });
         if materials.category(&mat_id) == "concrete" {
             obj["reinforcement"] = json!({
@@ -893,6 +938,19 @@ pub fn emit_manifest(
                     offset_local_x = ext.profile_offset_x;
                 }
             }
+        } else if let Some(lb) = geom.and_then(|g| g.local_bbox) {
+            let ext = lb.extents();
+            if ext[0] > 0.05 {
+                length = ext[0];
+                offset_local_x = lb.center()[0];
+                has_solid_rect = true;
+            }
+            if ext[1] > 0.005 {
+                th = ext[1];
+            }
+            if ext[2] > 0.05 {
+                h = ext[2];
+            }
         }
 
         let mat = geom.map(|g| g.placement).unwrap_or_else(Mat4::identity);
@@ -931,23 +989,24 @@ pub fn emit_manifest(
         let mat_id = materials.resolve(model, graph, wall_id, "CONC_280");
         let children = wall_children.remove(&wall_id).unwrap_or_default();
 
-        push_with_gid(
-            &mut elements,
-            json!({
-                "class": "IfcWall",
-                "tag": tag,
-                "material": mat_id,
-                "thickness": round3(th),
-                "height": round3(h),
-                "placement": {
-                    "from_grid": [gx1, gy1],
-                    "to_grid": [gx2, gy2],
-                    "storey": st_id,
-                },
-                "children": children,
-            }),
-            &gid,
-        );
+        let mut wall_obj = json!({
+            "class": "IfcWall",
+            "tag": tag,
+            "material": mat_id,
+            "thickness": round3(th),
+            "height": round3(h),
+            "placement": {
+                "from_grid": [gx1, gy1],
+                "to_grid": [gx2, gy2],
+                "storey": st_id,
+            },
+            "children": children,
+        });
+        if let Some(tp) = geom.and_then(|g| g.wall_top_profile.as_ref()) {
+            let rounded_tp: Vec<[f64; 2]> = tp.iter().map(|p| [round3(p[0]), round3(p[1])]).collect();
+            wall_obj["top_profile"] = json!(rounded_tp);
+        }
+        push_with_gid(&mut elements, wall_obj, &gid);
     }
 
     // 4.4 Slabs
@@ -988,17 +1047,43 @@ pub fn emit_manifest(
         let st_elev = st_info.elevation;
         let mut offset_z = 0.0;
 
-        let (gx1, gy1, gx2, gy2) = if let Some(wb) = geom.and_then(|g| g.world_bbox) {
-            if (wb.max[2] - wb.min[2]) > 0.005 {
+        if let Some(ext) = geom.and_then(|g| g.extruded.as_ref()) {
+            if ext.depth > 0.005 {
+                th = ext.depth;
+            }
+        } else if let Some(lb) = geom.and_then(|g| g.local_bbox) {
+            let lz = lb.extents()[2];
+            if lz > 0.005 {
+                th = lz;
+            }
+        }
+        if let Some(wb) = geom.and_then(|g| g.world_bbox) {
+            offset_z = wb.max[2] - st_elev;
+        }
+
+        let placement_json = if let Some(poly) = geom.and_then(|g| g.footprint_xy.as_ref()).filter(|p| p.len() >= 3) {
+            let pts: Vec<[String; 2]> = poly
+                .iter()
+                .map(|p| [grids.get_or_create_x(p[0]), grids.get_or_create_y(p[1])])
+                .collect();
+            json!({
+                "boundary": pts,
+                "storey": st_id,
+                "offset_z": round3(offset_z),
+            })
+        } else if let Some(wb) = geom.and_then(|g| g.world_bbox) {
+            if th <= 0.005 && (wb.max[2] - wb.min[2]) > 0.005 {
                 th = wb.max[2] - wb.min[2];
             }
-            offset_z = wb.max[2] - st_elev;
-            (
-                grids.get_or_create_x(wb.min[0]),
-                grids.get_or_create_y(wb.min[1]),
-                grids.get_or_create_x(wb.max[0]),
-                grids.get_or_create_y(wb.max[1]),
-            )
+            let gx1 = grids.get_or_create_x(wb.min[0]);
+            let gy1 = grids.get_or_create_y(wb.min[1]);
+            let gx2 = grids.get_or_create_x(wb.max[0]);
+            let gy2 = grids.get_or_create_y(wb.max[1]);
+            json!({
+                "boundary": [[gx1, gy1], [gx2, gy1], [gx2, gy2], [gx1, gy2]],
+                "storey": st_id,
+                "offset_z": round3(offset_z),
+            })
         } else {
             let area = graph
                 .get_pset_value(
@@ -1013,12 +1098,15 @@ pub fn emit_manifest(
             let tr = geom
                 .map(|g| g.placement.translation())
                 .unwrap_or([(idx as f64) * 5.0, 0.0, 0.0]);
-            (
-                grids.get_or_create_x(tr[0]),
-                grids.get_or_create_y(tr[1]),
-                grids.get_or_create_x(tr[0] + side),
-                grids.get_or_create_y(tr[1] + side),
-            )
+            let gx1 = grids.get_or_create_x(tr[0]);
+            let gy1 = grids.get_or_create_y(tr[1]);
+            let gx2 = grids.get_or_create_x(tr[0] + side);
+            let gy2 = grids.get_or_create_y(tr[1] + side);
+            json!({
+                "boundary": [[gx1, gy1], [gx2, gy1], [gx2, gy2], [gx1, gy2]],
+                "storey": st_id,
+                "offset_z": round3(offset_z),
+            })
         };
 
         let mat_id = materials.resolve(model, graph, slab_id, "CONC_280");
@@ -1029,11 +1117,7 @@ pub fn emit_manifest(
                 "tag": tag,
                 "material": mat_id,
                 "thickness": round3(th),
-                "placement": {
-                    "boundary": [[gx1, gy1], [gx2, gy1], [gx2, gy2], [gx1, gy2]],
-                    "storey": st_id,
-                    "offset_z": round3(offset_z),
-                }
+                "placement": placement_json
             }),
             &gid,
         );
@@ -1164,23 +1248,37 @@ pub fn emit_manifest(
             let st_id = graph.storey_info(sp_id).id.clone();
 
             let mut space_h = 2.80;
-            let boundary = if let Some(wb) = geom.and_then(|g| g.world_bbox) {
+            if let Some(wb) = geom.and_then(|g| g.world_bbox) {
                 let dz = wb.max[2] - wb.min[2];
                 if dz > 0.1 {
                     space_h = round2(dz);
                 }
+            }
+            let space_placement = if let Some(poly) = geom.and_then(|g| g.footprint_xy.as_ref()).filter(|p| p.len() >= 3) {
+                let pts: Vec<[f64; 2]> = poly.iter().map(|p| [round4(p[0]), round4(p[1])]).collect();
+                json!({
+                    "boundary_points": pts,
+                    "storey": st_id,
+                })
+            } else if let Some(wb) = geom.and_then(|g| g.world_bbox) {
                 let gx1 = grids.get_or_create_x(wb.min[0]);
                 let gy1 = grids.get_or_create_y(wb.min[1]);
                 let gx2 = grids.get_or_create_x(wb.max[0]);
                 let gy2 = grids.get_or_create_y(wb.max[1]);
-                json!([[gx1, gy1], [gx2, gy1], [gx2, gy2], [gx1, gy2]])
+                json!({
+                    "boundary": [[gx1, gy1], [gx2, gy1], [gx2, gy2], [gx1, gy2]],
+                    "storey": st_id,
+                })
             } else {
                 grids.ensure_non_empty();
                 let gx1 = grids.x_order.first().unwrap().clone();
                 let gx2 = grids.x_order.last().unwrap().clone();
                 let gy1 = grids.y_order.first().unwrap().clone();
                 let gy2 = grids.y_order.last().unwrap().clone();
-                json!([[gx1, gy1], [gx2, gy1], [gx2, gy2], [gx1, gy2]])
+                json!({
+                    "boundary": [[gx1, gy1], [gx2, gy1], [gx2, gy2], [gx1, gy2]],
+                    "storey": st_id,
+                })
             };
 
             let mut obj = json!({
@@ -1188,10 +1286,7 @@ pub fn emit_manifest(
                 "tag": tag,
                 "name": tag,
                 "height": space_h,
-                "placement": {
-                    "boundary": boundary,
-                    "storey": st_id,
-                },
+                "placement": space_placement,
                 "properties": {},
             });
             if let Some(ln) = long_name {
