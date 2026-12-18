@@ -841,7 +841,7 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         let loc = id; id += 1;
         let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
 
-        let mut poly_pts: Vec<[f64; 2]> = Vec::with_capacity(2 * n_steps + 4);
+        let mut poly_pts: Vec<[f64; 2]> = Vec::with_capacity(2 * n_steps + 3);
         poly_pts.push([0.0, 0.0]);
         for i in 0..n_steps {
             let x0 = (i as f64) * tread_d;
@@ -852,13 +852,15 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         }
         poly_pts.push([run_len + waist * nx, total_h + waist * ny]);
         poly_pts.push([waist * nx, waist * ny]);
-        poly_pts.push([0.0, 0.0]);
 
-        let mut pt_ids: Vec<String> = Vec::with_capacity(poly_pts.len());
+        let mut pt_ids: Vec<String> = Vec::with_capacity(poly_pts.len() + 1);
         for [px, py] in &poly_pts {
             let pid = id; id += 1;
             let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.4},{:.4}));", pid, px, py);
             pt_ids.push(format!("#{}", pid));
+        }
+        if let Some(first_pt) = pt_ids.first().cloned() {
+            pt_ids.push(first_pt);
         }
         let pline = id; id += 1;
         let _ = writeln!(out, "#{}=IFCPOLYLINE(({}));", pline, pt_ids.join(","));

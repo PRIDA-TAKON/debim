@@ -706,7 +706,9 @@ def extract_rust_ir_element_polygons(
 
     for stair in resolved.get("stairs") or []:
         n_steps = max(2, min(40, int(stair.get("total_risers") or 12)))
-        _add(str(stair.get("tag") or ""), "IfcStair", n_steps * 6, n_steps * 12, parts=n_steps)
+        # Match monolithic sawtooth + waist slab extrusion (2*n_steps + 3 profile vertices)
+        n_verts = 2 * n_steps + 3
+        _add(str(stair.get("tag") or ""), "IfcStair", n_verts + 2, 4 * n_verts - 4, parts=1)
 
     for rail in resolved.get("railings") or []:
         n_parts = max(1, len(rail.get("posts") or []) + len(rail.get("rails") or []))
