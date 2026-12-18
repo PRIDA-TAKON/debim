@@ -211,6 +211,45 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             .unwrap_or(fallback)
     };
 
+fn emit_railing_qto(
+    rail: &crate::spatial::ResolvedRailing,
+    fallback_storey: &str,
+    summary: &mut QtoSummary,
+) {
+    let seg_len = |a: &[f64; 3], b: &[f64; 3]| -> f64 {
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let dz = b[2] - a[2];
+        (dx * dx + dy * dy + dz * dz).sqrt()
+    };
+    let length_m: f64 = rail.rails.iter().map(|(a, b)| seg_len(a, b)).sum();
+    let post_vol: f64 = rail.posts.iter().map(|(a, b)| seg_len(a, b) * 0.04 * 0.04).sum();
+    let rail_vol: f64 = length_m * 0.04 * 0.05;
+    let net_area_m2 = length_m * rail.height;
+    let storey = if rail.storey.is_empty() {
+        fallback_storey.to_string()
+    } else {
+        rail.storey.clone()
+    };
+
+    summary.items.push(QtoItem {
+        tag: rail.tag.clone(),
+        class: "IfcRailing".to_string(),
+        storey,
+        material: rail.material.clone(),
+        length_m,
+        area_m2: net_area_m2,
+        net_area_m2,
+        net_volume_m3: post_vol + rail_vol,
+        perimeter_m: length_m,
+        concrete_m3: 0.0,
+        formwork_m2: 0.0,
+        rebar_kg: 0.0,
+        steel_kg: 0.0,
+        glazing_area_m2: 0.0,
+    });
+}
+
     // 1. Columns
     for col in &resolved.columns {
         let mat_kind = classify_material(&col.material, &resolved.material_categories);
@@ -486,6 +525,9 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             steel_kg,
             glazing_area_m2: 0.0,
         });
+        if let Some(ref stair_rail) = stair.railing {
+            emit_railing_qto(stair_rail, &stair.storey, &mut summary);
+        }
     }
 
     // 6. Roofs
@@ -647,25 +689,45 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
 
     // 12. Geographic / BuildingElementProxy / Generic Elements
     for px in &resolved.proxies {
-        let area = if px.boundary.len() >= 3 {
-            crate::spatial::calc_shoelace_area(&px.boundary)
+        let (area, net_vol, length_m, perim) = if !px.parts.is_empty() {
+            let mut sum_area = 0.0;
+            let mut sum_vol = 0.0;
+            let mut max_span = 0.0_f64;
+            for &(_, w, d, h) in &px.parts {
+                sum_area += w * d;
+                sum_vol += w * d * h;
+                max_span = max_span.max(w.max(d));
+            }
+            let len = if px.class == "IfcPile" {
+                px.height
+            } else {
+                max_span
+            };
+            (sum_area, sum_vol, len, 2.0 * (px.width + px.depth))
+        } else if px.boundary.len() >= 3 {
+            let a = crate::spatial::calc_shoelace_area(&px.boundary);
+            let p = polygon_perimeter(&px.boundary);
+            let len = if px.class == "IfcPile" { px.height } else { 0.0 };
+            (a, a * px.height, len, p)
         } else {
-            px.width * px.depth
-        };
-        let perim = if px.boundary.len() >= 3 {
-            polygon_perimeter(&px.boundary)
-        } else {
-            2.0 * (px.width + px.depth)
+            let a = px.width * px.depth;
+            let p = 2.0 * (px.width + px.depth);
+            let len = if px.class == "IfcPile" {
+                px.height
+            } else {
+                px.width.max(px.depth)
+            };
+            (a, a * px.height, len, p)
         };
         summary.items.push(QtoItem {
             tag: px.tag.clone(),
             class: px.class.clone(),
             storey: px.storey.clone(),
             material: px.material.clone(),
-            length_m: px.width.max(px.depth),
+            length_m,
             area_m2: area,
             net_area_m2: area,
-            net_volume_m3: area * px.height,
+            net_volume_m3: net_vol,
             perimeter_m: perim,
             concrete_m3: 0.0,
             formwork_m2: 0.0,
@@ -675,11 +737,12 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
         });
     }
 
-    // 13. Pipe & Duct Segments
+    // 13. Pipe, Duct & Cable Carrier Segments
     for pipe in &resolved.pipes {
-        let (perim, cross_area) = if pipe.class == "IfcDuctSegment" && (pipe.width.is_some() || pipe.height.is_some()) {
+        let is_rect = matches!(pipe.class.as_str(), "IfcDuctSegment" | "IfcCableCarrierSegment");
+        let (perim, cross_area) = if is_rect && (pipe.width.is_some() || pipe.height.is_some()) {
             let w = pipe.width.unwrap_or(0.30);
-            let h = pipe.height.unwrap_or(0.20);
+            let h = pipe.height.unwrap_or(if pipe.class == "IfcCableCarrierSegment" { 0.05 } else { 0.20 });
             (2.0 * (w + h), w * h)
         } else {
             let r = pipe.nominal_diameter * 0.5;
@@ -701,6 +764,11 @@ pub fn calculate_qto_with_formulas(resolved: &ResolvedManifest, formulas: &QtoFo
             steel_kg: 0.0,
             glazing_area_m2: 0.0,
         });
+    }
+
+    // 14. Railings
+    for rail in &resolved.railings {
+        emit_railing_qto(rail, "", &mut summary);
     }
 
     summary.element_count = summary.items.len();
@@ -1014,5 +1082,69 @@ elements:
         let json = serde_json::to_string(&qto).unwrap();
         assert!(json.contains("\"net_volume_m3\""));
         assert!(json.contains("\"net_area_m2\""));
+    }
+
+    #[test]
+    fn test_railing_and_roof_children_qto() {
+        let yaml = r#"
+project:
+  name: "Railing and Roof Children QTO"
+spatial_structure:
+  storeys:
+    - { id: L1, name: Ground, elevation: 0.0, height: 3.0 }
+grids:
+  axes_x: { "1": 0.0, "2": 5.0 }
+  axes_y: { "A": 0.0, "B": 4.0 }
+materials:
+  - { id: STEEL, name: "Steel", category: steel }
+  - { id: ROOF_METAL, name: "Metal Sheet", category: steel }
+elements:
+  - class: IfcRailing
+    tag: RL_1
+    material: STEEL
+    height: 1.0
+    placement: { from_grid: ["1", "A"], to_grid: ["2", "A"], storey: L1 }
+  - class: IfcRoof
+    tag: ROOF_1
+    material: ROOF_METAL
+    pitch_deg: 0.0
+    placement:
+      boundary: [["1", "A"], ["2", "A"], ["2", "B"], ["1", "B"]]
+      storey: L1
+    children:
+      - class: IfcWindow
+        tag: SKYLIGHT_1
+        width: 1.2
+        height: 1.0
+  - class: IfcCableCarrierSegment
+    tag: CT_1
+    material: STEEL
+    width: 0.30
+    height: 0.05
+    placement: { from_grid: ["1", "B"], to_grid: ["2", "B"], storey: L1 }
+"#;
+        let manifest: ProjectManifest = serde_yaml::from_str(yaml).unwrap();
+        let resolved = resolve_manifest(&manifest);
+        let qto = calculate_qto(&resolved);
+
+        let by_tag: HashMap<&str, &QtoItem> =
+            qto.items.iter().map(|i| (i.tag.as_str(), i)).collect();
+
+        let rl = by_tag["RL_1"];
+        assert_eq!(rl.class, "IfcRailing");
+        assert_eq!(rl.storey, "L1");
+        assert!((rl.length_m - 5.0).abs() < 1e-6);
+        assert!((rl.net_area_m2 - 5.0).abs() < 1e-6);
+        assert!(rl.net_volume_m3 > 0.0);
+
+        let sky = by_tag["SKYLIGHT_1"];
+        assert_eq!(sky.class, "IfcWindow");
+        assert_eq!(sky.storey, "L1");
+        assert!((sky.net_area_m2 - 1.2).abs() < 1e-6);
+
+        let ct = by_tag["CT_1"];
+        assert_eq!(ct.class, "IfcCableCarrierSegment");
+        assert!((ct.length_m - 5.0).abs() < 1e-6);
+        assert!((ct.net_volume_m3 - 5.0 * 0.30 * 0.05).abs() < 1e-6);
     }
 }

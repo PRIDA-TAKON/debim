@@ -585,3 +585,216 @@ def test_polygon_space_and_slab_qto_parity_via_rust_importer(tmp_path: Path) -> 
     report = compare_qto_parity(ifc_path, manifest_path, rel_tol=0.02, rust_bin=rust_bin)
     assert report.counts_by_status["MATCH"] == 2
     assert report.counts_by_status["QTO_DIFF"] == 0
+
+
+def test_global_id_preserved_in_project_manifest() -> None:
+    """ProjectManifest.model_validate/model_dump preserves global_id on all typed elements."""
+    from debim.schema import ProjectManifest
+
+    data = {
+        "schema": "2.0.0",
+        "project": {"id": "GID", "name": "GlobalId Preservation"},
+        "spatial_structure": {"storeys": [{"id": "L1", "name": "L1", "elevation": 0.0, "height": 3.0}]},
+        "grids": {"axes_x": {"1": 0.0, "2": 5.0}, "axes_y": {"A": 0.0, "B": 4.0}},
+        "materials": [{"id": "CONC", "name": "Concrete", "category": "concrete"}],
+        "elements": [
+            {
+                "class": "IfcColumn",
+                "tag": "C1",
+                "global_id": "0000000000000000000001",
+                "material": "CONC",
+                "profile": {"shape": "BOX", "width": 0.3, "depth": 0.3},
+                "placement": {"grid": ["1", "A"], "storey": "L1"},
+            },
+            {
+                "class": "IfcWall",
+                "tag": "W1",
+                "global_id": "0000000000000000000002",
+                "material": "CONC",
+                "thickness": 0.2,
+                "height": 3.0,
+                "placement": {"from_grid": ["1", "A"], "to_grid": ["2", "A"], "storey": "L1"},
+            },
+            {
+                "class": "IfcRailing",
+                "tag": "RL1",
+                "global_id": "0000000000000000000003",
+                "height": 1.0,
+                "placement": {"from_grid": ["1", "A"], "to_grid": ["2", "A"], "storey": "L1"},
+            },
+            {
+                "class": "IfcSpace",
+                "tag": "SP1",
+                "global_id": "0000000000000000000004",
+                "name": "Room",
+                "height": 3.0,
+                "placement": {"boundary_points": [[0.0, 0.0], [5.0, 0.0], [5.0, 4.0], [0.0, 4.0]], "storey": "L1"},
+            },
+            {
+                "class": "IfcRoof",
+                "tag": "RF1",
+                "global_id": "0000000000000000000005",
+                "material": "CONC",
+                "pitch_deg": 0.0,
+                "placement": {"boundary": [["1", "A"], ["2", "A"], ["2", "B"], ["1", "B"]], "storey": "L1"},
+            },
+        ],
+    }
+    manifest = ProjectManifest.model_validate(data)
+    dumped = manifest.model_dump(exclude_none=True, by_alias=True)
+    gids = {el["tag"]: el.get("global_id") for el in dumped["elements"]}
+    assert gids == {
+        "C1": "0000000000000000000001",
+        "W1": "0000000000000000000002",
+        "RL1": "0000000000000000000003",
+        "SP1": "0000000000000000000004",
+        "RF1": "0000000000000000000005",
+    }
+
+
+def test_skipped_non_element_qto_for_openings_and_storey(tmp_path: Path) -> None:
+    """IfcOpeningElement and IfcBuildingStorey QTOs are excluded from LOST_IN_QTO and tracked in skipped_non_element_qto."""
+    from debim.qto_parity import compare_qto_parity, count_ifc_qto_elements, extract_ifc_embedded_qto
+
+    f = ifcopenshell.file(schema="IFC4")
+    proj = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcProject", name="SkipNonElem")
+    ifcopenshell_api.run("unit.assign_unit", f, length={"is_metric": True, "raw": "METRE"})
+    ctx = ifcopenshell_api.run("context.add_context", f, context_type="Model")
+    body_ctx = ifcopenshell_api.run(
+        "context.add_context", f, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=ctx
+    )
+    owner_history = f.createIfcOwnerHistory(
+        f.createIfcPersonAndOrganization(f.createIfcPerson(), f.createIfcOrganization()),
+        f.createIfcApplication(f.createIfcOrganization(), "1.0", "debim-test", "debim-test"),
+        None, "ADDED", None, None, None, 0,
+    )
+    site = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcSite", name="Site")
+    bldg = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcBuilding", name="Bldg")
+    storey = ifcopenshell_api.run("root.create_entity", f, ifc_class="IfcBuildingStorey", name="L1")
+    storey.Elevation = 0.0
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=proj, products=[site])
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=site, products=[bldg])
+    ifcopenshell_api.run("aggregate.assign_object", f, relating_object=bldg, products=[storey])
+    storey_pl = _place_at(f, None, 0.0, 0.0, 0.0)
+    storey.ObjectPlacement = storey_pl
+
+    wall_gid = ifcopenshell.guid.new()
+    wall = f.createIfcWall(
+        wall_gid, owner_history, "W1", None, None,
+        _place_at(f, storey_pl, 0.0, 0.0, 0.0),
+        _create_box_extrusion(f, body_ctx, 5.0, 0.2, 3.0),
+        "W1",
+    )
+    _attach_qto(
+        f, owner_history, wall, "Qto_WallBaseQuantities",
+        volumes={"NetVolume": 5.0 * 0.2 * 3.0}, areas={"NetSideArea": 5.0 * 3.0}, lengths={"Length": 5.0},
+    )
+    ifcopenshell_api.run("spatial.assign_container", f, relating_structure=storey, products=[wall])
+
+    # Attach non-element QTOs to IfcOpeningElement and IfcBuildingStorey
+    opening = f.createIfcOpeningElement(
+        ifcopenshell.guid.new(), owner_history, "OP1", None, None,
+        _place_at(f, storey_pl, 1.0, 0.0, 0.0),
+        _create_box_extrusion(f, body_ctx, 1.0, 0.2, 2.0),
+        "OP1", "OPENING",
+    )
+    f.createIfcRelVoidsElement(ifcopenshell.guid.new(), owner_history, None, None, wall, opening)
+    _attach_qto(f, owner_history, opening, "Qto_OpeningElementBaseQuantities", areas={"Area": 2.0})
+    _attach_qto(f, owner_history, storey, "Qto_BuildingStoreyBaseQuantities", areas={"NetFloorArea": 20.0})
+
+    ifc_path = tmp_path / "skip_non_elem.ifc"
+    f.write(str(ifc_path))
+
+    # Default exclude_non_element_qto=True excludes opening and storey
+    counts = count_ifc_qto_elements(ifc_path)
+    assert counts["element_count"] == 1
+    assert len(extract_ifc_embedded_qto(ifc_path)) == 1
+    assert len(extract_ifc_embedded_qto(ifc_path, exclude_non_element_qto=False)) == 3
+
+    manifest = {
+        "schema_version": "2.0.0",
+        "project": {"id": "SKIP", "name": "SkipNonElem"},
+        "spatial_structure": {"storeys": [{"id": "L1", "name": "L1", "elevation": 0.0, "height": 3.0}]},
+        "materials": [{"id": "CONC", "name": "Concrete", "category": "concrete"}],
+        "grids": {"axes_x": {"1": 0.0, "2": 5.0}, "axes_y": {"A": 0.0, "B": 4.0}},
+        "elements": [
+            {
+                "class": "IfcWall",
+                "tag": "W1",
+                "global_id": wall_gid,
+                "material": "CONC",
+                "thickness": 0.2,
+                "height": 3.0,
+                "placement": {"from_grid": ["1", "A"], "to_grid": ["2", "A"], "storey": "L1"},
+            }
+        ],
+    }
+    manifest_path = tmp_path / "skip_non_elem.debim"
+    manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+
+    report = compare_qto_parity(ifc_path, manifest_path, rel_tol=0.05)
+    assert report.counts_by_status == {"MATCH": 1, "QTO_DIFF": 0, "NO_QTO_IN_IFC": 0, "LOST_IN_QTO": 0}
+    assert report.skipped_non_element_qto == {"IfcOpeningElement": 1, "IfcBuildingStorey": 1}
+    assert report.to_dict()["summary"]["skipped_non_element_qto"] == {
+        "IfcOpeningElement": 1,
+        "IfcBuildingStorey": 1,
+    }
+
+
+def test_railing_and_roof_skylight_qto_cli(tmp_path: Path) -> None:
+    """IfcRailing and IfcRoof.children skylights appear in debim qto output."""
+    import json
+    import subprocess
+    from debim.qto_parity import _default_rust_bin
+
+    rust_bin = _default_rust_bin()
+    if not rust_bin.exists():
+        pytest.skip("debim Rust CLI binary not built")
+
+    manifest_path = tmp_path / "railing_skylight.debim"
+    manifest_path.write_text(
+        """
+schema: "2.0.0"
+project: { id: "RS", name: "Railing & Skylight" }
+spatial_structure:
+  storeys:
+    - { id: "L1", name: "Ground", elevation: 0.0, height: 3.0 }
+grids:
+  axes_x: { "1": 0.0, "2": 5.0 }
+  axes_y: { "A": 0.0, "B": 4.0 }
+materials:
+  - { id: "STEEL", name: "Steel", category: steel }
+elements:
+  - class: IfcRailing
+    tag: RL_1
+    material: STEEL
+    height: 1.0
+    placement: { from_grid: ["1", "A"], to_grid: ["2", "A"], storey: L1 }
+  - class: IfcRoof
+    tag: ROOF_1
+    material: STEEL
+    pitch_deg: 0.0
+    placement:
+      boundary: [["1", "A"], ["2", "A"], ["2", "B"], ["1", "B"]]
+      storey: L1
+    children:
+      - class: IfcWindow
+        tag: SKYLIGHT_1
+        width: 1.2
+        height: 1.0
+""".strip(),
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        [str(rust_bin), "qto", "-m", str(manifest_path), "--format", "json"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    items = {it["tag"]: it for it in json.loads(proc.stdout)["items"]}
+    assert items["RL_1"]["class"] == "IfcRailing"
+    assert items["RL_1"]["length_m"] == pytest.approx(5.0)
+    assert items["RL_1"]["net_area_m2"] == pytest.approx(5.0)
+    assert items["SKYLIGHT_1"]["class"] == "IfcWindow"
+    assert items["SKYLIGHT_1"]["net_area_m2"] == pytest.approx(1.2)

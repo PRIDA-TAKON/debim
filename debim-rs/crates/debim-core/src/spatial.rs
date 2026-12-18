@@ -310,6 +310,8 @@ pub struct ResolvedStairFlight {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ResolvedRailing {
     pub tag: String,
+    #[serde(default)]
+    pub storey: String,
     pub predefined_type: String,
     pub height: f64,
     pub posts: Vec<([f64; 3], [f64; 3])>,
@@ -1667,13 +1669,25 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         None => (0.0, None),
                     };
 
+                    let roof_tag = tag.clone();
+                    let roof_elev = storey_elev + placement.offset_z;
+                    let roof_thickness = elem.thickness.unwrap_or(0.15);
+                    let boundary_centroid = if boundary.is_empty() {
+                        [0.0, 0.0]
+                    } else {
+                        let n = boundary.len() as f64;
+                        let sx: f64 = boundary.iter().map(|p| p[0]).sum();
+                        let sy: f64 = boundary.iter().map(|p| p[1]).sum();
+                        [sx / n, sy / n]
+                    };
+
                     resolved.roofs.push(ResolvedRoof {
                         tag,
                         storey: storey_id.to_string(),
                         roof_type: elem.roof_type.clone().unwrap_or_else(|| "GABLE".to_string()),
                         pitch_deg,
-                        boundary,
-                        elevation: storey_elev + placement.offset_z,
+                        boundary: boundary.clone(),
+                        elevation: roof_elev,
                         projected_area: proj_area,
                         actual_area,
                         material,
@@ -1681,6 +1695,64 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         overhang_edges,
                         ridge_orientation: placement.ridge_orientation.clone(),
                     });
+
+                    for (cidx, child) in elem.children.iter().enumerate() {
+                        if matches!(child.class.as_str(), "IfcDoor" | "IfcWindow") {
+                            let ctag = child
+                                .tag
+                                .clone()
+                                .unwrap_or_else(|| format!("{}-{}", child.class, cidx + 1));
+                            let w = child
+                                .overall_width
+                                .or(child.width)
+                                .or_else(|| child.dimensions.as_ref().and_then(|d| d.width))
+                                .unwrap_or(0.9);
+                            let h = child
+                                .overall_height
+                                .or(child.height)
+                                .or_else(|| child.dimensions.as_ref().and_then(|d| d.height))
+                                .unwrap_or(if child.class == "IfcWindow" { 1.2 } else { 2.1 });
+                            let sill = child.sill_height.unwrap_or(0.0);
+                            let mut ox = boundary_centroid[0] + child.offset_distance.unwrap_or(0.0);
+                            let mut oy = boundary_centroid[1];
+                            let mut oz = roof_elev + sill;
+                            let mut rot_deg = 0.0;
+                            if let Some(cp) = &child.placement {
+                                rot_deg = cp.rotation_deg;
+                                if let Some(pos) = &cp.position {
+                                    ox = pos.first().copied().unwrap_or(ox);
+                                    oy = pos.get(1).copied().unwrap_or(oy);
+                                    if let Some(pz) = pos.get(2).copied() {
+                                        oz = storey_elev + pz + sill;
+                                    } else {
+                                        oz = roof_elev + cp.offset_z + sill;
+                                    }
+                                } else if let Some(g) = &cp.grid {
+                                    let xy = resolve_point2d(g, &manifest.grids);
+                                    ox = xy[0] + cp.offset_x;
+                                    oy = xy[1] + cp.offset_y;
+                                    oz = roof_elev + cp.offset_z + sill;
+                                } else {
+                                    oz = roof_elev + cp.offset_z + sill;
+                                }
+                            }
+                            resolved.openings.push(ResolvedOpening {
+                                tag: ctag,
+                                class: child.class.clone(),
+                                storey: storey_id.to_string(),
+                                host_wall: Some(roof_tag.clone()),
+                                width: w,
+                                height: h,
+                                sill_height: sill,
+                                area: w * h,
+                                position: [ox, oy, oz],
+                                thickness: roof_thickness,
+                                rotation_deg: rot_deg,
+                                frame_width: child.frame_width.unwrap_or(0.05),
+                                operation_type: child.operation_type.clone(),
+                            });
+                        }
+                    }
                 }
             }
             "IfcStair" => {
@@ -1966,6 +2038,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
 
                     Some(ResolvedRailing {
                         tag: format!("{}-Railing", tag),
+                        storey: storey_id.to_string(),
                         predefined_type: rtype,
                         height: rh,
                         posts,
@@ -2045,6 +2118,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     let (posts, rails) = resolve_railing_posts_and_rails(&waypoints, rh, post_sp);
                     resolved.railings.push(ResolvedRailing {
                         tag,
+                        storey: storey_id.to_string(),
                         predefined_type: predefined,
                         height: rh,
                         posts,
@@ -2318,7 +2392,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     operation_type: elem.operation_type.clone(),
                 });
             }
-            "IfcPipeSegment" | "IfcDuctSegment" => {
+            "IfcPipeSegment" | "IfcDuctSegment" | "IfcCableCarrierSegment" => {
                 let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
                 let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
                 let mut waypoints: Vec<[f64; 3]> = Vec::new();
@@ -2391,22 +2465,33 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     })
                     .sum();
                 let is_duct = elem.class == "IfcDuctSegment";
+                let is_cable = elem.class == "IfcCableCarrierSegment";
+                let is_rect_mep = is_duct || is_cable;
                 let sys_type = elem
                     .system_type
                     .clone()
-                    .unwrap_or_else(|| if is_duct { "EXHAUST_AIR" } else { "COLD_WATER" }.to_string());
+                    .unwrap_or_else(|| {
+                        if is_duct {
+                            "EXHAUST_AIR"
+                        } else if is_cable {
+                            "ELECTRICAL"
+                        } else {
+                            "COLD_WATER"
+                        }
+                        .to_string()
+                    });
                 let diam = elem
                     .nominal_diameter
                     .or_else(|| elem.profile.as_ref().and_then(|pr| pr.diameter))
-                    .unwrap_or(if is_duct { 0.0 } else { 0.05 });
-                let duct_w = if is_duct {
+                    .unwrap_or(if is_rect_mep { 0.0 } else { 0.05 });
+                let duct_w = if is_rect_mep {
                     elem.width
                         .or_else(|| elem.dimensions.as_ref().and_then(|d| d.width))
                         .or_else(|| elem.profile.as_ref().and_then(|pr| pr.width))
                 } else {
                     None
                 };
-                let duct_h = if is_duct {
+                let duct_h = if is_rect_mep {
                     elem.height
                         .or_else(|| elem.dimensions.as_ref().and_then(|d| d.height))
                         .or_else(|| elem.profile.as_ref().and_then(|pr| pr.depth))

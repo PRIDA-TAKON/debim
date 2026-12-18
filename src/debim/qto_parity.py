@@ -27,6 +27,67 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from debim.mesh_parity import _extract_manifest_global_ids
 
 
+_NON_ELEMENT_QTO_CLASSES: Set[str] = {
+    "IfcFeatureElementSubtraction",
+    "IfcOpeningElement",
+    "IfcOpeningStandardCase",
+    "IfcVoidingFeature",
+    "IfcProjectionElement",
+    "IfcSite",
+    "IfcBuilding",
+    "IfcBuildingStorey",
+    "IfcProject",
+    "IfcTypeObject",
+    "IfcTypeProduct",
+    "IfcElementType",
+    "IfcAnnotation",
+    "IfcGrid",
+    "IfcPort",
+    "IfcDistributionPort",
+    "IfcVirtualElement",
+}
+
+
+def _is_non_element_qto_class(cls_name: Optional[str]) -> bool:
+    """Return True if ``cls_name`` is a non-element IFC class whose QTO is excluded."""
+    if not cls_name:
+        return False
+    if cls_name in _NON_ELEMENT_QTO_CLASSES:
+        return True
+    if cls_name.startswith("Ifc") and cls_name.endswith("Type"):
+        return True
+    return False
+
+
+def _is_non_element_qto_obj(obj: Any) -> bool:
+    """Return True if ``obj`` is a non-element IFC object (opening, spatial container, type, etc.)."""
+    if obj is None:
+        return False
+    is_a = getattr(obj, "is_a", None)
+    if callable(is_a):
+        try:
+            for base in (
+                "IfcFeatureElementSubtraction",
+                "IfcProjectionElement",
+                "IfcSite",
+                "IfcBuilding",
+                "IfcBuildingStorey",
+                "IfcProject",
+                "IfcTypeObject",
+                "IfcAnnotation",
+                "IfcGrid",
+                "IfcPort",
+                "IfcVirtualElement",
+            ):
+                if obj.is_a(base):
+                    return True
+            cls_name = obj.is_a()
+        except Exception:
+            cls_name = None
+        return _is_non_element_qto_class(cls_name)
+    return _is_non_element_qto_class(getattr(obj, "ifc_class", None))
+
+
 _VOLUMETRIC_CLASSES: Set[str] = {
     "IFCCOLUMN",
     "IFCBEAM",
@@ -145,6 +206,7 @@ class QtoParityReport:
     total_debim_volume_m3: float = 0.0
     total_ifc_area_m2: float = 0.0
     total_debim_area_m2: float = 0.0
+    skipped_non_element_qto: Dict[str, int] = field(default_factory=dict)
 
     @property
     def counts_by_status(self) -> Dict[str, int]:
@@ -160,6 +222,7 @@ class QtoParityReport:
                 "rel_tol": self.rel_tol,
                 "compute_mesh_gt": self.compute_mesh_gt,
                 "status_counts": self.counts_by_status,
+                "skipped_non_element_qto": dict(self.skipped_non_element_qto),
                 "total_ifc_volume_m3": round(self.total_ifc_volume_m3, 6),
                 "total_debim_volume_m3": round(self.total_debim_volume_m3, 6),
                 "total_ifc_area_m2": round(self.total_ifc_area_m2, 6),
@@ -223,7 +286,11 @@ def _element_tag_from_ifc(elem: Any) -> str:
     return f"{elem.is_a()}_{elem.id()}"
 
 
-def count_ifc_qto_elements(ifc_path: Path) -> Dict[str, Any]:
+def count_ifc_qto_elements(
+    ifc_path: Path,
+    *,
+    exclude_non_element_qto: bool = True,
+) -> Dict[str, Any]:
     """
     Fast scan of an IFC file to check whether it contains embedded
     ``IfcElementQuantity`` (``Qto_*``) sets and how many elements have them.
@@ -244,6 +311,13 @@ def count_ifc_qto_elements(ifc_path: Path) -> Dict[str, Any]:
         prop_def = getattr(rel, "RelatingPropertyDefinition", None)
         if prop_def is None or not prop_def.is_a("IfcElementQuantity"):
             continue
+        related = [
+            obj
+            for obj in (getattr(rel, "RelatedObjects", None) or ())
+            if not (exclude_non_element_qto and _is_non_element_qto_obj(obj))
+        ]
+        if not related:
+            continue
         qto_set_count += 1
         set_name = getattr(prop_def, "Name", None) or "UnnamedQto"
         qto_sets[set_name] = qto_sets.get(set_name, 0) + 1
@@ -259,7 +333,7 @@ def count_ifc_qto_elements(ifc_path: Path) -> Dict[str, Any]:
             elif q.is_a("IfcQuantityLength") and getattr(q, "LengthValue", None) is not None:
                 has_len = True
 
-        for obj in getattr(rel, "RelatedObjects", None) or ():
+        for obj in related:
             gid = getattr(obj, "GlobalId", None)
             if not gid:
                 continue
@@ -283,7 +357,11 @@ def count_ifc_qto_elements(ifc_path: Path) -> Dict[str, Any]:
     }
 
 
-def extract_ifc_embedded_qto(ifc_path: Path) -> Dict[str, IfcElementQto]:
+def extract_ifc_embedded_qto(
+    ifc_path: Path,
+    *,
+    exclude_non_element_qto: bool = True,
+) -> Dict[str, IfcElementQto]:
     """
     Scan ``IfcRelDefinesByProperties`` -> ``IfcElementQuantity`` in ``ifc_path``
     and return a mapping of ``GlobalId`` -> :class:`IfcElementQto`.
@@ -332,6 +410,8 @@ def extract_ifc_embedded_qto(ifc_path: Path) -> Dict[str, IfcElementQto]:
             continue
 
         for obj in getattr(rel, "RelatedObjects", None) or ():
+            if exclude_non_element_qto and _is_non_element_qto_obj(obj):
+                continue
             gid = getattr(obj, "GlobalId", None)
             if not gid:
                 continue
@@ -677,7 +757,7 @@ def compare_qto_parity(
     orig_ifc_path = Path(orig_ifc_path)
     manifest_path = Path(manifest_path)
 
-    ifc_qto_by_gid = extract_ifc_embedded_qto(orig_ifc_path)
+    ifc_qto_by_gid = extract_ifc_embedded_qto(orig_ifc_path, exclude_non_element_qto=False)
     debim_items = extract_debim_qto(manifest_path, rust_bin=rust_bin)
 
     if compute_mesh_gt:
@@ -689,7 +769,7 @@ def compare_qto_parity(
         geom_settings.set(geom_settings.USE_WORLD_COORDS, True)
 
         for prod in ifc_file.by_type("IfcProduct"):
-            if prod.is_a("IfcSite") or prod.is_a("IfcBuilding") or prod.is_a("IfcBuildingStorey"):
+            if _is_non_element_qto_obj(prod):
                 continue
             if getattr(prod, "Representation", None) is None:
                 continue
@@ -718,20 +798,30 @@ def compare_qto_parity(
             gid_to_debim_idx[d_item.global_id] = idx
         tag_to_debim_indices.setdefault(d_item.tag, []).append(idx)
 
-    # First pass: strictly match by GlobalId 1-to-1 so duplicate tags never steal a GlobalId match
+    report = QtoParityReport(rel_tol=rel_tol, compute_mesh_gt=compute_mesh_gt)
+
+    # Partition out non-element QTOs (e.g. IfcOpeningElement, IfcBuildingStorey, IfcTypeObject)
     sorted_ifc = sorted(ifc_qto_by_gid.items(), key=lambda kv: (kv[1].tag, kv[0]))
+    element_ifc_items: List[Tuple[str, IfcElementQto]] = []
+    for gid, orig in sorted_ifc:
+        if _is_non_element_qto_class(orig.ifc_class):
+            report.skipped_non_element_qto[orig.ifc_class] = (
+                report.skipped_non_element_qto.get(orig.ifc_class, 0) + 1
+            )
+            continue
+        element_ifc_items.append((gid, orig))
+
+    # First pass: strictly match by GlobalId 1-to-1 so duplicate tags never steal a GlobalId match
     gid_matched_idx: Dict[str, int] = {}
     claimed_indices: Set[int] = set()
-    for gid, _orig in sorted_ifc:
+    for gid, _orig in element_ifc_items:
         cand_idx = gid_to_debim_idx.get(gid)
         if cand_idx is not None and cand_idx not in claimed_indices:
             gid_matched_idx[gid] = cand_idx
             claimed_indices.add(cand_idx)
 
-    report = QtoParityReport(rel_tol=rel_tol, compute_mesh_gt=compute_mesh_gt)
-
     # Second pass: resolve remaining by tag fallback and compute parity
-    for gid, orig in sorted_ifc:
+    for gid, orig in element_ifc_items:
         matched_idx = gid_matched_idx.get(gid)
         if matched_idx is None:
             orig_cls = orig.ifc_class.upper()

@@ -852,7 +852,8 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
 
     // 5b-bis. Railings
     for rail in &resolved.railings {
-        emit_railing(&mut out, &mut id, next_guid(), rail, default_storey_id, &mut storey_elements);
+        let sid = storey_id_map.get(&rail.storey).copied().unwrap_or(default_storey_id);
+        emit_railing(&mut out, &mut id, next_guid(), rail, sid, &mut storey_elements);
     }
 
     // 5c. Furniture
@@ -1094,11 +1095,12 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
             vec![pipe.start_point, pipe.end_point]
         };
         let is_duct = pipe.class == "IfcDuctSegment";
-        let segs: Vec<([f64; 3], [f64; 3], f64, f64, bool)> = if is_duct
+        let is_cable = pipe.class == "IfcCableCarrierSegment";
+        let segs: Vec<([f64; 3], [f64; 3], f64, f64, bool)> = if (is_duct || is_cable)
             && (pipe.width.is_some() || pipe.height.is_some() || pipe.nominal_diameter <= 0.0)
         {
             let w = pipe.width.unwrap_or(0.30).max(0.02);
-            let h = pipe.height.unwrap_or(0.20).max(0.02);
+            let h = pipe.height.unwrap_or(if is_cable { 0.05 } else { 0.20 }).max(0.02);
             pts.windows(2).map(|pt| (pt[0], pt[1], w, h, false)).collect()
         } else {
             let radius = pipe.nominal_diameter.max(0.02) * 0.5;
@@ -1107,7 +1109,13 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         let (loc, prod_shape) = write_segment_solids(&mut out, &mut id, pts[0], &segs);
         let pipe_id = id; id += 1;
         let tag = escape_step_str(&pipe.tag);
-        let ifc_entity = if is_duct { "IFCDUCTSEGMENT" } else { "IFCPIPESEGMENT" };
+        let ifc_entity = if is_duct {
+            "IFCDUCTSEGMENT"
+        } else if is_cable {
+            "IFCCABLECARRIERSEGMENT"
+        } else {
+            "IFCPIPESEGMENT"
+        };
         let _ = writeln!(
             out,
             "#{}={}('{}',#{},'{}',$,$,#{},#{},'{}',.RIGIDSEGMENT.);",

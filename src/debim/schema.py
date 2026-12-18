@@ -28,6 +28,11 @@ class Units(BaseModel):
     volume: str = "CUBIC_METER"
 
 
+class BaseElement(BaseModel):
+    """Base model for typed IFC elements, preserving optional GlobalId."""
+    global_id: Optional[str] = None
+
+
 class RevisionEntry(BaseModel):
     no: str
     date: str
@@ -86,7 +91,7 @@ class MarineFacilityPlacement(BaseModel):
     boundary: Optional[List[Tuple[float, float]]] = None
 
 
-class IfcMarineFacility(BaseModel):
+class IfcMarineFacility(BaseElement):
     class_: Literal["IfcMarineFacility"] = Field(alias="class", default="IfcMarineFacility")
     tag: str
     name: Optional[str] = None
@@ -746,7 +751,7 @@ class ColumnReinforcement(BaseModel):
     stirrups: Optional[str] = None
 
 
-class IfcColumn(BaseModel):
+class IfcColumn(BaseElement):
     """
     Deterministic Column Element.
 
@@ -833,7 +838,7 @@ class FootingSubstructureConfig(BaseModel):
     excavation_working_space: float = 0.14
 
 
-class IfcFooting(BaseModel):
+class IfcFooting(BaseElement):
     class_: Literal["IfcFooting"] = Field(alias="class", default="IfcFooting")
     tag: str
     material: str
@@ -913,7 +918,7 @@ class BeamReinforcement(BaseModel):
     stirrups: Optional[str] = None
 
 
-class IfcBeam(BaseModel):
+class IfcBeam(BaseElement):
     """
     Deterministic Beam Element.
 
@@ -935,7 +940,7 @@ class IfcBeam(BaseModel):
     layer: Optional[str] = None
 
 
-class IfcMember(BaseModel):
+class IfcMember(BaseElement):
     """
     Deterministic Member Element (Structural Bracing, Truss Member, Rafter, Purlin).
 
@@ -1100,7 +1105,7 @@ def _normalize_opening_data(data: Any) -> Any:
     return data
 
 
-class IfcDoor(BaseModel):
+class IfcDoor(BaseElement):
     class_: Literal["IfcDoor"] = Field(alias="class", default="IfcDoor")
     tag: str
     material: Optional[str] = None
@@ -1130,7 +1135,7 @@ class IfcDoor(BaseModel):
         return self
 
 
-class IfcWindow(BaseModel):
+class IfcWindow(BaseElement):
     class_: Literal["IfcWindow"] = Field(alias="class", default="IfcWindow")
     tag: str
     material: Optional[str] = None
@@ -1227,7 +1232,7 @@ class WallLayer(BaseModel):
     unit_cost_ref: Optional[str] = None
 
 
-class IfcWall(BaseModel):
+class IfcWall(BaseElement):
     """
     Deterministic Wall Element.
 
@@ -1354,7 +1359,7 @@ class SlabFinishesConfig(BaseModel):
     sand_thickness: float = 0.10
 
 
-class IfcSlab(BaseModel):
+class IfcSlab(BaseElement):
     """
     Deterministic Slab Element.
 
@@ -1455,7 +1460,7 @@ class SpacePlacement(BaseModel):
         return v
 
 
-class IfcSpace(BaseModel):
+class IfcSpace(BaseElement):
     """
     Deterministic Space Element.
 
@@ -1646,7 +1651,7 @@ class StairReinforcement(BaseModel):
         return data
 
 
-class IfcStair(BaseModel):
+class IfcStair(BaseElement):
     class_: Literal["IfcStair"] = Field(alias="class", default="IfcStair")
     tag: str
     material: str
@@ -1707,7 +1712,7 @@ class IfcStair(BaseModel):
         return data
 
 
-class IfcStairFlight(BaseModel):
+class IfcStairFlight(BaseElement):
     class_: Literal["IfcStairFlight"] = Field(alias="class", default="IfcStairFlight")
     tag: str
     material: str
@@ -1756,7 +1761,7 @@ class RampPlacement(BaseModel):
         return v
 
 
-class IfcRamp(BaseModel):
+class IfcRamp(BaseElement):
     class_: Literal["IfcRamp"] = Field(alias="class", default="IfcRamp")
     tag: str
     material: str
@@ -1832,7 +1837,7 @@ class RailingPlacement(BaseModel):
         return v
 
 
-class IfcRailing(BaseModel):
+class IfcRailing(BaseElement):
     class_: Literal["IfcRailing"] = Field(alias="class", default="IfcRailing")
     tag: str
     material: Optional[str] = None
@@ -1881,7 +1886,7 @@ class CurtainWallPlacement(BaseModel):
         return self
 
 
-class IfcCurtainWall(BaseModel):
+class IfcCurtainWall(BaseElement):
     class_: Literal["IfcCurtainWall"] = Field(alias="class", default="IfcCurtainWall")
     tag: str
     material: str  # Glass material or primary facade material
@@ -1937,7 +1942,7 @@ class PlatePlacement(BaseModel):
         return v
 
 
-class IfcPlate(BaseModel):
+class IfcPlate(BaseElement):
     class_: Literal["IfcPlate"] = Field(alias="class", default="IfcPlate")
     tag: str
     material: str
@@ -2020,7 +2025,7 @@ class FurniturePlacement(BaseModel):
         return self
 
 
-class IfcFurniture(BaseModel):
+class IfcFurniture(BaseElement):
     """
     Deterministic Furniture Element.
 
@@ -2065,7 +2070,7 @@ class CustomElementPlacement(BaseModel):
         return v
 
 
-class IfcCustomElement(BaseModel):
+class IfcCustomElement(BaseElement):
     class_: Literal["IfcCustomElement"] = Field(alias="class", default="IfcCustomElement")
     tag: str
     name: str
@@ -2204,7 +2209,7 @@ class ProxyPlacement(BaseModel):
         return v
 
 
-class IfcBuildingElementProxy(BaseModel):
+class IfcBuildingElementProxy(BaseElement):
     model_config = ConfigDict(populate_by_name=True)
 
     class_: str = Field(alias="class", default="IfcBuildingElementProxy")
@@ -2288,7 +2293,7 @@ class ChimneyPlacement(BaseModel):
         return v
 
 
-class IfcChimney(BaseModel):
+class IfcChimney(BaseElement):
     class_: Literal["IfcChimney"] = Field(alias="class", default="IfcChimney")
     tag: str
     name: Optional[str] = None
@@ -2440,7 +2445,7 @@ class RoofFramingConfig(BaseModel):
         return self
 
 
-class IfcRoof(BaseModel):
+class IfcRoof(BaseElement):
     class_: Literal["IfcRoof"] = Field(alias="class", default="IfcRoof")
     tag: str
     material: str
@@ -2577,7 +2582,7 @@ PipeSegmentType = Literal[
 ]
 
 
-class IfcPipeSegment(BaseModel):
+class IfcPipeSegment(BaseElement):
     class_: Literal["IfcPipeSegment"] = Field(alias="class", default="IfcPipeSegment")
     tag: str
     system_type: PipeSystemType = "COLD_WATER"
@@ -2589,7 +2594,7 @@ class IfcPipeSegment(BaseModel):
     layer: Optional[str] = None
 
 
-class IfcCableCarrierSegment(BaseModel):
+class IfcCableCarrierSegment(BaseElement):
     class_: Literal["IfcCableCarrierSegment"] = Field(alias="class", default="IfcCableCarrierSegment")
     tag: str
     system_type: ElectricalSystemType = "LIGHTING"
@@ -2656,7 +2661,7 @@ class TerminalPlacement(BaseModel):
         return self
 
 
-class IfcSanitaryTerminal(BaseModel):
+class IfcSanitaryTerminal(BaseElement):
     class_: Literal["IfcSanitaryTerminal"] = Field(alias="class", default="IfcSanitaryTerminal")
     tag: str
     terminal_type: SanitaryTerminalType = "WATER_CLOSET"
@@ -2696,7 +2701,7 @@ class IfcSanitaryTerminal(BaseModel):
         return self
 
 
-class IfcWasteTerminal(BaseModel):
+class IfcWasteTerminal(BaseElement):
     class_: Literal["IfcWasteTerminal"] = Field(alias="class", default="IfcWasteTerminal")
     tag: str
     terminal_type: WasteTerminalType = "FLOORDRAIN"
@@ -2730,7 +2735,7 @@ class IfcWasteTerminal(BaseModel):
         return self
 
 
-class IfcDistributionBoard(BaseModel):
+class IfcDistributionBoard(BaseElement):
     model_config = ConfigDict(populate_by_name=True)
 
     class_: Literal["IfcDistributionBoard"] = Field(
@@ -2779,7 +2784,7 @@ class IfcElectricDistributionBoard(IfcDistributionBoard):
     )
 
 
-class IfcLightFixture(BaseModel):
+class IfcLightFixture(BaseElement):
     class_: Literal["IfcLightFixture"] = Field(alias="class", default="IfcLightFixture")
     tag: str
     fixture_type: LightFixtureType = "DOWNLIGHT"
@@ -2819,7 +2824,7 @@ class IfcLightFixture(BaseModel):
         return self
 
 
-class IfcSwitchingDevice(BaseModel):
+class IfcSwitchingDevice(BaseElement):
     class_: Literal["IfcSwitchingDevice"] = Field(alias="class", default="IfcSwitchingDevice")
     tag: str
     switch_type: SwitchType = "ONE_WAY"
@@ -2839,7 +2844,7 @@ class IfcSwitchingDevice(BaseModel):
         return self
 
 
-class IfcOutlet(BaseModel):
+class IfcOutlet(BaseElement):
     class_: Literal["IfcOutlet"] = Field(alias="class", default="IfcOutlet")
     tag: str
     outlet_type: OutletType = "DUPLEX_GROUNDED"
@@ -2868,7 +2873,7 @@ class IfcOutlet(BaseModel):
         return self
 
 
-class IfcDuctSegment(BaseModel):
+class IfcDuctSegment(BaseElement):
     class_: Literal["IfcDuctSegment"] = Field(alias="class", default="IfcDuctSegment")
     tag: str
     system_type: DuctSystemType = "EXHAUST_AIR"
@@ -2880,7 +2885,7 @@ class IfcDuctSegment(BaseModel):
     layer: Optional[str] = None
 
 
-class IfcAirTerminal(BaseModel):
+class IfcAirTerminal(BaseElement):
     class_: Literal["IfcAirTerminal"] = Field(alias="class", default="IfcAirTerminal")
     tag: str
     terminal_type: AirTerminalType = "DIFFUSER"
@@ -2936,7 +2941,7 @@ class IfcAirTerminal(BaseModel):
         return self
 
 
-class IfcDamper(BaseModel):
+class IfcDamper(BaseElement):
     class_: Literal["IfcDamper"] = Field(alias="class", default="IfcDamper")
     tag: str
     damper_type: DamperType = "VOLUME_CONTROL_DAMPER"
@@ -2977,7 +2982,7 @@ class IfcDamper(BaseModel):
         return self
 
 
-class IfcFlowController(BaseModel):
+class IfcFlowController(BaseElement):
     class_: Literal["IfcFlowController"] = Field(alias="class", default="IfcFlowController")
     tag: str
     controller_type: FlowControllerType = "AIR_CONTROLLER"
@@ -3006,7 +3011,7 @@ class IfcFlowController(BaseModel):
         return self
 
 
-class IfcUnitaryEquipment(BaseModel):
+class IfcUnitaryEquipment(BaseElement):
     class_: Literal["IfcUnitaryEquipment"] = Field(alias="class", default="IfcUnitaryEquipment")
     tag: str
     equipment_type: HvacEquipmentType = "AC_INDOOR_WALL"
@@ -3056,7 +3061,7 @@ class EnergyConversionPlacement(BaseModel):
         return v
 
 
-class IfcEnergyConversionDevice(BaseModel):
+class IfcEnergyConversionDevice(BaseElement):
     class_: Literal["IfcEnergyConversionDevice"] = Field(alias="class", default="IfcEnergyConversionDevice")
     tag: str
     name: Optional[str] = None
@@ -3103,7 +3108,7 @@ class FlowMovingPlacement(BaseModel):
         return v
 
 
-class IfcFlowMovingDevice(BaseModel):
+class IfcFlowMovingDevice(BaseElement):
     class_: Literal["IfcFlowMovingDevice"] = Field(alias="class", default="IfcFlowMovingDevice")
     tag: str
     name: Optional[str] = None
@@ -3136,7 +3141,7 @@ class CoveringPlacement(BaseModel):
         return v
 
 
-class IfcCovering(BaseModel):
+class IfcCovering(BaseElement):
     class_: Literal["IfcCovering"] = Field(alias="class", default="IfcCovering")
     tag: str
     covering_type: CoveringType = "CEILING"
@@ -3285,7 +3290,7 @@ class CorridorCrossSection(BaseModel):
         return v
 
 
-class IfcAlignment(BaseModel):
+class IfcAlignment(BaseElement):
     class_: Literal["IfcAlignment"] = Field(alias="class", default="IfcAlignment")
     tag: str
     name: Optional[str] = None
@@ -3322,7 +3327,7 @@ class RoadPlacement(BaseModel):
         return v
 
 
-class IfcRoad(BaseModel):
+class IfcRoad(BaseElement):
     class_: Literal["IfcRoad"] = Field(alias="class", default="IfcRoad")
     tag: str
     material: Optional[str] = None
@@ -3369,7 +3374,7 @@ class BridgePlacement(BaseModel):
         return v
 
 
-class IfcBridge(BaseModel):
+class IfcBridge(BaseElement):
     class_: Literal["IfcBridge"] = Field(alias="class", default="IfcBridge")
     tag: str
     material: Optional[str] = None
@@ -3435,7 +3440,7 @@ class RailwayPlacement(BaseModel):
         return v
 
 
-class IfcRailway(BaseModel):
+class IfcRailway(BaseElement):
     class_: Literal["IfcRailway"] = Field(alias="class", default="IfcRailway")
     tag: str
     name: Optional[str] = None
@@ -3445,7 +3450,7 @@ class IfcRailway(BaseModel):
     layer: Optional[str] = None
 
 
-class IfcRailwayPart(BaseModel):
+class IfcRailwayPart(BaseElement):
     class_: Literal["IfcRailwayPart"] = Field(alias="class", default="IfcRailwayPart")
     tag: str
     name: Optional[str] = None
@@ -3454,7 +3459,7 @@ class IfcRailwayPart(BaseModel):
     layer: Optional[str] = None
 
 
-class IfcTrackElement(BaseModel):
+class IfcTrackElement(BaseElement):
     class_: Literal["IfcTrackElement"] = Field(alias="class", default="IfcTrackElement")
     tag: str
     name: Optional[str] = None
@@ -3490,7 +3495,7 @@ class IfcBuiltSystem(BaseModel):
         return self
 
 
-class IfcBridgePart(BaseModel):
+class IfcBridgePart(BaseElement):
     class_: Literal["IfcBridgePart"] = Field(alias="class", default="IfcBridgePart")
     tag: str
     name: Optional[str] = None
@@ -3555,7 +3560,7 @@ class FacilityPartPlacement(BaseModel):
         return v
 
 
-class IfcFacilityPart(BaseModel):
+class IfcFacilityPart(BaseElement):
     class_: Literal["IfcFacilityPart"] = Field(alias="class", default="IfcFacilityPart")
     tag: str
     name: Optional[str] = None
@@ -3566,7 +3571,7 @@ class IfcFacilityPart(BaseModel):
     layer: Optional[str] = None
 
 
-class IfcRoadPart(BaseModel):
+class IfcRoadPart(BaseElement):
     class_: Literal["IfcRoadPart"] = Field(alias="class", default="IfcRoadPart")
     tag: str
     name: Optional[str] = None
@@ -3601,7 +3606,7 @@ class DiscreteAccessoryPlacement(BaseModel):
         return v
 
 
-class IfcDiscreteAccessory(BaseModel):
+class IfcDiscreteAccessory(BaseElement):
     class_: Literal["IfcDiscreteAccessory"] = Field(alias="class", default="IfcDiscreteAccessory")
     tag: str
     name: Optional[str] = None
@@ -3638,7 +3643,7 @@ class BearingPlacement(BaseModel):
         return v
 
 
-class IfcBearing(BaseModel):
+class IfcBearing(BaseElement):
     class_: Literal["IfcBearing"] = Field(alias="class", default="IfcBearing")
     tag: str
     material: Optional[str] = None
@@ -3678,7 +3683,7 @@ class MarinePartPlacement(BaseModel):
         return v
 
 
-class IfcMarinePart(BaseModel):
+class IfcMarinePart(BaseElement):
     class_: Literal["IfcMarinePart"] = Field(alias="class", default="IfcMarinePart")
     tag: str
     name: Optional[str] = None
@@ -3808,7 +3813,7 @@ class MooringDevicePlacement(BaseModel):
         return v
 
 
-class IfcMooringDevice(BaseModel):
+class IfcMooringDevice(BaseElement):
     class_: Literal["IfcMooringDevice"] = Field(alias="class", default="IfcMooringDevice")
     tag: str
     name: Optional[str] = None
@@ -3867,7 +3872,7 @@ class IfcMooringDevice(BaseModel):
         return data
 
 
-class IfcNavigationElement(BaseModel):
+class IfcNavigationElement(BaseElement):
     class_: Literal["IfcNavigationElement"] = Field(alias="class", default="IfcNavigationElement")
     tag: str
     name: Optional[str] = None
@@ -3914,7 +3919,7 @@ class PavementPlacement(BaseModel):
         return v
 
 
-class IfcPavement(BaseModel):
+class IfcPavement(BaseElement):
     class_: Literal["IfcPavement"] = Field(alias="class", default="IfcPavement")
     tag: str
     name: Optional[str] = None
@@ -3948,7 +3953,7 @@ class KerbPlacement(BaseModel):
         return v
 
 
-class IfcKerb(BaseModel):
+class IfcKerb(BaseElement):
     class_: Literal["IfcKerb"] = Field(alias="class", default="IfcKerb")
     tag: str
     name: Optional[str] = None
@@ -3980,7 +3985,7 @@ class ImpactProtectionPlacement(BaseModel):
         return v
 
 
-class IfcImpactProtectionDevice(BaseModel):
+class IfcImpactProtectionDevice(BaseElement):
     class_: Literal["IfcImpactProtectionDevice"] = Field(alias="class", default="IfcImpactProtectionDevice")
     tag: str
     name: Optional[str] = None
@@ -4009,7 +4014,7 @@ class DistributionChamberPlacement(BaseModel):
         return v
 
 
-class IfcDistributionChamberElement(BaseModel):
+class IfcDistributionChamberElement(BaseElement):
     class_: Literal["IfcDistributionChamberElement", "IfcDistributionChamber"] = Field(alias="class", default="IfcDistributionChamberElement")
     tag: str
     name: Optional[str] = None
@@ -4078,7 +4083,7 @@ class CulvertPlacement(BaseModel):
         return v
 
 
-class IfcDistributionFlowElement(BaseModel):
+class IfcDistributionFlowElement(BaseElement):
     class_: Literal["IfcDistributionFlowElement"] = Field(alias="class", default="IfcDistributionFlowElement")
     tag: str
     name: Optional[str] = None
@@ -4147,7 +4152,7 @@ class SlopeStabilizationConfig(BaseModel):
     hole_diameter: float = 0.10
 
 
-class IfcEarthworksElement(BaseModel):
+class IfcEarthworksElement(BaseElement):
     class_: Literal["IfcEarthworksElement"] = Field(alias="class", default="IfcEarthworksElement")
     tag: str
     predefined_type: EarthworksElementType = "RETAINING_STRUCTURE"
@@ -4173,7 +4178,7 @@ class IfcEarthworksElement(BaseModel):
         return self
 
 
-class IfcEarthworksCut(BaseModel):
+class IfcEarthworksCut(BaseElement):
     class_: Literal["IfcEarthworksCut"] = Field(alias="class", default="IfcEarthworksCut")
     tag: str
     predefined_type: EarthworksCutType = "CUT"
@@ -4187,7 +4192,7 @@ class IfcEarthworksCut(BaseModel):
     layer: Optional[str] = None
 
 
-class IfcEarthworksFill(BaseModel):
+class IfcEarthworksFill(BaseElement):
     class_: Literal["IfcEarthworksFill"] = Field(alias="class", default="IfcEarthworksFill")
     tag: str
     predefined_type: EarthworksFillType = "EMBANKMENT"
@@ -4204,7 +4209,7 @@ class IfcEarthworksFill(BaseModel):
     layer: Optional[str] = None
 
 
-class IfcGeotechnicalStratum(BaseModel):
+class IfcGeotechnicalStratum(BaseElement):
     class_: Literal["IfcGeotechnicalStratum"] = Field(alias="class", default="IfcGeotechnicalStratum")
     tag: str
     predefined_type: GeotechnicalStratumType = "SOLID"
@@ -4221,7 +4226,7 @@ class IfcGeotechnicalStratum(BaseModel):
     layer: Optional[str] = None
 
 
-class IfcSoil(BaseModel):
+class IfcSoil(BaseElement):
     class_: Literal["IfcSoil"] = Field(alias="class", default="IfcSoil")
     tag: str
     material: Optional[str] = None
@@ -4262,7 +4267,7 @@ class RetainingWallReinforcement(BaseModel):
     footing_mesh: Optional[str] = None  # e.g. "DB16 @ 0.15m"
 
 
-class IfcRetainingWall(BaseModel):
+class IfcRetainingWall(BaseElement):
     class_: Literal["IfcRetainingWall"] = Field(alias="class", default="IfcRetainingWall")
     tag: str
     material: str
