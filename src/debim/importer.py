@@ -1056,6 +1056,32 @@ def import_ifc_to_manifest(
     # 5. Elements extraction
     elements: List[Any] = []
     extracted_custom_ids = set()
+    used_tags: Set[str] = set()
+
+    def _unique_tag(base_tag: str, gid: str) -> str:
+        if base_tag not in used_tags:
+            used_tags.add(base_tag)
+            return base_tag
+        cand = f"{base_tag}-{gid[:8]}"
+        if cand not in used_tags:
+            used_tags.add(cand)
+            return cand
+        idx = 2
+        while f"{cand}-{idx}" in used_tags:
+            idx += 1
+        final = f"{cand}-{idx}"
+        used_tags.add(final)
+        return final
+
+    def _has_own_geometry(elem: Any) -> bool:
+        rep = getattr(elem, "Representation", None)
+        return bool(rep and getattr(rep, "Representations", None))
+
+    def _has_decomposed_children(elem: Any) -> bool:
+        for rel in getattr(elem, "IsDecomposedBy", None) or []:
+            if getattr(rel, "RelatedObjects", None):
+                return True
+        return False
 
     def safe_by_type(type_name: str) -> List[Any]:
         try:
@@ -1155,7 +1181,7 @@ def import_ifc_to_manifest(
 
         d_obj = IfcDoor(
             class_="IfcDoor",
-            tag=door.Name or f"DOOR-{door.GlobalId[:8]}",
+            tag=_unique_tag(door.Name or f"DOOR-{door.GlobalId[:8]}", door.GlobalId),
             dimensions=Dimensions(width=round(w, 3), height=round(h, 3)),
             offset_distance=round(offset, 2),
             operation_type=op_type_str,
@@ -1249,7 +1275,7 @@ def import_ifc_to_manifest(
 
         win_obj = IfcWindow(
             class_="IfcWindow",
-            tag=window.Name or f"WIN-{window.GlobalId[:8]}",
+            tag=_unique_tag(window.Name or f"WIN-{window.GlobalId[:8]}", window.GlobalId),
             dimensions=Dimensions(width=round(w, 3), height=round(h, 3)),
             offset_distance=round(offset, 2),
             sill_height=0.80,
@@ -1266,7 +1292,7 @@ def import_ifc_to_manifest(
     # 5.1 Extract Columns
     for col in ifc_file.by_type("IfcColumn"):
         extracted_custom_ids.add(col.GlobalId)
-        tag = col.Name or f"COL-{col.GlobalId[:8]}"
+        tag = _unique_tag(col.Name or f"COL-{col.GlobalId[:8]}", col.GlobalId)
         w, d = 0.3, 0.3
 
         ps = ifcopenshell.util.element.get_psets(col)
@@ -1328,7 +1354,7 @@ def import_ifc_to_manifest(
     # 5.2 Extract Beams
     for idx, beam in enumerate(ifc_file.by_type("IfcBeam")):
         extracted_custom_ids.add(beam.GlobalId)
-        tag = beam.Name or f"BEAM-{beam.GlobalId[:8]}"
+        tag = _unique_tag(beam.Name or f"BEAM-{beam.GlobalId[:8]}", beam.GlobalId)
         w, d = 0.2, 0.4
         ps = ifcopenshell.util.element.get_psets(beam)
         dims = ps.get("Dimensions", {}) or ps.get("PSet_Revit_Dimensions", {}) or ps.get("Qto_BeamBaseQuantities", {})
@@ -1470,7 +1496,7 @@ def import_ifc_to_manifest(
     # 5.3 Extract Walls (IfcWall and IfcWallStandardCase)
     for idx, wall in enumerate(ifc_file.by_type("IfcWall")):
         extracted_custom_ids.add(wall.GlobalId)
-        tag = wall.Name or f"WALL-{wall.GlobalId[:8]}"
+        tag = _unique_tag(wall.Name or f"WALL-{wall.GlobalId[:8]}", wall.GlobalId)
         th = 0.15
         h = 2.8
 
@@ -1574,7 +1600,7 @@ def import_ifc_to_manifest(
     # 5.4 Extract Slabs (IfcSlab)
     for idx, slab in enumerate(ifc_file.by_type("IfcSlab")):
         extracted_custom_ids.add(slab.GlobalId)
-        tag = slab.Name or f"SLAB-{slab.GlobalId[:8]}"
+        tag = _unique_tag(slab.Name or f"SLAB-{slab.GlobalId[:8]}", slab.GlobalId)
         th = 0.15
         ps = ifcopenshell.util.element.get_psets(slab)
         dims = ps.get("PSet_Revit_Dimensions", {}) or ps.get("Dimensions", {})
@@ -1658,7 +1684,7 @@ def import_ifc_to_manifest(
     # 5.5 Extract Footings
     for idx, footing in enumerate(ifc_file.by_type("IfcFooting")):
         extracted_custom_ids.add(footing.GlobalId)
-        tag = footing.Name or f"F2-{idx + 1:02d}"
+        tag = _unique_tag(footing.Name or f"F2-{idx + 1:02d}", footing.GlobalId)
         st_id = get_elem_storey(footing)
         placement, dims = extract_custom_placement_and_dims(footing, st_id)
         elements.append(
@@ -1667,7 +1693,7 @@ def import_ifc_to_manifest(
                     "class": "IfcCustomElement",
                     "tag": tag,
                     "name": tag,
-                    "source": f"ifc/{footing.is_a()}/{tag}",
+                    "source": f"ifc/{footing.is_a()}/{tag}#{footing.GlobalId}",
                     "placement": placement,
                     "dimensions": dims,
                     "layer": "structure/footings",
@@ -1678,7 +1704,7 @@ def import_ifc_to_manifest(
     # 5.6 Extract Roofs (IfcRoof)
     for idx, roof in enumerate(ifc_file.by_type("IfcRoof")):
         extracted_custom_ids.add(roof.GlobalId)
-        tag = roof.Name or f"ROOF-{roof.GlobalId[:8]}"
+        tag = _unique_tag(roof.Name or f"ROOF-{roof.GlobalId[:8]}", roof.GlobalId)
         st_id = get_elem_storey(roof)
         ps = ifcopenshell.util.element.get_psets(roof)
 
@@ -1756,7 +1782,7 @@ def import_ifc_to_manifest(
     # 5.6.1 Extract Spaces (IfcSpace)
     for space in ifc_file.by_type("IfcSpace"):
         extracted_custom_ids.add(space.GlobalId)
-        tag = space.Name or f"SPACE-{space.GlobalId[:8]}"
+        tag = _unique_tag(space.Name or f"SPACE-{space.GlobalId[:8]}", space.GlobalId)
         st_id = get_elem_storey(space)
         st_elev = storey_elevation_by_id.get(st_id, 0.0)
 
@@ -1814,7 +1840,7 @@ def import_ifc_to_manifest(
     # 5.7 Extract Coverings (IfcCovering / Ceilings)
     for cov in ifc_file.by_type("IfcCovering"):
         extracted_custom_ids.add(cov.GlobalId)
-        tag = cov.Name or f"COV-{cov.GlobalId[:8]}"
+        tag = _unique_tag(cov.Name or f"COV-{cov.GlobalId[:8]}", cov.GlobalId)
         st_id = get_elem_storey(cov)
         st_elev = storey_elevation_by_id.get(st_id, 0.0)
         ps = ifcopenshell.util.element.get_psets(cov)
@@ -1892,7 +1918,9 @@ def import_ifc_to_manifest(
     # 5.8 Extract Stairs
     for stair in ifc_file.by_type("IfcStair"):
         extracted_custom_ids.add(stair.GlobalId)
-        tag = stair.Name or f"STAIR-{stair.GlobalId[:8]}"
+        if not _has_own_geometry(stair) and _has_decomposed_children(stair):
+            continue
+        tag = _unique_tag(stair.Name or f"STAIR-{stair.GlobalId[:8]}", stair.GlobalId)
         st_id = get_elem_storey(stair)
         placement, dims = extract_custom_placement_and_dims(stair, st_id)
         elements.append(
@@ -1900,8 +1928,8 @@ def import_ifc_to_manifest(
                 **{
                     "class": "IfcCustomElement",
                     "tag": tag,
-                    "name": tag,
-                    "source": f"ifc/{stair.is_a()}/{tag}",
+                    "name": stair.Name or tag,
+                    "source": f"ifc/{stair.is_a()}/{tag}#{stair.GlobalId}",
                     "placement": placement,
                     "dimensions": dims,
                     "layer": "circulation/stairs",
@@ -1912,7 +1940,7 @@ def import_ifc_to_manifest(
     # 5.9 Extract Stair Flights
     for flight in ifc_file.by_type("IfcStairFlight"):
         extracted_custom_ids.add(flight.GlobalId)
-        tag = flight.Name or f"FLIGHT-{flight.GlobalId[:8]}"
+        tag = _unique_tag(flight.Name or f"FLIGHT-{flight.GlobalId[:8]}", flight.GlobalId)
         st_id = get_elem_storey(flight)
         placement, dims = extract_custom_placement_and_dims(flight, st_id)
         elements.append(
@@ -1920,8 +1948,8 @@ def import_ifc_to_manifest(
                 **{
                     "class": "IfcCustomElement",
                     "tag": tag,
-                    "name": tag,
-                    "source": f"ifc/{flight.is_a()}/{tag}",
+                    "name": flight.Name or tag,
+                    "source": f"ifc/{flight.is_a()}/{tag}#{flight.GlobalId}",
                     "placement": placement,
                     "dimensions": dims,
                     "layer": "circulation/stairflights",
@@ -1932,7 +1960,7 @@ def import_ifc_to_manifest(
     # 5.10 Extract Railings
     for railing in ifc_file.by_type("IfcRailing"):
         extracted_custom_ids.add(railing.GlobalId)
-        tag = railing.Name or f"RAILING-{railing.GlobalId[:8]}"
+        tag = _unique_tag(railing.Name or f"RAILING-{railing.GlobalId[:8]}", railing.GlobalId)
         st_id = get_elem_storey(railing)
 
         ps = ifcopenshell.util.element.get_psets(railing)
@@ -2068,9 +2096,11 @@ def import_ifc_to_manifest(
         return extract_custom_placement_and_dims(elem, st_id)
 
     # 5.11 Extract Members
-    for member in ifc_file.by_type("IfcMember"):
+    for member in safe_by_type("IfcMember"):
+        if member.GlobalId in extracted_custom_ids:
+            continue
         extracted_custom_ids.add(member.GlobalId)
-        tag = member.Name or f"MEMBER-{member.GlobalId[:8]}"
+        tag = _unique_tag(member.Name or f"MEMBER-{member.GlobalId[:8]}", member.GlobalId)
         st_id = get_elem_storey(member)
         if member.Name and "stair" in member.Name.lower():
             placement, dims = extract_custom_placement_and_dims(member, st_id)
@@ -2081,8 +2111,8 @@ def import_ifc_to_manifest(
                 **{
                     "class": "IfcCustomElement",
                     "tag": tag,
-                    "name": tag,
-                    "source": f"ifc/{member.is_a()}/{tag}",
+                    "name": member.Name or tag,
+                    "source": f"ifc/{member.is_a()}/{tag}#{member.GlobalId}",
                     "placement": placement,
                     "dimensions": dims,
                     "layer": "structure/members",
@@ -2097,7 +2127,7 @@ def import_ifc_to_manifest(
         if furn.GlobalId in extracted_custom_ids:
             continue
         extracted_custom_ids.add(furn.GlobalId)
-        tag = furn.Name or f"FURN-{furn.GlobalId[:8]}"
+        tag = _unique_tag(furn.Name or f"FURN-{furn.GlobalId[:8]}", furn.GlobalId)
         name = furn.Name or tag
         st_id = get_elem_storey(furn)
         placement, dims = extract_custom_placement_and_dims(furn, st_id)
@@ -2155,7 +2185,7 @@ def import_ifc_to_manifest(
                         "class": "IfcCustomElement",
                         "tag": tag,
                         "name": name,
-                        "source": f"ifc/{furn.is_a()}/{tag}",
+                        "source": f"ifc/{furn.is_a()}/{tag}#{furn.GlobalId}",
                         "placement": placement,
                         "dimensions": dims,
                         "layer": "interior/furniture",
@@ -2169,7 +2199,7 @@ def import_ifc_to_manifest(
             if seg.GlobalId in extracted_custom_ids:
                 continue
             extracted_custom_ids.add(seg.GlobalId)
-            tag = seg.Name or f"SEG-{seg.GlobalId[:8]}"
+            tag = _unique_tag(seg.Name or f"SEG-{seg.GlobalId[:8]}", seg.GlobalId)
             st_id = get_elem_storey(seg)
             layer = "mep/pipes" if seg.is_a("IfcPipeSegment") else "mep/ducts"
             placement, dims = extract_mep_spatial_placement_and_dims(seg, st_id)
@@ -2179,7 +2209,7 @@ def import_ifc_to_manifest(
                         "class": "IfcCustomElement",
                         "tag": tag,
                         "name": tag,
-                        "source": f"ifc/{seg.is_a()}/{tag}",
+                        "source": f"ifc/{seg.is_a()}/{tag}#{seg.GlobalId}",
                         "placement": placement,
                         "dimensions": dims,
                         "layer": layer,
@@ -2194,7 +2224,7 @@ def import_ifc_to_manifest(
         if fc_elem.GlobalId in extracted_custom_ids:
             continue
         extracted_custom_ids.add(fc_elem.GlobalId)
-        tag = fc_elem.Name or f"FLOW_CTRL-{fc_elem.GlobalId[:8]}"
+        tag = _unique_tag(fc_elem.Name or f"FLOW_CTRL-{fc_elem.GlobalId[:8]}", fc_elem.GlobalId)
         st_id = get_elem_storey(fc_elem)
         placement_custom, dims = extract_custom_placement_and_dims(fc_elem, st_id)
         if dims is None or dims.width <= 0 or (dims.depth is not None and dims.depth <= 0) or dims.height <= 0:
@@ -2206,7 +2236,7 @@ def import_ifc_to_manifest(
                     "class": "IfcCustomElement",
                     "tag": tag,
                     "name": tag,
-                    "source": f"ifc/{fc_elem.is_a()}/{tag}",
+                    "source": f"ifc/{fc_elem.is_a()}/{tag}#{fc_elem.GlobalId}",
                     "placement": placement_custom,
                     "dimensions": dims,
                     "layer": "mep/flow_controllers",
@@ -2224,7 +2254,7 @@ def import_ifc_to_manifest(
             if ctrl_elem.GlobalId in extracted_custom_ids:
                 continue
             extracted_custom_ids.add(ctrl_elem.GlobalId)
-            tag = ctrl_elem.Name or f"{c_prefix}-{ctrl_elem.GlobalId[:8]}"
+            tag = _unique_tag(ctrl_elem.Name or f"{c_prefix}-{ctrl_elem.GlobalId[:8]}", ctrl_elem.GlobalId)
             st_id = get_elem_storey(ctrl_elem)
             placement, dims = extract_custom_placement_and_dims(ctrl_elem, st_id)
             if dims is None or dims.width <= 0 or (dims.depth is not None and dims.depth <= 0) or dims.height <= 0:
@@ -2235,7 +2265,7 @@ def import_ifc_to_manifest(
                         "class": "IfcCustomElement",
                         "tag": tag,
                         "name": tag,
-                        "source": f"ifc/{ctrl_elem.is_a()}/{tag}",
+                        "source": f"ifc/{ctrl_elem.is_a()}/{tag}#{ctrl_elem.GlobalId}",
                         "placement": placement,
                         "dimensions": dims,
                         "layer": c_layer,
@@ -2249,14 +2279,14 @@ def import_ifc_to_manifest(
             if term.GlobalId in extracted_custom_ids:
                 continue
             extracted_custom_ids.add(term.GlobalId)
-            tag = term.Name or f"TERM-{term.GlobalId[:8]}"
+            tag = _unique_tag(term.Name or f"TERM-{term.GlobalId[:8]}", term.GlobalId)
             st_id = get_elem_storey(term)
             if term_cls in ("IfcAirTerminal", "IfcFlowTerminal"):
                 placement, dims = extract_mep_spatial_placement_and_dims(term, st_id)
             else:
                 placement, dims = extract_custom_placement_and_dims(term, st_id)
 
-            source_path = f"ifc/{term.is_a()}/{tag}"
+            source_path = f"ifc/{term.is_a()}/{tag}#{term.GlobalId}"
             if term.is_a("IfcSanitaryTerminal") and bake_assets:
                 slug = _derive_furniture_slug(term.Name or tag)
                 source_path = f"assets/furniture/{slug}.glb"
@@ -2284,7 +2314,7 @@ def import_ifc_to_manifest(
             if fit.GlobalId in extracted_custom_ids:
                 continue
             extracted_custom_ids.add(fit.GlobalId)
-            tag = fit.Name or f"FIT-{fit.GlobalId[:8]}"
+            tag = _unique_tag(fit.Name or f"FIT-{fit.GlobalId[:8]}", fit.GlobalId)
             st_id = get_elem_storey(fit)
             placement, dims = extract_fitting_placement_and_dims(fit, st_id)
             elements.append(
@@ -2293,7 +2323,7 @@ def import_ifc_to_manifest(
                         "class": "IfcCustomElement",
                         "tag": tag,
                         "name": tag,
-                        "source": f"ifc/{fit.is_a()}/{tag}",
+                        "source": f"ifc/{fit.is_a()}/{tag}#{fit.GlobalId}",
                         "placement": placement,
                         "dimensions": dims,
                         "layer": "mep/fittings",
@@ -2306,7 +2336,7 @@ def import_ifc_to_manifest(
         if chim.GlobalId in extracted_custom_ids:
             continue
         extracted_custom_ids.add(chim.GlobalId)
-        tag = chim.Name or f"CHIMNEY-{chim.GlobalId[:8]}"
+        tag = _unique_tag(chim.Name or f"CHIMNEY-{chim.GlobalId[:8]}", chim.GlobalId)
         st_id = get_elem_storey(chim)
         placement_c, dims = extract_mep_spatial_placement_and_dims(chim, st_id)
         chim_placement = ChimneyPlacement(
@@ -2329,7 +2359,7 @@ def import_ifc_to_manifest(
         if ecd.GlobalId in extracted_custom_ids:
             continue
         extracted_custom_ids.add(ecd.GlobalId)
-        tag = ecd.Name or f"ECD-{ecd.GlobalId[:8]}"
+        tag = _unique_tag(ecd.Name or f"ECD-{ecd.GlobalId[:8]}", ecd.GlobalId)
         st_id = get_elem_storey(ecd)
         placement_c, dims = extract_mep_spatial_placement_and_dims(ecd, st_id)
         if ecd.is_a() == "IfcEnergyConversionDevice":
@@ -2354,7 +2384,7 @@ def import_ifc_to_manifest(
                         "class": "IfcCustomElement",
                         "tag": tag,
                         "name": ecd.Name or tag,
-                        "source": f"ifc/{ecd.is_a()}/{tag}",
+                        "source": f"ifc/{ecd.is_a()}/{tag}#{ecd.GlobalId}",
                         "placement": placement_c,
                         "dimensions": dims,
                         "layer": "mep/energy_conversion",
@@ -2367,7 +2397,7 @@ def import_ifc_to_manifest(
         if fmd.GlobalId in extracted_custom_ids:
             continue
         extracted_custom_ids.add(fmd.GlobalId)
-        tag = fmd.Name or f"FMD-{fmd.GlobalId[:8]}"
+        tag = _unique_tag(fmd.Name or f"FMD-{fmd.GlobalId[:8]}", fmd.GlobalId)
         st_id = get_elem_storey(fmd)
         placement_c, dims = extract_mep_spatial_placement_and_dims(fmd, st_id)
         if fmd.is_a() == "IfcFlowMovingDevice":
@@ -2392,7 +2422,7 @@ def import_ifc_to_manifest(
                         "class": "IfcCustomElement",
                         "tag": tag,
                         "name": fmd.Name or tag,
-                        "source": f"ifc/{fmd.is_a()}/{tag}",
+                        "source": f"ifc/{fmd.is_a()}/{tag}#{fmd.GlobalId}",
                         "placement": placement_c,
                         "dimensions": dims,
                         "layer": "mep/flow_moving",
@@ -2410,7 +2440,7 @@ def import_ifc_to_manifest(
             if proxy.GlobalId in extracted_custom_ids:
                 continue
             extracted_custom_ids.add(proxy.GlobalId)
-            tag = proxy.Name or f"{p_prefix}-{proxy.GlobalId[:8]}"
+            tag = _unique_tag(proxy.Name or f"{p_prefix}-{proxy.GlobalId[:8]}", proxy.GlobalId)
             st_id = get_elem_storey(proxy)
             placement, dims = extract_custom_placement_and_dims(proxy, st_id)
             elements.append(
@@ -2419,7 +2449,7 @@ def import_ifc_to_manifest(
                         "class": "IfcCustomElement",
                         "tag": tag,
                         "name": tag,
-                        "source": f"ifc/{proxy.is_a()}/{tag}",
+                        "source": f"ifc/{proxy.is_a()}/{tag}#{proxy.GlobalId}",
                         "placement": placement,
                         "dimensions": dims,
                         "layer": p_layer,
@@ -2437,7 +2467,7 @@ def import_ifc_to_manifest(
             if elem.GlobalId in extracted_custom_ids:
                 continue
             extracted_custom_ids.add(elem.GlobalId)
-            tag = elem.Name or f"{p_prefix}-{elem.GlobalId[:8]}"
+            tag = _unique_tag(elem.Name or f"{p_prefix}-{elem.GlobalId[:8]}", elem.GlobalId)
             st_id = get_elem_storey(elem)
             placement, dims = extract_custom_placement_and_dims(elem, st_id)
             elements.append(
@@ -2446,7 +2476,7 @@ def import_ifc_to_manifest(
                         "class": "IfcCustomElement",
                         "tag": tag,
                         "name": elem.Name or tag,
-                        "source": f"ifc/{elem.is_a()}/{tag}",
+                        "source": f"ifc/{elem.is_a()}/{tag}#{elem.GlobalId}",
                         "placement": placement,
                         "dimensions": dims,
                         "layer": p_layer,
@@ -2461,8 +2491,10 @@ def import_ifc_to_manifest(
         if elem.is_a("IfcOpeningElement"):
             continue
         extracted_custom_ids.add(elem.GlobalId)
+        if elem.is_a("IfcCurtainWall") and not _has_own_geometry(elem) and _has_decomposed_children(elem):
+            continue
         cls_name = elem.is_a()
-        tag = elem.Name or f"{cls_name.replace('Ifc', '').upper()}-{elem.GlobalId[:8]}"
+        tag = _unique_tag(elem.Name or f"{cls_name.replace('Ifc', '').upper()}-{elem.GlobalId[:8]}", elem.GlobalId)
         st_id = get_elem_storey(elem)
         placement, dims = extract_custom_placement_and_dims(elem, st_id)
         elements.append(
@@ -2471,7 +2503,46 @@ def import_ifc_to_manifest(
                     "class": "IfcCustomElement",
                     "tag": tag,
                     "name": elem.Name or tag,
-                    "source": f"ifc/{cls_name}/{tag}",
+                    "source": f"ifc/{cls_name}/{tag}#{elem.GlobalId}",
+                    "placement": placement,
+                    "dimensions": dims,
+                    "layer": f"elements/{cls_name}",
+                }
+            )
+        )
+
+    # 5.19 Generic Catch-All for Remaining IfcProduct Entities with Representation (e.g. IFC4.3 Civil/Spatial)
+    _EXCLUDED_PRODUCT_CLASSES = (
+        "IfcOpeningElement",
+        "IfcProject",
+        "IfcSite",
+        "IfcBuilding",
+        "IfcBuildingStorey",
+        "IfcSpace",
+        "IfcAnnotation",
+        "IfcGrid",
+        "IfcPort",
+    )
+    for elem in safe_by_type("IfcProduct"):
+        gid = getattr(elem, "GlobalId", None)
+        if not gid or gid in extracted_custom_ids:
+            continue
+        if any(elem.is_a(cls) for cls in _EXCLUDED_PRODUCT_CLASSES):
+            continue
+        if not _has_own_geometry(elem):
+            continue
+        extracted_custom_ids.add(gid)
+        cls_name = elem.is_a()
+        tag = _unique_tag(elem.Name or f"{cls_name.replace('Ifc', '').upper()}-{gid[:8]}", gid)
+        st_id = get_elem_storey(elem)
+        placement, dims = extract_custom_placement_and_dims(elem, st_id)
+        elements.append(
+            IfcCustomElement(
+                **{
+                    "class": "IfcCustomElement",
+                    "tag": tag,
+                    "name": elem.Name or tag,
+                    "source": f"ifc/{cls_name}/{tag}#{gid}",
                     "placement": placement,
                     "dimensions": dims,
                     "layer": f"elements/{cls_name}",

@@ -348,11 +348,11 @@ def _ifc_item_geometry_counts(
     return 0, 0
 
 
-def extract_ifc_element_polygons(ifc_path: Path) -> Dict[str, MeshStats]:
-    """Extract per-tag (faces, triangles, parts) from an IFC4 STEP file."""
+def _extract_ifc_element_records(ifc_path: Path) -> List[MeshStats]:
+    """Extract per-entity MeshStats from an IFC4 STEP file without merging duplicate tags."""
     text = ifc_path.read_text(encoding="utf-8", errors="replace")
     entities = _parse_ifc_entities(text)
-    result: Dict[str, MeshStats] = {}
+    records: List[MeshStats] = []
 
     for eid, (etype, args) in entities.items():
         if etype not in _IFC_PRODUCT_CLASSES:
@@ -390,14 +390,8 @@ def extract_ifc_element_polygons(ifc_path: Path) -> Dict[str, MeshStats]:
                     if f > 0 or t > 0:
                         parts += 1
 
-        if tag in result:
-            result[tag].faces += faces
-            result[tag].triangles += tris
-            result[tag].parts += parts
-            if not result[tag].global_id and global_id:
-                result[tag].global_id = global_id
-        else:
-            result[tag] = MeshStats(
+        records.append(
+            MeshStats(
                 tag=tag,
                 ifc_class=etype,
                 faces=faces,
@@ -406,7 +400,23 @@ def extract_ifc_element_polygons(ifc_path: Path) -> Dict[str, MeshStats]:
                 alt_name=raw_name if raw_name and raw_name != "$" and raw_name != tag else None,
                 global_id=global_id,
             )
+        )
 
+    return records
+
+
+def extract_ifc_element_polygons(ifc_path: Path) -> Dict[str, MeshStats]:
+    """Extract per-tag (faces, triangles, parts) from an IFC4 STEP file."""
+    result: Dict[str, MeshStats] = {}
+    for rec in _extract_ifc_element_records(ifc_path):
+        if rec.tag in result:
+            result[rec.tag].faces += rec.faces
+            result[rec.tag].triangles += rec.triangles
+            result[rec.tag].parts += rec.parts
+            if not result[rec.tag].global_id and rec.global_id:
+                result[rec.tag].global_id = rec.global_id
+        else:
+            result[rec.tag] = rec
     return result
 
 
@@ -908,6 +918,48 @@ class ThreeWayParityReport:
         }
 
 
+_IFC_GUID_RE = re.compile(r"^[0-9A-Za-z_$]{22}$")
+
+
+def _extract_manifest_global_ids(manifest_path: Path) -> Dict[str, str]:
+    """Read a .debim YAML manifest and map element tag -> IFC GlobalId from global_id or source."""
+    tag_to_gid: Dict[str, str] = {}
+    try:
+        import yaml
+
+        data = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return tag_to_gid
+
+    def _walk(items: Any) -> None:
+        if not isinstance(items, list):
+            return
+        for el in items:
+            if not isinstance(el, dict):
+                continue
+            tag = el.get("tag")
+            gid = el.get("global_id") or el.get("GlobalId")
+            if not gid:
+                src = el.get("source")
+                if isinstance(src, str) and src:
+                    if "#" in src:
+                        cand = src.rsplit("#", 1)[-1].strip()
+                        if _IFC_GUID_RE.match(cand):
+                            gid = cand
+                    if not gid and "/" in src:
+                        cand = src.rsplit("/", 1)[-1].strip()
+                        if _IFC_GUID_RE.match(cand):
+                            gid = cand
+            if isinstance(tag, str) and tag and isinstance(gid, str) and gid:
+                tag_to_gid.setdefault(tag, gid)
+            children = el.get("children")
+            if children:
+                _walk(children)
+
+    _walk(data.get("elements"))
+    return tag_to_gid
+
+
 def compare_3way_ifc_html(
     orig_ifc_path: Path,
     manifest_path: Path,
@@ -916,14 +968,21 @@ def compare_3way_ifc_html(
     """
     Compare Original IFC vs Re-compiled New IFC vs HTML Viewer 1-to-1 by element tag.
     """
-    orig_map = extract_ifc_element_polygons(orig_ifc_path)
+    orig_records = _extract_ifc_element_records(orig_ifc_path)
     two_way = compare_html_ifc_parity(manifest_path, ifc_path=new_ifc_path)
     derived_by_tag = {e.tag: e for e in two_way.entries}
 
-    # Re-key orig_map when derived_by_tag uses Name, GlobalId-derived tag, or proxy/synthetic fallback
+    manifest_gids = _extract_manifest_global_ids(manifest_path)
+    gid_to_derived_tag: Dict[str, str] = {}
+    for d_tag, gid in manifest_gids.items():
+        if d_tag in derived_by_tag and gid not in gid_to_derived_tag:
+            gid_to_derived_tag[gid] = d_tag
+
+    # Re-key orig_records when derived_by_tag uses Name, GlobalId-derived tag, source GlobalId, or proxy/synthetic fallback
     rekeyed_orig: Dict[str, MeshStats] = {}
     claimed_derived: set[str] = set()
-    unmatched_orig: List[Tuple[str, MeshStats]] = []
+    pass1_claimed: set[str] = set()
+    unmatched_after_gid: List[MeshStats] = []
 
     def _add_rekeyed(key: str, o_st: MeshStats) -> None:
         if key in rekeyed_orig:
@@ -941,40 +1000,48 @@ def compare_3way_ifc_html(
                 global_id=o_st.global_id,
             )
 
-    # Pass 1: Direct tag match or alt_name match (allow merging multiple orig CAD IDs sharing same Name)
-    for o_tag, o_st in orig_map.items():
-        if o_tag in derived_by_tag:
-            claimed_derived.add(o_tag)
-            _add_rekeyed(o_tag, o_st)
-        elif o_st.alt_name and o_st.alt_name in derived_by_tag:
-            claimed_derived.add(o_st.alt_name)
-            _add_rekeyed(o_st.alt_name, o_st)
-        else:
-            unmatched_orig.append((o_tag, o_st))
-
-    # Pass 2: Match by GlobalId or GlobalId[:8] prefix embedded in derived tag (e.g. TERM-<gid8>, SAN-<gid8>)
-    still_unmatched: List[Tuple[str, MeshStats]] = []
-    for o_tag, o_st in unmatched_orig:
+    # Pass 1: Exact GlobalId match via manifest source/global_id or GlobalId/prefix embedded in derived tag
+    # Prefer exact GlobalId match first (handles duplicate elem.Name renamed to <Name>-<gid8>)
+    for o_st in orig_records:
         matched_tag: Optional[str] = None
         if o_st.global_id:
             gid = o_st.global_id
-            gid8 = gid[:8] if len(gid) >= 8 else gid
-            for d_tag in derived_by_tag:
-                if d_tag in claimed_derived:
-                    continue
-                if gid in d_tag or (len(gid8) >= 6 and gid8 in d_tag):
-                    matched_tag = d_tag
-                    break
+            cand = gid_to_derived_tag.get(gid)
+            if cand and cand not in claimed_derived:
+                matched_tag = cand
+            else:
+                gid8 = gid[:8] if len(gid) >= 8 else gid
+                for d_tag in derived_by_tag:
+                    if d_tag in claimed_derived:
+                        continue
+                    if gid in d_tag or (len(gid8) >= 6 and gid8 in d_tag):
+                        matched_tag = d_tag
+                        break
         if matched_tag is not None:
             claimed_derived.add(matched_tag)
+            pass1_claimed.add(matched_tag)
             _add_rekeyed(matched_tag, o_st)
         else:
-            still_unmatched.append((o_tag, o_st))
+            unmatched_after_gid.append(o_st)
+
+    # Pass 2: Direct tag match or alt_name match (allow merging multiple orig CAD IDs sharing same Name)
+    still_unmatched: List[MeshStats] = []
+    for o_st in unmatched_after_gid:
+        o_tag = o_st.tag
+        if o_tag in derived_by_tag and o_tag not in pass1_claimed:
+            claimed_derived.add(o_tag)
+            _add_rekeyed(o_tag, o_st)
+        elif o_st.alt_name and o_st.alt_name in derived_by_tag and o_st.alt_name not in pass1_claimed:
+            claimed_derived.add(o_st.alt_name)
+            _add_rekeyed(o_st.alt_name, o_st)
+        else:
+            still_unmatched.append(o_st)
 
     # Pass 3: For synthetic fallback tags (e.g. IFCSANITARYTERMINAL_123), match 1-to-1 in order
     # with an unmatched derived entry of the same ifc_class (or compatible proxy class).
     _PROXY_CLASSES = {"IFCBUILDINGELEMENTPROXY", "IFCCUSTOMELEMENT"}
-    for o_tag, o_st in still_unmatched:
+    for o_st in still_unmatched:
+        o_tag = o_st.tag
         matched_tag = None
         is_synthetic = bool(re.match(rf"^{re.escape(o_st.ifc_class)}_\d+$", o_tag))
         if is_synthetic:
@@ -1018,6 +1085,8 @@ def compare_3way_ifc_html(
             tol = max(4, int(0.25 * max_t))
             status = "MATCH_3WAY" if (max_t - min_t) <= tol else "DETAIL_GAP"
         elif o and (d is None or (d.html_triangles == 0 and d.ifc_triangles == 0)):
+            if o_tris == 0 and d is None:
+                continue
             status = "LOST_IN_IMPORT"
         elif o and d and d.html_triangles > 0 and d.ifc_triangles == 0:
             status = "LOST_IN_EXPORT"
