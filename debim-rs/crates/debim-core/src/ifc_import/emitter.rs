@@ -1312,12 +1312,6 @@ pub fn emit_manifest(
             if !extracted_gids.insert(gid.clone()) {
                 continue;
             }
-            if *cls == "IFCSTAIR"
-                && !has_own_geometry(model, eid)
-                && decomposed_parents.contains(&eid)
-            {
-                continue;
-            }
             let geom = geoms.get(&eid);
             record_fallback(&gid, geom);
             let tag = unique_tag(

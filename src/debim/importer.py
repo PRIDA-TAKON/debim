@@ -1924,8 +1924,6 @@ def import_ifc_to_manifest(
     # 5.8 Extract Stairs
     for stair in ifc_file.by_type("IfcStair"):
         extracted_custom_ids.add(stair.GlobalId)
-        if not _has_own_geometry(stair) and _has_decomposed_children(stair):
-            continue
         tag = _unique_tag(stair.Name or f"STAIR-{stair.GlobalId[:8]}", stair.GlobalId)
         st_id = get_elem_storey(stair)
         placement, dims = extract_custom_placement_and_dims(stair, st_id)
