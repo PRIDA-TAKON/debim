@@ -351,6 +351,10 @@ pub struct Placement {
     pub from_offset: Option<[f64; 3]>,
     #[serde(default)]
     pub to_offset: Option<[f64; 3]>,
+    #[serde(default)]
+    pub host_wall: Option<String>,
+    #[serde(default)]
+    pub offset_distance: Option<f64>,
     // Optional pipe / MEP placement parameters
     #[serde(default)]
     pub slope: Option<f64>,

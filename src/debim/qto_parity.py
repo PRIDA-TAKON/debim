@@ -159,6 +159,7 @@ class IfcElementQto:
     global_id: str
     tag: str
     ifc_class: str
+    ifc_tag: Optional[str] = None
     qto_set_name: str = ""
     volume_m3: Optional[float] = None
     net_volume_m3: Optional[float] = None
@@ -822,12 +823,18 @@ def compare_qto_parity(
                 continue
             existing = ifc_qto_by_gid.get(gid)
             if existing is None:
+                raw_tag = getattr(prod, "Tag", None)
                 existing = IfcElementQto(
                     global_id=gid,
                     tag=_element_tag_from_ifc(prod),
                     ifc_class=prod.is_a(),
+                    ifc_tag=raw_tag.strip() if isinstance(raw_tag, str) and raw_tag.strip() else None,
                 )
                 ifc_qto_by_gid[gid] = existing
+            elif existing.ifc_tag is None:
+                raw_tag = getattr(prod, "Tag", None)
+                if isinstance(raw_tag, str) and raw_tag.strip():
+                    existing.ifc_tag = raw_tag.strip()
             existing.mesh_volume_m3 = mesh_vol
             existing.mesh_area_m2 = mesh_area
 
@@ -867,6 +874,8 @@ def compare_qto_parity(
         if matched_idx is None:
             orig_cls = orig.ifc_class.upper()
             cands = [i for i in tag_to_debim_indices.get(orig.tag, ()) if i not in claimed_indices]
+            if not cands and orig.ifc_tag:
+                cands = [i for i in tag_to_debim_indices.get(orig.ifc_tag, ()) if i not in claimed_indices]
             if cands:
                 # Prefer same IFC class when falling back to tag
                 same_cls = [i for i in cands if debim_items[i].ifc_class.upper() == orig_cls]

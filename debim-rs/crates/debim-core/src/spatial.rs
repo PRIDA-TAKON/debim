@@ -2366,8 +2366,16 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 });
             }
             "IfcDoor" | "IfcWindow" => {
-                let storey_id = elem.placement.as_ref().and_then(|p| p.storey.as_deref()).unwrap_or("L1");
-                let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
+                let host_wall = elem
+                    .host_wall
+                    .clone()
+                    .or_else(|| elem.placement.as_ref().and_then(|p| p.host_wall.clone()));
+                let mut storey_id = elem
+                    .placement
+                    .as_ref()
+                    .and_then(|p| p.storey.as_deref())
+                    .unwrap_or("L1")
+                    .to_string();
                 let w = elem.overall_width
                     .or(elem.width)
                     .or_else(|| elem.dimensions.as_ref().and_then(|d| d.width))
@@ -2376,32 +2384,57 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     .or(elem.height)
                     .or_else(|| elem.dimensions.as_ref().and_then(|d| d.height))
                     .unwrap_or(if elem.class == "IfcWindow" { 1.2 } else { 2.0 });
-                let sill = elem.sill_height.unwrap_or(0.0);
+                let sill = elem.sill_height.unwrap_or(if elem.class == "IfcWindow" { 0.9 } else { 0.0 });
                 let mut pos_xy = [0.0, 0.0];
                 let mut offset_z = 0.0;
+                let mut rot_deg = elem.placement.as_ref().map(|p| p.rotation_deg).unwrap_or(0.0);
+                let mut wall_thickness = elem.thickness.unwrap_or(0.15);
+                let mut has_explicit_xy = false;
                 if let Some(p) = &elem.placement {
                     offset_z = p.offset_z;
                     if let Some(pos) = &p.position {
                         pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
+                        has_explicit_xy = true;
                     } else if let Some(g) = &p.grid {
                         pos_xy = resolve_point2d_with_radial_name(g, &manifest.grids, p.radial.as_deref()).0;
+                        has_explicit_xy = true;
                     }
                     pos_xy[0] += p.offset_x;
                     pos_xy[1] += p.offset_y;
                 }
+                if !has_explicit_xy {
+                    if let Some(hw_tag) = host_wall.as_deref() {
+                        if let Some(hw) = resolved.walls.iter().find(|wl| wl.tag == hw_tag) {
+                            storey_id = hw.storey.clone();
+                            wall_thickness = elem.thickness.unwrap_or(hw.thickness);
+                            let dx = hw.end[0] - hw.start[0];
+                            let dy = hw.end[1] - hw.start[1];
+                            let len = (dx * dx + dy * dy).sqrt().max(1e-9);
+                            let off = elem
+                                .offset_distance
+                                .or_else(|| elem.placement.as_ref().and_then(|p| p.offset_distance))
+                                .unwrap_or(len * 0.5);
+                            pos_xy = [hw.start[0] + (dx / len) * off, hw.start[1] + (dy / len) * off];
+                            if rot_deg.abs() <= 1e-9 {
+                                rot_deg = dy.atan2(dx).to_degrees();
+                            }
+                        }
+                    }
+                }
+                let storey_elev = storey_map.get(storey_id.as_str()).map(|s| s.elevation).unwrap_or(0.0);
 
                 resolved.openings.push(ResolvedOpening {
                     tag,
                     class: elem.class.clone(),
-                    storey: storey_id.to_string(),
-                    host_wall: elem.host_wall.clone(),
+                    storey: storey_id,
+                    host_wall,
                     width: w,
                     height: h,
                     sill_height: sill,
                     area: w * h,
                     position: [pos_xy[0], pos_xy[1], storey_elev + offset_z + sill],
-                    thickness: elem.thickness.unwrap_or(0.15),
-                    rotation_deg: elem.placement.as_ref().map(|p| p.rotation_deg).unwrap_or(0.0),
+                    thickness: wall_thickness,
+                    rotation_deg: rot_deg,
                     frame_width: elem.frame_width.unwrap_or(0.05),
                     operation_type: elem.operation_type.clone(),
                 });

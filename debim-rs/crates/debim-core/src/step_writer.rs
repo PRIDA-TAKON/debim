@@ -233,7 +233,11 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
 
         let prof = *id; *id += 1;
-        let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'ColProfile',#{},{:.3},{:.3});", prof, ax_prof, col.width, col.depth);
+        if col.is_circle {
+            let _ = writeln!(out, "#{}=IFCCIRCLEPROFILEDEF(.AREA.,'ColProfile',#{},{:.4});", prof, ax_prof, col.width * 0.5);
+        } else {
+            let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'ColProfile',#{},{:.3},{:.3});", prof, ax_prof, col.width, col.depth);
+        }
 
         let solid = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, col.height);
@@ -646,9 +650,9 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
         let ax_prof = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT2D(#{},$);", ax_prof, pt_prof);
         let prof = *id; *id += 1;
-        let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'{}',#{},{:.3},{:.3});", prof, prof_name, ax_prof, w.max(0.05), d.max(0.05));
+        let _ = writeln!(out, "#{}=IFCRECTANGLEPROFILEDEF(.AREA.,'{}',#{},{:.4},{:.4});", prof, prof_name, ax_prof, w.max(0.001), d.max(0.001));
         let solid = *id; *id += 1;
-        let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.3});", solid, prof, axis3d, dir_z, h.max(0.05));
+        let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.4});", solid, prof, axis3d, dir_z, h.max(0.001));
         let shape_rep = *id; *id += 1;
         let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
         let prod_shape = *id; *id += 1;
@@ -811,25 +815,61 @@ pub fn compile_to_native_ifc4(resolved: &ResolvedManifest) -> String {
 
     for stair in &resolved.stairs {
         let n_steps = stair.total_risers.clamp(2, 40);
-        let riser_h = stair.height.max(0.5) / (n_steps as f64);
+        let total_h = stair.height.max(0.5);
+        let riser_h = total_h / (n_steps as f64);
         let tread_d = 0.25;
-        let mut step_parts: Vec<([f64; 3], f64, f64, f64)> = Vec::with_capacity(n_steps);
-        for i in 0..n_steps {
-            step_parts.push((
-                [0.0, (i as f64) * tread_d, (i as f64) * riser_h],
-                stair.width.max(0.5),
-                tread_d,
-                riser_h,
-            ));
-        }
-        let (loc, prod_shape) = write_multi_box_product(
-            &mut out,
-            &mut id,
-            stair.position,
-            0.0,
-            &step_parts,
-            "StairStep",
+        let run_len = (n_steps as f64) * tread_d;
+        let slope_len = (run_len * run_len + total_h * total_h).sqrt().max(1e-6);
+        let waist = stair.waist_thickness.max(0.05);
+        let nx = total_h / slope_len;
+        let ny = -run_len / slope_len;
+        let stair_w = stair.width.max(0.5);
+
+        let pt = id; id += 1;
+        let _ = writeln!(
+            out,
+            "#{}=IFCCARTESIANPOINT(({:.4},{:.4},{:.4}));",
+            pt,
+            stair.position[0] - stair_w * 0.5,
+            stair.position[1],
+            stair.position[2]
         );
+        let stair_dir_y = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCDIRECTION((0.,1.,0.));", stair_dir_y);
+        let pl_axis = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCAXIS2PLACEMENT3D(#{},#{},#{});", pl_axis, pt, dir_x, stair_dir_y);
+        let loc = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCLOCALPLACEMENT($,#{});", loc, pl_axis);
+
+        let mut poly_pts: Vec<[f64; 2]> = Vec::with_capacity(2 * n_steps + 4);
+        poly_pts.push([0.0, 0.0]);
+        for i in 0..n_steps {
+            let x0 = (i as f64) * tread_d;
+            let x1 = ((i + 1) as f64) * tread_d;
+            let y1 = ((i + 1) as f64) * riser_h;
+            poly_pts.push([x0, y1]);
+            poly_pts.push([x1, y1]);
+        }
+        poly_pts.push([run_len + waist * nx, total_h + waist * ny]);
+        poly_pts.push([waist * nx, waist * ny]);
+        poly_pts.push([0.0, 0.0]);
+
+        let mut pt_ids: Vec<String> = Vec::with_capacity(poly_pts.len());
+        for [px, py] in &poly_pts {
+            let pid = id; id += 1;
+            let _ = writeln!(out, "#{}=IFCCARTESIANPOINT(({:.4},{:.4}));", pid, px, py);
+            pt_ids.push(format!("#{}", pid));
+        }
+        let pline = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCPOLYLINE(({}));", pline, pt_ids.join(","));
+        let prof = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,'StairProfile',#{});", prof, pline);
+        let solid = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCEXTRUDEDAREASOLID(#{},#{},#{},{:.4});", solid, prof, axis3d, dir_z, stair_w);
+        let shape_rep = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{}));", shape_rep, ctx_id, solid);
+        let prod_shape = id; id += 1;
+        let _ = writeln!(out, "#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));", prod_shape, shape_rep);
         let stair_id = id; id += 1;
         let tag = escape_step_str(&stair.tag);
         let st_enum = match stair.stair_type.to_uppercase().as_str() {
