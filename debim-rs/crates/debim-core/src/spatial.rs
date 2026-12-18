@@ -14,6 +14,8 @@ pub struct ResolvedColumn {
     pub height: f64,
     #[serde(default)]
     pub rotation_deg: f64,
+    #[serde(default)]
+    pub is_circle: bool,
     pub material: String,
 }
 
@@ -1347,6 +1349,12 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     } else {
                         (elem.width.unwrap_or(0.3), elem.depth.unwrap_or(0.3))
                     };
+                    let is_circle = elem
+                        .profile
+                        .as_ref()
+                        .and_then(|p| p.shape.as_deref())
+                        .map(|s| s.eq_ignore_ascii_case("CIRCLE"))
+                        .unwrap_or(false);
                     let h = elem.height.unwrap_or(storey_h);
 
                     resolved.columns.push(ResolvedColumn {
@@ -1359,6 +1367,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         depth: d,
                         height: h,
                         rotation_deg: angle_opt.unwrap_or(0.0) + placement.rotation_deg,
+                        is_circle,
                         material,
                     });
                 }

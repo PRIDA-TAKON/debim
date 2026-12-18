@@ -92,11 +92,16 @@ impl<'a> StepValue<'a> {
     }
 }
 
+enum EntityStore<'a> {
+    Dense(Vec<Option<StepEntity<'a>>>),
+    Sparse(HashMap<EntityId, StepEntity<'a>>),
+}
+
 pub struct StepModel<'a> {
     pub schema: String,
     pub length_scale: f64,
-    /// Direct O(1) lookup by EntityId (index 0 unused)
-    entities: Vec<Option<StepEntity<'a>>>,
+    /// Direct O(1) lookup by EntityId (dense Vec for normal IDs, HashMap for large sparse IDs)
+    entities: EntityStore<'a>,
     /// Uppercase IFC type name -> list of EntityIds
     by_type: HashMap<String, Vec<EntityId>>,
     pub entity_count: usize,
@@ -217,6 +222,16 @@ impl<'a> StepModel<'a> {
                 while i < len {
                     let c = bytes[i];
                     if in_str {
+                        if c == b'\\' {
+                            if i + 1 < len && bytes[i + 1] == b'\\' {
+                                i += 2;
+                                continue;
+                            }
+                            if i + 3 < len && bytes[i + 1] == b'S' && bytes[i + 2] == b'\\' {
+                                i += 4;
+                                continue;
+                            }
+                        }
                         if c == b'\'' {
                             if i + 1 < len && bytes[i + 1] == b'\'' {
                                 i += 2;
@@ -298,22 +313,25 @@ impl<'a> StepModel<'a> {
         }
 
         let entity_count = parsed_entities.len();
-        // Guard against pathological sparse IDs (e.g. #999999999)
-        let arena_len = if (max_id as usize) < 50_000_000 {
-            (max_id as usize) + 1
-        } else {
-            entity_count + 1
-        };
-        let mut entities: Vec<Option<StepEntity<'a>>> = vec![None; arena_len];
         let mut by_type: HashMap<String, Vec<EntityId>> = HashMap::with_capacity(256);
-
-        for ent in parsed_entities {
-            if (ent.id as usize) < entities.len() {
-                entities[ent.id as usize] = Some(ent);
+        let entities = if (max_id as usize) < 50_000_000 {
+            let mut dense: Vec<Option<StepEntity<'a>>> = vec![None; (max_id as usize) + 1];
+            for ent in parsed_entities {
+                dense[ent.id as usize] = Some(ent);
+                let key = ent.type_name.to_ascii_uppercase();
+                by_type.entry(key).or_default().push(ent.id);
             }
-            let key = ent.type_name.to_ascii_uppercase();
-            by_type.entry(key).or_default().push(ent.id);
-        }
+            EntityStore::Dense(dense)
+        } else {
+            let mut sparse: HashMap<EntityId, StepEntity<'a>> =
+                HashMap::with_capacity(entity_count);
+            for ent in parsed_entities {
+                let key = ent.type_name.to_ascii_uppercase();
+                by_type.entry(key).or_default().push(ent.id);
+                sparse.insert(ent.id, ent);
+            }
+            EntityStore::Sparse(sparse)
+        };
 
         let mut model = StepModel {
             schema: schema_upper,
@@ -328,7 +346,10 @@ impl<'a> StepModel<'a> {
 
     #[inline]
     pub fn get(&self, id: EntityId) -> Option<StepEntity<'a>> {
-        self.entities.get(id as usize).copied().flatten()
+        match &self.entities {
+            EntityStore::Dense(v) => v.get(id as usize).copied().flatten(),
+            EntityStore::Sparse(m) => m.get(&id).copied(),
+        }
     }
 
     /// Return entity IDs matching an exact uppercase IFC type name (e.g. "IFCWALL").
@@ -419,6 +440,16 @@ pub fn nth_top_level_arg<'a>(raw: &'a str, target_idx: usize) -> Option<&'a str>
     while i < len {
         let c = bytes[i];
         if in_str {
+            if c == b'\\' {
+                if i + 1 < len && bytes[i + 1] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if i + 3 < len && bytes[i + 1] == b'S' && bytes[i + 2] == b'\\' {
+                    i += 4;
+                    continue;
+                }
+            }
             if c == b'\'' {
                 if i + 1 < len && bytes[i + 1] == b'\'' {
                     i += 2;
@@ -481,6 +512,16 @@ pub fn split_top_level_args<'a>(raw: &'a str) -> Vec<&'a str> {
     while i < len {
         let c = bytes[i];
         if in_str {
+            if c == b'\\' {
+                if i + 1 < len && bytes[i + 1] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if i + 3 < len && bytes[i + 1] == b'S' && bytes[i + 2] == b'\\' {
+                    i += 4;
+                    continue;
+                }
+            }
             if c == b'\'' {
                 if i + 1 < len && bytes[i + 1] == b'\'' {
                     i += 2;
@@ -714,4 +755,54 @@ fn resolve_length_unit_entity(model: &StepModel<'_>, uid: EntityId) -> Option<f6
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sparse_entity_ids_above_50m() {
+        let step = "\
+ISO-10303-21;
+HEADER;
+FILE_SCHEMA(('IFC2X3'));
+ENDSEC;
+DATA;
+#268437012=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#268437013=IFCUNITASSIGNMENT((#268437012));
+#268437014=IFCWALL('0001',$,'W-SPARSE',$,$,$,$,$);
+ENDSEC;
+END-ISO-10303-21;
+";
+        let model = StepModel::parse(step).expect("parse sparse IDs");
+        assert!(model.get(268437012).is_some());
+        let wall = model.get(268437014).expect("sparse wall must be found");
+        assert_eq!(wall.type_name, "IFCWALL");
+        assert_eq!(model.name(268437014).as_deref(), Some("W-SPARSE"));
+    }
+
+    #[test]
+    fn test_iso_10303_escape_s_quote_and_backslash() {
+        let step = "\
+ISO-10303-21;
+HEADER;
+FILE_SCHEMA(('IFC2X3'));
+ENDSEC;
+DATA;
+#1=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#2=IFCUNITASSIGNMENT((#1));
+#3=IFCWALL('0001',$,'A\\S\\'B;C\\\\',$,'desc',$,$,$);
+#4=IFCWALL('0002',$,'AFTER',$,$,$,$,$);
+ENDSEC;
+END-ISO-10303-21;
+";
+        let model = StepModel::parse(step).expect("parse \\S\\' escape");
+        let w3 = model.get(3).expect("entity #3");
+        let w4 = model.get(4).expect("entity #4 after \\S\\' must not be lost");
+        assert_eq!(w4.type_name, "IFCWALL");
+        let args = split_top_level_args(w3.raw_args);
+        assert_eq!(args.len(), 8);
+        assert_eq!(nth_top_level_arg(w3.raw_args, 4), Some("'desc'"));
+    }
 }

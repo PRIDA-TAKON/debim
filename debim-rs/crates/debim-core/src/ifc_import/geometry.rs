@@ -112,6 +112,7 @@ pub struct ExtrudedSolidInfo {
     pub x_dim: Option<f64>,
     pub y_dim: Option<f64>,
     pub is_rect_profile: bool,
+    pub is_circle: bool,
     pub profile_offset_x: f64,
     /// Extrusion direction already rotated by the solid's own `Position` matrix.
     pub ext_dir_in_elem: [f64; 3],
@@ -123,6 +124,8 @@ pub struct ElementGeometry {
     pub local_bbox: Option<BBox3D>,
     pub world_bbox: Option<BBox3D>,
     pub extruded: Option<ExtrudedSolidInfo>,
+    /// Swept disk solid `(directrix_arc_length_m, radius_m)` when present.
+    pub swept_disk: Option<(f64, f64)>,
     /// Start & end points of the `Axis` representation in element local space (meters).
     pub axis_local: Option<([f64; 3], [f64; 3])>,
     /// 2D polygon footprint in world XY (for horizontal slabs/spaces) or un-foreshortened local XY (for tilted slabs).
@@ -136,6 +139,7 @@ pub struct ElementGeometry {
 struct MappedResult {
     bbox: Option<BBox3D>,
     extruded: Option<ExtrudedSolidInfo>,
+    swept_disk: Option<(f64, f64)>,
     footprint_xy: Option<Vec<[f64; 2]>>,
     wall_top_profile: Option<Vec<[f64; 2]>>,
     needs_fallback: bool,
@@ -197,6 +201,7 @@ pub fn extract_element_geometry(
                 local_bbox: None,
                 world_bbox: None,
                 extruded: None,
+                swept_disk: None,
                 axis_local: None,
                 footprint_xy: None,
                 wall_top_profile: None,
@@ -214,6 +219,7 @@ pub fn extract_element_geometry(
                 local_bbox: None,
                 world_bbox: None,
                 extruded: None,
+                swept_disk: None,
                 axis_local: None,
                 footprint_xy: None,
                 wall_top_profile: None,
@@ -225,6 +231,7 @@ pub fn extract_element_geometry(
     let mut body_bbox = BBox3D::empty();
     let mut fallback_bbox = BBox3D::empty();
     let mut extruded: Option<ExtrudedSolidInfo> = None;
+    let mut swept_disk: Option<(f64, f64)> = None;
     let mut axis_local: Option<([f64; 3], [f64; 3])> = None;
     let mut footprint_local: Option<Vec<[f64; 2]>> = None;
     let mut wall_top_profile: Option<Vec<[f64; 2]>> = None;
@@ -297,6 +304,9 @@ pub fn extract_element_geometry(
             if extruded.is_none() && res.extruded.is_some() {
                 extruded = res.extruded;
             }
+            if swept_disk.is_none() && res.swept_disk.is_some() {
+                swept_disk = res.swept_disk;
+            }
             if is_body && footprint_local.is_none() && res.footprint_xy.is_some() {
                 footprint_local = res.footprint_xy;
             }
@@ -348,6 +358,7 @@ pub fn extract_element_geometry(
         local_bbox: final_local,
         world_bbox,
         extruded,
+        swept_disk,
         axis_local,
         footprint_xy,
         wall_top_profile,
@@ -453,8 +464,15 @@ fn extract_item_geometry(
             let args = parse_arg_list(ent.raw_args);
             let radius = args.get(1).and_then(|v| v.as_f64()).unwrap_or(0.05) * scale;
             let mut bb = BBox3D::empty();
+            let mut arc_len = 0.0;
             if let Some(dir_id) = args.first().and_then(|v| v.as_ref()) {
                 let pts = extract_curve_points(model, dir_id, scale);
+                for win in pts.windows(2) {
+                    let dx = win[1][0] - win[0][0];
+                    let dy = win[1][1] - win[0][1];
+                    let dz = win[1][2] - win[0][2];
+                    arc_len += (dx * dx + dy * dy + dz * dz).sqrt();
+                }
                 for p in pts {
                     bb.expand_point(p);
                 }
@@ -462,6 +480,11 @@ fn extract_item_geometry(
             }
             MappedResult {
                 bbox: if bb.is_valid() { Some(bb) } else { None },
+                swept_disk: if arc_len > 0.0 && radius > 0.0 {
+                    Some((arc_len, radius))
+                } else {
+                    None
+                },
                 ..Default::default()
             }
         }
@@ -553,6 +576,7 @@ fn extract_item_geometry(
             MappedResult {
                 bbox: src_res.bbox.map(|bb| bb.transform(&target_mat)),
                 extruded,
+                swept_disk: src_res.swept_disk,
                 footprint_xy,
                 wall_top_profile: src_res.wall_top_profile,
                 needs_fallback: src_res.needs_fallback,
@@ -658,6 +682,7 @@ fn extract_representation_map(
 
     let mut bb = BBox3D::empty();
     let mut extruded = None;
+    let mut swept_disk = None;
     let mut footprint_xy = None;
     let mut wall_top_profile = None;
     let mut needs_fallback = false;
@@ -674,6 +699,9 @@ fn extract_representation_map(
                     ext.ext_dir_in_elem = inv_origin.transform_vec(ext.ext_dir_in_elem);
                     ext
                 });
+            }
+            if swept_disk.is_none() {
+                swept_disk = sub.swept_disk;
             }
             if footprint_xy.is_none() {
                 footprint_xy = sub.footprint_xy.map(|poly| {
@@ -695,6 +723,7 @@ fn extract_representation_map(
     MappedResult {
         bbox: if bb.is_valid() { Some(bb) } else { None },
         extruded,
+        swept_disk,
         footprint_xy,
         wall_top_profile,
         needs_fallback,
@@ -737,6 +766,7 @@ fn extract_extruded_area_solid(
         x_dim: prof.as_ref().map(|p| p.max_x - p.min_x),
         y_dim: prof.as_ref().map(|p| p.max_y - p.min_y),
         is_rect_profile: prof.as_ref().map(|p| p.is_rect).unwrap_or(false),
+        is_circle: prof.as_ref().map(|p| p.is_circle).unwrap_or(false),
         profile_offset_x: prof.as_ref().map(|p| p.offset_x).unwrap_or(0.0),
         ext_dir_in_elem,
     };
@@ -780,6 +810,7 @@ fn extract_extruded_area_solid(
     MappedResult {
         bbox,
         extruded: Some(extruded_info),
+        swept_disk: None,
         footprint_xy,
         wall_top_profile: None,
         needs_fallback: false,
@@ -792,6 +823,7 @@ struct Profile2DBox {
     min_y: f64,
     max_y: f64,
     is_rect: bool,
+    is_circle: bool,
     offset_x: f64,
     polygon: Option<Vec<[f64; 2]>>,
 }
@@ -828,6 +860,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 min_y,
                 max_y,
                 is_rect: true,
+                is_circle: false,
                 offset_x,
                 polygon: Some(rect_poly),
             })
@@ -847,6 +880,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 min_y: t[1] - r,
                 max_y: t[1] + r,
                 is_rect: false,
+                is_circle: true,
                 offset_x: t[0],
                 polygon: None,
             })
@@ -866,6 +900,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 min_y,
                 max_y,
                 is_rect: false,
+                is_circle: false,
                 offset_x: pmat.translation()[0],
                 polygon: None,
             })
@@ -891,6 +926,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 min_y,
                 max_y,
                 is_rect: false,
+                is_circle: false,
                 offset_x: pmat.translation()[0],
                 polygon: None,
             })
@@ -934,6 +970,7 @@ fn extract_profile_2d(model: &StepModel<'_>, profile_id: EntityId, scale: f64) -
                 min_y,
                 max_y,
                 is_rect: false,
+                is_circle: false,
                 offset_x: (min_x + max_x) * 0.5,
                 polygon: if poly.len() >= 3 { Some(poly) } else { None },
             })

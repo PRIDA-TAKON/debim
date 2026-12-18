@@ -253,8 +253,21 @@ fn emit_railing_qto(
     // 1. Columns
     for col in &resolved.columns {
         let mat_kind = classify_material(&col.material, &resolved.material_categories);
-        let raw_vol = col.width * col.depth * col.height;
-        let raw_form = 2.0 * (col.width + col.depth) * col.height;
+        let (area, perim) = if col.is_circle {
+            let rx = col.width * 0.5;
+            let ry = col.depth * 0.5;
+            let a = std::f64::consts::PI * rx * ry;
+            let p = if (rx - ry).abs() < 1e-9 {
+                2.0 * std::f64::consts::PI * rx
+            } else {
+                std::f64::consts::PI * (3.0 * (rx + ry) - ((3.0 * rx + ry) * (rx + 3.0 * ry)).sqrt())
+            };
+            (a, p)
+        } else {
+            (col.width * col.depth, 2.0 * (col.width + col.depth))
+        };
+        let raw_vol = area * col.height;
+        let raw_form = perim * col.height;
         let (vol, form, rebar, steel_kg) = match mat_kind {
             "steel" => (0.0, 0.0, 0.0, raw_vol * 7850.0),
             "metal" => (0.0, 0.0, 0.0, raw_vol * 2700.0),
@@ -278,10 +291,10 @@ fn emit_railing_qto(
             storey: col.storey.clone(),
             material: col.material.clone(),
             length_m: col.height,
-            area_m2: col.width * col.depth,
-            net_area_m2: col.width * col.depth,
+            area_m2: area,
+            net_area_m2: area,
             net_volume_m3: raw_vol,
-            perimeter_m: 2.0 * (col.width + col.depth),
+            perimeter_m: perim,
             concrete_m3: vol,
             formwork_m2: form,
             rebar_kg: rebar,
@@ -715,7 +728,7 @@ fn emit_railing_qto(
             let len = if px.class == "IfcPile" {
                 px.height
             } else {
-                px.width.max(px.depth)
+                px.width.max(px.depth).max(px.height)
             };
             (a, a * px.height, len, p)
         };

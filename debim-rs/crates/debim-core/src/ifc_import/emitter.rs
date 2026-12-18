@@ -648,7 +648,12 @@ pub fn emit_manifest(
             model,
             graph,
             col_id,
-            &["Dimensions", "PSet_Revit_Dimensions", "Qto_ColumnBaseQuantities"],
+            &[
+                "Dimensions",
+                "PSet_Revit_Dimensions",
+                "Qto_ColumnBaseQuantities",
+                "BaseQuantities",
+            ],
             &["Width", "OverallWidth"],
         )
         .unwrap_or(0.3);
@@ -656,10 +661,20 @@ pub fn emit_manifest(
             model,
             graph,
             col_id,
-            &["Dimensions", "PSet_Revit_Dimensions", "Qto_ColumnBaseQuantities"],
+            &[
+                "Dimensions",
+                "PSet_Revit_Dimensions",
+                "Qto_ColumnBaseQuantities",
+                "BaseQuantities",
+            ],
             &["Depth", "OverallDepth"],
         )
         .unwrap_or(0.3);
+
+        let is_circle = geom
+            .and_then(|g| g.extruded.as_ref())
+            .map(|e| e.is_circle)
+            .unwrap_or(false);
 
         if (w - 0.3).abs() < 1e-6 && (d - 0.3).abs() < 1e-6 {
             if let Some(ext) = geom.and_then(|g| g.extruded.as_ref()) {
@@ -675,20 +690,55 @@ pub fn emit_manifest(
         let tr = geom.map(|g| g.placement.translation()).unwrap_or([0.0, 0.0, 0.0]);
         let gx = grids.get_or_create_x(tr[0]);
         let gy = grids.get_or_create_y(tr[1]);
-        let st_id = graph.storey_info(col_id).id.clone();
+        let st_info = graph.storey_info(col_id);
+        let st_id = st_info.id.clone();
         let mat_id = materials.resolve(model, graph, col_id, "CONC_280");
 
+        let mut col_h = pset_length_m_large(
+            model,
+            graph,
+            col_id,
+            &[
+                "Dimensions",
+                "PSet_Revit_Dimensions",
+                "Qto_ColumnBaseQuantities",
+                "BaseQuantities",
+            ],
+            &["Length", "Height"],
+        );
+        if col_h.is_none() {
+            if let Some(ext) = geom.and_then(|g| g.extruded.as_ref()) {
+                if ext.depth > 0.05 && ext.ext_dir_in_elem[2].abs() > 0.7 {
+                    col_h = Some(ext.depth);
+                }
+            }
+        }
+        if col_h.is_none() {
+            if let Some(lb) = geom.and_then(|g| g.local_bbox) {
+                let lz = lb.extents()[2];
+                if lz > 0.05 {
+                    col_h = Some(lz);
+                }
+            }
+        }
+
+        let shape_str = if is_circle { "CIRCLE" } else { "BOX" };
         let mut obj = json!({
             "class": "IfcColumn",
             "tag": tag,
             "material": mat_id,
-            "profile": { "shape": "BOX", "width": round3(w), "depth": round3(d) },
+            "profile": { "shape": shape_str, "width": round3(w), "depth": round3(d) },
             "placement": {
                 "grid": [gx, gy],
                 "base_storey": st_id,
                 "top_storey": st_id,
             }
         });
+        if let Some(h_val) = col_h {
+            if (h_val - 3.5).abs() > 1e-3 {
+                obj["height"] = json!(round3(h_val));
+            }
+        }
         if materials.category(&mat_id) == "concrete" {
             obj["reinforcement"] = json!({
                 "main": "4-DB16",
@@ -718,7 +768,12 @@ pub fn emit_manifest(
             model,
             graph,
             beam_id,
-            &["Dimensions", "PSet_Revit_Dimensions", "Qto_BeamBaseQuantities"],
+            &[
+                "Dimensions",
+                "PSet_Revit_Dimensions",
+                "Qto_BeamBaseQuantities",
+                "BaseQuantities",
+            ],
             &["Length"],
         )
         .unwrap_or(4.0);
@@ -733,6 +788,7 @@ pub fn emit_manifest(
                 "Dimensions",
                 "PSet_Revit_Dimensions",
                 "Qto_BeamBaseQuantities",
+                "BaseQuantities",
             ],
             &["bf", "FlangeWidth", "Width", "OverallWidth"],
         )
@@ -748,6 +804,7 @@ pub fn emit_manifest(
                 "Dimensions",
                 "PSet_Revit_Dimensions",
                 "Qto_BeamBaseQuantities",
+                "BaseQuantities",
             ],
             &["d", "OverallDepth", "Depth"],
         )
@@ -756,6 +813,7 @@ pub fn emit_manifest(
         let has_pset_w = (w - 0.2).abs() >= 1e-6;
         let has_pset_d = (d - 0.4).abs() >= 1e-6;
 
+        let mut got_ext_dims = false;
         if let Some(ext) = geom.and_then(|g| g.extruded.as_ref()) {
             if ext.depth > 0.0 {
                 length = ext.depth;
@@ -767,6 +825,22 @@ pub fn emit_manifest(
                     }
                     if yd > 0.0 {
                         d = yd;
+                    }
+                    got_ext_dims = xd > 0.0 && yd > 0.0;
+                }
+            }
+        }
+        if !got_ext_dims {
+            if let Some(lb) = geom.and_then(|g| g.local_bbox) {
+                let lb_ext = lb.extents();
+                let mut axes = [lb_ext[0], lb_ext[1], lb_ext[2]];
+                axes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                if axes[2] > 0.05 {
+                    if !has_pset_w && axes[0] > 0.005 {
+                        w = axes[0];
+                    }
+                    if !has_pset_d && axes[1] > 0.005 {
+                        d = axes[1];
                     }
                 }
             }
@@ -893,7 +967,12 @@ pub fn emit_manifest(
             model,
             graph,
             wall_id,
-            &["PSet_Revit_Dimensions", "Dimensions", "Qto_WallBaseQuantities"],
+            &[
+                "PSet_Revit_Dimensions",
+                "Dimensions",
+                "Qto_WallBaseQuantities",
+                "BaseQuantities",
+            ],
             &["Length"],
         )
         .unwrap_or(3.0);
@@ -906,6 +985,7 @@ pub fn emit_manifest(
                 "Dimensions",
                 "PSet_Revit_Type_Construction",
                 "Qto_WallBaseQuantities",
+                "BaseQuantities",
             ],
             &["Width"],
         )
@@ -919,6 +999,7 @@ pub fn emit_manifest(
                 "PSet_Revit_Dimensions",
                 "Dimensions",
                 "Qto_WallBaseQuantities",
+                "BaseQuantities",
             ],
             &["Unconnected Height", "Height"],
         )
@@ -926,9 +1007,11 @@ pub fn emit_manifest(
 
         let mut offset_local_x = 0.0;
         let mut has_solid_rect = false;
+        let mut has_ext_depth = false;
         if let Some(ext) = geom.and_then(|g| g.extruded.as_ref()) {
             if ext.depth > 0.0 {
                 h = ext.depth;
+                has_ext_depth = true;
             }
             if ext.is_rect_profile {
                 if let (Some(xd), Some(yd)) = (ext.x_dim, ext.y_dim) {
@@ -938,18 +1021,21 @@ pub fn emit_manifest(
                     offset_local_x = ext.profile_offset_x;
                 }
             }
-        } else if let Some(lb) = geom.and_then(|g| g.local_bbox) {
-            let ext = lb.extents();
-            if ext[0] > 0.05 {
-                length = ext[0];
-                offset_local_x = lb.center()[0];
-                has_solid_rect = true;
-            }
-            if ext[1] > 0.005 {
-                th = ext[1];
-            }
-            if ext[2] > 0.05 {
-                h = ext[2];
+        }
+        if !has_solid_rect {
+            if let Some(lb) = geom.and_then(|g| g.local_bbox) {
+                let ext = lb.extents();
+                if ext[0] > 0.05 {
+                    length = ext[0];
+                    offset_local_x = lb.center()[0];
+                    has_solid_rect = true;
+                }
+                if ext[1] > 0.005 {
+                    th = ext[1];
+                }
+                if !has_ext_depth && ext[2] > 0.05 {
+                    h = ext[2];
+                }
             }
         }
 
@@ -1028,7 +1114,7 @@ pub fn emit_manifest(
                 .unwrap_or_else(|| format!("SLAB-{}", short_gid(&gid))),
             &gid,
         );
-        let mut th = pset_length_m(
+        let pset_th = pset_length_m(
             model,
             graph,
             slab_id,
@@ -1037,10 +1123,11 @@ pub fn emit_manifest(
                 "Dimensions",
                 "PSet_Revit_Type_Construction",
                 "Qto_SlabBaseQuantities",
+                "BaseQuantities",
             ],
-            &["Thickness", "Default Thickness", "Depth"],
-        )
-        .unwrap_or(0.15);
+            &["Thickness", "Default Thickness", "Depth", "Width"],
+        );
+        let mut th = pset_th.unwrap_or(0.15);
 
         let st_info = graph.storey_info(slab_id);
         let st_id = st_info.id.clone();
@@ -1051,10 +1138,12 @@ pub fn emit_manifest(
             if ext.depth > 0.005 {
                 th = ext.depth;
             }
-        } else if let Some(lb) = geom.and_then(|g| g.local_bbox) {
-            let lz = lb.extents()[2];
-            if lz > 0.005 {
-                th = lz;
+        } else if pset_th.is_none() {
+            if let Some(lb) = geom.and_then(|g| g.local_bbox) {
+                let lz = lb.extents()[2];
+                if lz > 0.005 {
+                    th = lz;
+                }
             }
         }
         if let Some(wb) = geom.and_then(|g| g.world_bbox) {
@@ -1254,7 +1343,22 @@ pub fn emit_manifest(
                     space_h = round2(dz);
                 }
             }
-            let space_placement = if let Some(poly) = geom.and_then(|g| g.footprint_xy.as_ref()).filter(|p| p.len() >= 3) {
+            let valid_poly = geom
+                .and_then(|g| g.footprint_xy.as_ref())
+                .filter(|p| {
+                    if p.len() < 3 {
+                        return false;
+                    }
+                    if let Some(wb) = geom.and_then(|g| g.world_bbox) {
+                        let wb_area =
+                            (wb.max[0] - wb.min[0]).max(0.0) * (wb.max[1] - wb.min[1]).max(0.0);
+                        if wb_area > 1e-4 && poly_area_2d(p) < 0.25 * wb_area {
+                            return false;
+                        }
+                    }
+                    true
+                });
+            let space_placement = if let Some(poly) = valid_poly {
                 let pts: Vec<[f64; 2]> = poly.iter().map(|p| [round4(p[0]), round4(p[1])]).collect();
                 json!({
                     "boundary_points": pts,
@@ -2003,8 +2107,22 @@ pub fn emit_manifest(
             &gid,
         );
         let st_info = graph.storey_info(eid);
-        let (placement, dims) =
-            build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
+        let (placement, dims) = if let Some((arc_len, radius)) =
+            geom.and_then(|g| g.swept_disk).filter(|&(l, r)| l > 0.0 && r > 0.0)
+        {
+            let (pl, _) = build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
+            let side = ((radius * std::f64::consts::PI.sqrt()) * 1e6).round() / 1e6;
+            (
+                pl,
+                json!({
+                    "width": round3(arc_len),
+                    "depth": side,
+                    "height": side,
+                }),
+            )
+        } else {
+            build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation)
+        };
         push_with_gid(
             &mut elements,
             json!({
@@ -2520,6 +2638,18 @@ fn build_custom_placement_and_dims_default(
     )
 }
 
+fn poly_area_2d(pts: &[[f64; 2]]) -> f64 {
+    if pts.len() < 3 {
+        return 0.0;
+    }
+    let mut sum = 0.0;
+    for i in 0..pts.len() {
+        let j = (i + 1) % pts.len();
+        sum += pts[i][0] * pts[j][1] - pts[j][0] * pts[i][1];
+    }
+    (sum * 0.5).abs()
+}
+
 /// Extract diagonal pitch & true length for slanted `IfcMember` braces (matches Python `extract_member_placement_and_dims`).
 fn build_member_placement_and_dims(
     geom: Option<&ElementGeometry>,
@@ -2568,6 +2698,45 @@ fn build_member_placement_and_dims(
                         round3(center[1]),
                         round3(center[2] - st_elev),
                     ];
+                    return (
+                        json!({
+                            "position": pos,
+                            "storey": st_id,
+                            "rotation": [rot.0, rot.1, rot.2],
+                        }),
+                        json!({ "width": w, "depth": d, "height": h }),
+                    );
+                }
+            }
+            // Non-slanted extruded members (e.g. rotated curtain wall mullions):
+            // prefer parametric profile dims over local_bbox/world AABB when available.
+            if let (Some(xd), Some(yd)) = (ext.x_dim, ext.y_dim) {
+                if ext.depth > 1e-4 && xd > 1e-4 && yd > 1e-4 {
+                    let dir = vec3_normalize(ext.ext_dir_in_elem).unwrap_or([0.0, 0.0, 1.0]);
+                    let (w_raw, d_raw, h_raw) = if dir[2].abs() > 0.9 {
+                        (xd, yd, ext.depth)
+                    } else if dir[0].abs() > 0.9 {
+                        (ext.depth, xd, yd)
+                    } else if dir[1].abs() > 0.9 {
+                        (xd, ext.depth, yd)
+                    } else {
+                        (xd, yd, ext.depth)
+                    };
+                    let w = round3(w_raw);
+                    let d = round3(d_raw);
+                    let h = round3(h_raw);
+                    let rot = g.placement.euler_angles();
+                    let pos = if let Some(lb) = g.local_bbox {
+                        let c_world = g.placement.transform_point(lb.center());
+                        [
+                            round3(c_world[0]),
+                            round3(c_world[1]),
+                            round3(c_world[2] - h * 0.5 - st_elev),
+                        ]
+                    } else {
+                        let tr = g.placement.translation();
+                        [round3(tr[0]), round3(tr[1]), round3(tr[2] - st_elev)]
+                    };
                     return (
                         json!({
                             "position": pos,

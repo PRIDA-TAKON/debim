@@ -59,10 +59,30 @@ def _is_non_element_qto_class(cls_name: Optional[str]) -> bool:
     return False
 
 
+def _is_decomposed_empty_container(obj: Any) -> bool:
+    """Return True if ``obj`` is a decomposed parent container with no own Representation."""
+    if obj is None:
+        return False
+    is_a = getattr(obj, "is_a", None)
+    if not callable(is_a):
+        return False
+    try:
+        if not (obj.is_a("IfcCurtainWall") or obj.is_a("IfcElementAssembly")):
+            return False
+        if getattr(obj, "Representation", None) is not None:
+            return False
+        decomposed = getattr(obj, "IsDecomposedBy", None) or ()
+        return any(getattr(rel, "RelatedObjects", None) for rel in decomposed)
+    except Exception:
+        return False
+
+
 def _is_non_element_qto_obj(obj: Any) -> bool:
     """Return True if ``obj`` is a non-element IFC object (opening, spatial container, type, etc.)."""
     if obj is None:
         return False
+    if _is_decomposed_empty_container(obj):
+        return True
     is_a = getattr(obj, "is_a", None)
     if callable(is_a):
         try:
@@ -151,6 +171,7 @@ class IfcElementQto:
     mesh_volume_m3: Optional[float] = None
     mesh_area_m2: Optional[float] = None
     quantities: Dict[str, float] = field(default_factory=dict)
+    is_decomposed_container: bool = False
 
 
 @dataclass
@@ -423,6 +444,7 @@ def extract_ifc_embedded_qto(
                     tag=_element_tag_from_ifc(obj),
                     ifc_class=obj.is_a(),
                     qto_set_name=set_name,
+                    is_decomposed_container=_is_decomposed_empty_container(obj),
                 )
                 results[gid] = entry
             elif set_name and (
@@ -443,6 +465,15 @@ def extract_ifc_embedded_qto(
             if best_vol is not None and (entry.volume_m3 is None or "NetVolume" in vol_map):
                 entry.volume_m3 = best_vol
 
+            if "NetSideArea" not in area_map:
+                side_vals = [
+                    v
+                    for v in (area_map.get("NetSideAreaLeft"), area_map.get("NetSideAreaRight"))
+                    if v is not None
+                ]
+                if side_vals:
+                    area_map["NetSideArea"] = max(side_vals)
+
             if "NetArea" in area_map:
                 entry.net_area_m2 = area_map["NetArea"]
             if "GrossArea" in area_map:
@@ -458,10 +489,20 @@ def extract_ifc_embedded_qto(
             ):
                 entry.area_m2 = best_area
 
-            best_len = _pick_first_present(len_map, _LENGTH_PRIORITY)
+            cls_upper = entry.ifc_class.upper()
+            len_priority = (
+                ("Width", "Length", "Height")
+                if cls_upper in ("IFCDOOR", "IFCWINDOW")
+                else _LENGTH_PRIORITY
+            )
+            best_len = _pick_first_present(len_map, len_priority)
             if best_len is None and len_map:
                 best_len = next(iter(len_map.values()))
-            if best_len is not None and (entry.length_m is None or "Length" in len_map):
+            if best_len is not None and (
+                entry.length_m is None
+                or "Length" in len_map
+                or (cls_upper in ("IFCDOOR", "IFCWINDOW") and "Width" in len_map)
+            ):
                 entry.length_m = best_len
 
     return results
@@ -804,7 +845,7 @@ def compare_qto_parity(
     sorted_ifc = sorted(ifc_qto_by_gid.items(), key=lambda kv: (kv[1].tag, kv[0]))
     element_ifc_items: List[Tuple[str, IfcElementQto]] = []
     for gid, orig in sorted_ifc:
-        if _is_non_element_qto_class(orig.ifc_class):
+        if _is_non_element_qto_class(orig.ifc_class) or orig.is_decomposed_container:
             report.skipped_non_element_qto[orig.ifc_class] = (
                 report.skipped_non_element_qto.get(orig.ifc_class, 0) + 1
             )
@@ -875,14 +916,14 @@ def compare_qto_parity(
         diffs: List[float] = []
 
         vol_diff: Optional[float] = None
-        if ifc_vol is not None and (cls_upper in _VOLUMETRIC_CLASSES or deb.volume_m3 > 0.0):
+        if ifc_vol is not None and cls_upper in _VOLUMETRIC_CLASSES:
             vol_diff = _rel_diff(ifc_vol, deb.volume_m3)
             diffs.append(vol_diff)
             if vol_diff > rel_tol:
                 notes.append(f"volume diff {vol_diff:.1%} (ifc={ifc_vol:.4f}, debim={deb.volume_m3:.4f})")
 
         area_diff: Optional[float] = None
-        if ifc_area is not None and (cls_upper in _AREA_CLASSES or deb.area_m2 > 0.0):
+        if ifc_area is not None and cls_upper in _AREA_CLASSES:
             area_diff = _rel_diff(ifc_area, deb.area_m2)
             diffs.append(area_diff)
             if area_diff > rel_tol:

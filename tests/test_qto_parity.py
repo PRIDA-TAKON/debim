@@ -798,3 +798,99 @@ elements:
     assert items["RL_1"]["net_area_m2"] == pytest.approx(5.0)
     assert items["SKYLIGHT_1"]["class"] == "IfcWindow"
     assert items["SKYLIGHT_1"]["net_area_m2"] == pytest.approx(1.2)
+
+
+def test_qto_parity_strict_area_vol_gating_and_netside_and_curtainwall_skip(tmp_path: Path) -> None:
+    """Verify NetSideAreaLeft/Right synthesis, Door Width preference, decomposed CurtainWall skip, and strict _AREA_CLASSES/_VOLUMETRIC_CLASSES gating."""
+    import ifcopenshell
+    from debim.qto_parity import compare_qto_parity, extract_ifc_embedded_qto
+
+    ifc_path = tmp_path / "parity_gating.ifc"
+    f = ifcopenshell.file(schema="IFC4")
+    proj = f.create_entity("IfcProject", GlobalId=ifcopenshell.guid.new(), Name="Gating")
+    unit = f.create_entity("IfcSIUnit", UnitType="LENGTHUNIT", Name="METRE")
+    aunit = f.create_entity("IfcSIUnit", UnitType="AREAUNIT", Name="SQUARE_METRE")
+    vunit = f.create_entity("IfcSIUnit", UnitType="VOLUMEUNIT", Name="CUBIC_METRE")
+    f.create_entity("IfcUnitAssignment", Units=[unit, aunit, vunit])
+    storey = f.create_entity("IfcBuildingStorey", GlobalId=ifcopenshell.guid.new(), Name="L1")
+    f.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=proj, RelatedObjects=[storey])
+
+    wall_gid = ifcopenshell.guid.new()
+    beam_gid = ifcopenshell.guid.new()
+    door_gid = ifcopenshell.guid.new()
+    cw_gid = ifcopenshell.guid.new()
+    mem_gid = ifcopenshell.guid.new()
+
+    wall = f.create_entity("IfcWall", GlobalId=wall_gid, Name="W1")
+    beam = f.create_entity("IfcBeam", GlobalId=beam_gid, Name="B1")
+    door = f.create_entity("IfcDoor", GlobalId=door_gid, Name="D1")
+    cw = f.create_entity("IfcCurtainWall", GlobalId=cw_gid, Name="CW1")
+    mem = f.create_entity("IfcMember", GlobalId=mem_gid, Name="M1")
+    f.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=cw, RelatedObjects=[mem])
+    f.create_entity(
+        "IfcRelContainedInSpatialStructure",
+        GlobalId=ifcopenshell.guid.new(),
+        RelatingStructure=storey,
+        RelatedElements=[wall, beam, door, cw],
+    )
+
+    def add_qto(elem, name, quants):
+        qset = f.create_entity("IfcElementQuantity", GlobalId=ifcopenshell.guid.new(), Name=name, Quantities=quants)
+        f.create_entity("IfcRelDefinesByProperties", GlobalId=ifcopenshell.guid.new(), RelatingPropertyDefinition=qset, RelatedObjects=[elem])
+
+    add_qto(wall, "Qto_WallBaseQuantities", [
+        f.create_entity("IfcQuantityVolume", Name="NetVolume", VolumeValue=2.022),
+        f.create_entity("IfcQuantityArea", Name="NetSideAreaLeft", AreaValue=9.5),
+        f.create_entity("IfcQuantityArea", Name="NetSideAreaRight", AreaValue=10.11),
+        f.create_entity("IfcQuantityLength", Name="Length", LengthValue=4.0),
+    ])
+    add_qto(beam, "Qto_BeamBaseQuantities", [
+        f.create_entity("IfcQuantityVolume", Name="NetVolume", VolumeValue=0.4),
+        f.create_entity("IfcQuantityArea", Name="CrossSectionArea", AreaValue=99.0),
+        f.create_entity("IfcQuantityLength", Name="Length", LengthValue=5.0),
+    ])
+    add_qto(door, "Qto_DoorBaseQuantities", [
+        f.create_entity("IfcQuantityVolume", Name="NetVolume", VolumeValue=99.0),
+        f.create_entity("IfcQuantityArea", Name="Area", AreaValue=1.89),
+        f.create_entity("IfcQuantityLength", Name="Height", LengthValue=2.1),
+        f.create_entity("IfcQuantityLength", Name="Width", LengthValue=0.9),
+    ])
+    add_qto(cw, "Qto_CurtainWallBaseQuantities", [
+        f.create_entity("IfcQuantityArea", Name="GrossSideArea", AreaValue=25.0),
+    ])
+    add_qto(mem, "Qto_MemberBaseQuantities", [
+        f.create_entity("IfcQuantityVolume", Name="NetVolume", VolumeValue=0.05),
+        f.create_entity("IfcQuantityLength", Name="Length", LengthValue=3.5),
+    ])
+    f.write(str(ifc_path))
+
+    extracted = extract_ifc_embedded_qto(ifc_path)
+    assert cw_gid not in extracted
+    assert extracted[wall_gid].area_m2 == pytest.approx(10.11)
+    assert extracted[door_gid].length_m == pytest.approx(0.9)
+
+    manifest_path = tmp_path / "gating.debim"
+    manifest = {
+        "schema": "2.0.0",
+        "project": {"id": "GT", "name": "Gating"},
+        "spatial_structure": {"storeys": [{"id": "L1", "name": "L1", "elevation": 0.0, "height": 3.0}]},
+        "grids": {"axes_x": {"1": 0.0, "2": 5.0}, "axes_y": {"A": 0.0, "B": 4.0}},
+        "materials": [{"id": "CONC", "name": "Concrete", "category": "concrete"}],
+        "elements": [
+            {"class": "IfcWall", "tag": "W1", "global_id": wall_gid, "material": "CONC", "thickness": 0.2, "height": 3.0, "placement": {"from_grid": ["1", "A"], "to_grid": ["1", "B"], "storey": "L1"}},
+            {"class": "IfcBeam", "tag": "B1", "global_id": beam_gid, "material": "CONC", "width": 0.2, "depth": 0.4, "placement": {"from_grid": ["1", "A"], "to_grid": ["2", "A"], "storey": "L1"}},
+            {"class": "IfcDoor", "tag": "D1", "global_id": door_gid, "host_wall": "W1", "width": 0.9, "height": 2.1, "placement": {"offset_distance": 1.0}},
+            {"class": "IfcCustomElement", "tag": "M1", "global_id": mem_gid, "source": "IfcMember", "dimensions": {"width": 0.1, "depth": 0.143, "height": 3.5}, "placement": {"position": [0.0, 0.0, 0.0], "storey": "L1"}},
+        ],
+    }
+    manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+
+    report = compare_qto_parity(ifc_path, manifest_path, rel_tol=0.05)
+    assert report.skipped_non_element_qto == {"IfcCurtainWall": 1}
+    by_gid = {e.global_id: e for e in report.entries}
+    assert by_gid[wall_gid].status == "MATCH"
+    assert by_gid[beam_gid].status == "MATCH"
+    assert by_gid[beam_gid].area_rel_diff is None
+    assert by_gid[door_gid].status == "MATCH"
+    assert by_gid[door_gid].volume_rel_diff is None
+    assert by_gid[mem_gid].status == "MATCH"
