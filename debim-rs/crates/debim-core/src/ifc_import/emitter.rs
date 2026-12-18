@@ -547,6 +547,9 @@ pub fn emit_manifest(
         if let Some(op) = op_type {
             obj["operation_type"] = json!(op);
         }
+        if !gid.is_empty() {
+            obj["global_id"] = json!(gid);
+        }
 
         if is_roof(model, host_id) {
             roof_children.entry(host_id).or_default().push(obj);
@@ -581,6 +584,9 @@ pub fn emit_manifest(
         });
         if let Some(op) = op_type {
             obj["operation_type"] = json!(op);
+        }
+        if !gid.is_empty() {
+            obj["global_id"] = json!(gid);
         }
 
         if is_roof(model, host_id) {
@@ -653,7 +659,7 @@ pub fn emit_manifest(
                 "stirrups": "RB6 @ 0.15m",
             });
         }
-        elements.push(obj);
+        push_with_gid(&mut elements, obj, &gid);
     }
 
     // 4.2 Beams
@@ -781,7 +787,7 @@ pub fn emit_manifest(
                 "stirrups": "RB6 @ 0.15m",
             });
         }
-        elements.push(obj);
+        push_with_gid(&mut elements, obj, &gid);
     }
 
     // 4.3 Walls (IfcWall, IfcWallStandardCase, IfcWallElementedCase)
@@ -883,19 +889,23 @@ pub fn emit_manifest(
         let mat_id = materials.resolve(model, graph, wall_id, "CONC_280");
         let children = wall_children.remove(&wall_id).unwrap_or_default();
 
-        elements.push(json!({
-            "class": "IfcWall",
-            "tag": tag,
-            "material": mat_id,
-            "thickness": round3(th),
-            "height": round3(h),
-            "placement": {
-                "from_grid": [gx1, gy1],
-                "to_grid": [gx2, gy2],
-                "storey": st_id,
-            },
-            "children": children,
-        }));
+        push_with_gid(
+            &mut elements,
+            json!({
+                "class": "IfcWall",
+                "tag": tag,
+                "material": mat_id,
+                "thickness": round3(th),
+                "height": round3(h),
+                "placement": {
+                    "from_grid": [gx1, gy1],
+                    "to_grid": [gx2, gy2],
+                    "storey": st_id,
+                },
+                "children": children,
+            }),
+            &gid,
+        );
     }
 
     // 4.4 Slabs
@@ -967,17 +977,21 @@ pub fn emit_manifest(
         };
 
         let mat_id = materials.resolve(model, graph, slab_id, "CONC_280");
-        elements.push(json!({
-            "class": "IfcSlab",
-            "tag": tag,
-            "material": mat_id,
-            "thickness": round3(th),
-            "placement": {
-                "boundary": [[gx1, gy1], [gx2, gy1], [gx2, gy2], [gx1, gy2]],
-                "storey": st_id,
-                "offset_z": round3(offset_z),
-            }
-        }));
+        push_with_gid(
+            &mut elements,
+            json!({
+                "class": "IfcSlab",
+                "tag": tag,
+                "material": mat_id,
+                "thickness": round3(th),
+                "placement": {
+                    "boundary": [[gx1, gy1], [gx2, gy1], [gx2, gy2], [gx1, gy2]],
+                    "storey": st_id,
+                    "offset_z": round3(offset_z),
+                }
+            }),
+            &gid,
+        );
     }
 
     // 4.5 Footings
@@ -994,15 +1008,19 @@ pub fn emit_manifest(
             .unwrap_or_else(|| format!("F2-{:02}", idx + 1));
         let st_info = graph.storey_info(ft_id);
         let (placement, dims) = build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
-        elements.push(json!({
-            "class": "IfcCustomElement",
-            "tag": tag,
-            "name": tag,
-            "source": format!("ifc/IfcFooting/{}", tag),
-            "placement": placement,
-            "dimensions": dims,
-            "layer": "structure/footings",
-        }));
+        push_with_gid(
+            &mut elements,
+            json!({
+                "class": "IfcCustomElement",
+                "tag": tag,
+                "name": tag,
+                "source": format_ifc_source("IfcFooting", &tag, &gid),
+                "placement": placement,
+                "dimensions": dims,
+                "layer": "structure/footings",
+            }),
+            &gid,
+        );
     }
 
     // 4.6 Roofs
@@ -1053,19 +1071,23 @@ pub fn emit_manifest(
         let mat_id = materials.resolve(model, graph, roof_id, "CONC_280");
         let children = roof_children.remove(&roof_id).unwrap_or_default();
 
-        elements.push(json!({
-            "class": "IfcRoof",
-            "tag": tag,
-            "material": mat_id,
-            "roof_type": roof_type,
-            "placement": {
-                "boundary": boundary,
-                "storey": st_id,
-                "overhang": 0.0,
-            },
-            "covering": { "pitch": pitch },
-            "children": children,
-        }));
+        push_with_gid(
+            &mut elements,
+            json!({
+                "class": "IfcRoof",
+                "tag": tag,
+                "material": mat_id,
+                "roof_type": roof_type,
+                "placement": {
+                    "boundary": boundary,
+                    "storey": st_id,
+                    "overhang": 0.0,
+                },
+                "covering": { "pitch": pitch },
+                "children": children,
+            }),
+            &gid,
+        );
     }
 
     // 4.6.1 Spaces
@@ -1121,7 +1143,7 @@ pub fn emit_manifest(
             if let Some(ln) = long_name {
                 obj["long_name"] = json!(ln);
             }
-            elements.push(obj);
+            push_with_gid(&mut elements, obj, &gid);
         }
     }
 
@@ -1209,14 +1231,18 @@ pub fn emit_manifest(
             pl["boundary"] = b;
         }
 
-        elements.push(json!({
-            "class": "IfcCovering",
-            "tag": tag,
-            "covering_type": pred_type,
-            "material": mat_id,
-            "thickness": round3(th),
-            "placement": pl,
-        }));
+        push_with_gid(
+            &mut elements,
+            json!({
+                "class": "IfcCovering",
+                "tag": tag,
+                "covering_type": pred_type,
+                "material": mat_id,
+                "thickness": round3(th),
+                "placement": pl,
+            }),
+            &gid,
+        );
     }
 
     // 4.8 Stairs & StairFlights
@@ -1238,15 +1264,19 @@ pub fn emit_manifest(
             let (placement, dims) =
                 build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
             let pascal = pascal_ifc_name(model.get(eid).map(|e| e.type_name).unwrap_or(cls));
-            elements.push(json!({
-                "class": "IfcCustomElement",
-                "tag": tag,
-                "name": tag,
-                "source": format!("ifc/{}/{}", pascal, tag),
-                "placement": placement,
-                "dimensions": dims,
-                "layer": layer,
-            }));
+            push_with_gid(
+                &mut elements,
+                json!({
+                    "class": "IfcCustomElement",
+                    "tag": tag,
+                    "name": tag,
+                    "source": format_ifc_source(&pascal, &tag, &gid),
+                    "placement": placement,
+                    "dimensions": dims,
+                    "layer": layer,
+                }),
+                &gid,
+            );
         }
     }
 
@@ -1304,21 +1334,25 @@ pub fn emit_manifest(
         let gx2 = grids.get_or_create_x(p2_x);
         let gy2 = grids.get_or_create_y(p2_y);
 
-        elements.push(json!({
-            "class": "IfcRailing",
-            "tag": tag,
-            "predefined_type": pred_type,
-            "height": round3(h),
-            "post_spacing": 1.5,
-            "placement": {
-                "storey": st_id,
-                "from_grid": [gx1, gy1],
-                "to_grid": [gx2, gy2],
-                "from_offset": [0.0, 0.0, round3(p1_z)],
-                "to_offset": [0.0, 0.0, round3(p2_z)],
-            },
-            "layer": "architecture/railings",
-        }));
+        push_with_gid(
+            &mut elements,
+            json!({
+                "class": "IfcRailing",
+                "tag": tag,
+                "predefined_type": pred_type,
+                "height": round3(h),
+                "post_spacing": 1.5,
+                "placement": {
+                    "storey": st_id,
+                    "from_grid": [gx1, gy1],
+                    "to_grid": [gx2, gy2],
+                    "from_offset": [0.0, 0.0, round3(p1_z)],
+                    "to_offset": [0.0, 0.0, round3(p2_z)],
+                },
+                "layer": "architecture/railings",
+            }),
+            &gid,
+        );
     }
 
     // 4.11 Members
@@ -1340,15 +1374,19 @@ pub fn emit_manifest(
             build_member_placement_and_dims(geom, &st_info.id, st_info.elevation)
         };
         let pascal = pascal_ifc_name(model.get(mem_id).map(|e| e.type_name).unwrap_or("IFCMEMBER"));
-        elements.push(json!({
-            "class": "IfcCustomElement",
-            "tag": tag,
-            "name": tag,
-            "source": format!("ifc/{}/{}", pascal, tag),
-            "placement": placement,
-            "dimensions": dims,
-            "layer": "structure/members",
-        }));
+        push_with_gid(
+            &mut elements,
+            json!({
+                "class": "IfcCustomElement",
+                "tag": tag,
+                "name": tag,
+                "source": format_ifc_source(&pascal, &tag, &gid),
+                "placement": placement,
+                "dimensions": dims,
+                "layer": "structure/members",
+            }),
+            &gid,
+        );
     }
 
     // 4.12 Furnishing Elements & Furniture
@@ -1377,34 +1415,46 @@ pub fn emit_manifest(
             .unwrap_or_default();
 
         if tname == "IFCFURNITURE" {
-            elements.push(json!({
-                "class": "IfcFurniture",
-                "tag": tag,
-                "name": tag,
-                "dimensions": dims,
-                "placement": placement,
-                "layer": "interior/furniture",
-            }));
+            push_with_gid(
+                &mut elements,
+                json!({
+                    "class": "IfcFurniture",
+                    "tag": tag,
+                    "name": tag,
+                    "dimensions": dims,
+                    "placement": placement,
+                    "layer": "interior/furniture",
+                }),
+                &gid,
+            );
         } else if tname == "IFCFURNISHINGELEMENT" {
-            elements.push(json!({
-                "class": "IfcFurnishingElement",
-                "tag": tag,
-                "name": tag,
-                "dimensions": dims,
-                "placement": placement,
-                "layer": "interior/furniture",
-            }));
+            push_with_gid(
+                &mut elements,
+                json!({
+                    "class": "IfcFurnishingElement",
+                    "tag": tag,
+                    "name": tag,
+                    "dimensions": dims,
+                    "placement": placement,
+                    "layer": "interior/furniture",
+                }),
+                &gid,
+            );
         } else {
             let pascal = pascal_ifc_name(&tname);
-            elements.push(json!({
-                "class": "IfcCustomElement",
-                "tag": tag,
-                "name": tag,
-                "source": format!("ifc/{}/{}", pascal, tag),
-                "placement": placement,
-                "dimensions": dims,
-                "layer": "interior/furniture",
-            }));
+            push_with_gid(
+                &mut elements,
+                json!({
+                    "class": "IfcCustomElement",
+                    "tag": tag,
+                    "name": tag,
+                    "source": format_ifc_source(&pascal, &tag, &gid),
+                    "placement": placement,
+                    "dimensions": dims,
+                    "layer": "interior/furniture",
+                }),
+                &gid,
+            );
         }
     }
 
@@ -1432,15 +1482,19 @@ pub fn emit_manifest(
                 let (placement, dims) =
                     build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation);
                 let pascal = pascal_ifc_name(seg_cls);
-                elements.push(json!({
-                    "class": "IfcCustomElement",
-                    "tag": tag,
-                    "name": tag,
-                    "source": format!("ifc/{}/{}", pascal, tag),
-                    "placement": placement,
-                    "dimensions": dims,
-                    "layer": layer,
-                }));
+                push_with_gid(
+                    &mut elements,
+                    json!({
+                        "class": "IfcCustomElement",
+                        "tag": tag,
+                        "name": tag,
+                        "source": format_ifc_source(&pascal, &tag, &gid),
+                        "placement": placement,
+                        "dimensions": dims,
+                        "layer": layer,
+                    }),
+                    &gid,
+                );
             }
         }
 
@@ -1458,15 +1512,19 @@ pub fn emit_manifest(
             let st_info = graph.storey_info(fc_id);
             let (placement, dims) =
                 build_custom_placement_and_dims_default(geom, &st_info.id, st_info.elevation, [0.8, 0.5, 0.4]);
-            elements.push(json!({
-                "class": "IfcCustomElement",
-                "tag": tag,
-                "name": tag,
-                "source": format!("ifc/IfcFlowController/{}", tag),
-                "placement": placement,
-                "dimensions": dims,
-                "layer": "mep/flow_controllers",
-            }));
+            push_with_gid(
+                &mut elements,
+                json!({
+                    "class": "IfcCustomElement",
+                    "tag": tag,
+                    "name": tag,
+                    "source": format_ifc_source("IfcFlowController", &tag, &gid),
+                    "placement": placement,
+                    "dimensions": dims,
+                    "layer": "mep/flow_controllers",
+                }),
+                &gid,
+            );
         }
 
         for (cls, layer, prefix) in &[
@@ -1488,15 +1546,19 @@ pub fn emit_manifest(
                 let (placement, dims) =
                     build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
                 let pascal = pascal_ifc_name(cls);
-                elements.push(json!({
-                    "class": "IfcCustomElement",
-                    "tag": tag,
-                    "name": tag,
-                    "source": format!("ifc/{}/{}", pascal, tag),
-                    "placement": placement,
-                    "dimensions": dims,
-                    "layer": layer,
-                }));
+                push_with_gid(
+                    &mut elements,
+                    json!({
+                        "class": "IfcCustomElement",
+                        "tag": tag,
+                        "name": tag,
+                        "source": format_ifc_source(&pascal, &tag, &gid),
+                        "placement": placement,
+                        "dimensions": dims,
+                        "layer": layer,
+                    }),
+                    &gid,
+                );
             }
         }
 
@@ -1526,15 +1588,19 @@ pub fn emit_manifest(
                     build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation)
                 };
                 let pascal = pascal_ifc_name(term_cls);
-                elements.push(json!({
-                    "class": "IfcCustomElement",
-                    "tag": tag,
-                    "name": tag,
-                    "source": format!("ifc/{}/{}", pascal, tag),
-                    "placement": placement,
-                    "dimensions": dims,
-                    "layer": "mep/terminals",
-                }));
+                push_with_gid(
+                    &mut elements,
+                    json!({
+                        "class": "IfcCustomElement",
+                        "tag": tag,
+                        "name": tag,
+                        "source": format_ifc_source(&pascal, &tag, &gid),
+                        "placement": placement,
+                        "dimensions": dims,
+                        "layer": "mep/terminals",
+                    }),
+                    &gid,
+                );
             }
         }
 
@@ -1561,15 +1627,19 @@ pub fn emit_manifest(
                     st_info.elevation,
                 );
                 let pascal = pascal_ifc_name(fit_cls);
-                elements.push(json!({
-                    "class": "IfcCustomElement",
-                    "tag": tag,
-                    "name": tag,
-                    "source": format!("ifc/{}/{}", pascal, tag),
-                    "placement": placement,
-                    "dimensions": dims,
-                    "layer": "mep/fittings",
-                }));
+                push_with_gid(
+                    &mut elements,
+                    json!({
+                        "class": "IfcCustomElement",
+                        "tag": tag,
+                        "name": tag,
+                        "source": format_ifc_source(&pascal, &tag, &gid),
+                        "placement": placement,
+                        "dimensions": dims,
+                        "layer": "mep/fittings",
+                    }),
+                    &gid,
+                );
             }
         }
 
@@ -1591,14 +1661,18 @@ pub fn emit_manifest(
             let st_info = graph.storey_info(ecd_id);
             let (placement, dims) =
                 build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation);
-            elements.push(json!({
-                "class": "IfcEnergyConversionDevice",
-                "tag": tag,
-                "name": tag,
-                "dimensions": dims,
-                "placement": placement,
-                "layer": "mep/energy_conversion",
-            }));
+            push_with_gid(
+                &mut elements,
+                json!({
+                    "class": "IfcEnergyConversionDevice",
+                    "tag": tag,
+                    "name": tag,
+                    "dimensions": dims,
+                    "placement": placement,
+                    "layer": "mep/energy_conversion",
+                }),
+                &gid,
+            );
         }
 
         // Flow Moving Devices
@@ -1619,14 +1693,18 @@ pub fn emit_manifest(
             let st_info = graph.storey_info(fmd_id);
             let (placement, dims) =
                 build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation);
-            elements.push(json!({
-                "class": "IfcFlowMovingDevice",
-                "tag": tag,
-                "name": tag,
-                "dimensions": dims,
-                "placement": placement,
-                "layer": "mep/flow_moving",
-            }));
+            push_with_gid(
+                &mut elements,
+                json!({
+                    "class": "IfcFlowMovingDevice",
+                    "tag": tag,
+                    "name": tag,
+                    "dimensions": dims,
+                    "placement": placement,
+                    "layer": "mep/flow_moving",
+                }),
+                &gid,
+            );
         }
     }
 
@@ -1645,14 +1723,18 @@ pub fn emit_manifest(
         let st_info = graph.storey_info(chim_id);
         let (placement, dims) =
             build_mep_spatial_placement_and_dims(geom, &st_info.id, st_info.elevation);
-        elements.push(json!({
-            "class": "IfcChimney",
-            "tag": tag,
-            "name": tag,
-            "dimensions": dims,
-            "placement": placement,
-            "layer": "architecture/chimneys",
-        }));
+        push_with_gid(
+            &mut elements,
+            json!({
+                "class": "IfcChimney",
+                "tag": tag,
+                "name": tag,
+                "dimensions": dims,
+                "placement": placement,
+                "layer": "architecture/chimneys",
+            }),
+            &gid,
+        );
     }
 
     // 4.19 Proxies, Accessories, Plates, Parts
@@ -1677,15 +1759,19 @@ pub fn emit_manifest(
             let (placement, dims) =
                 build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
             let pascal = pascal_ifc_name(cls);
-            elements.push(json!({
-                "class": "IfcCustomElement",
-                "tag": tag,
-                "name": tag,
-                "source": format!("ifc/{}/{}", pascal, tag),
-                "placement": placement,
-                "dimensions": dims,
-                "layer": layer,
-            }));
+            push_with_gid(
+                &mut elements,
+                json!({
+                    "class": "IfcCustomElement",
+                    "tag": tag,
+                    "name": tag,
+                    "source": format_ifc_source(&pascal, &tag, &gid),
+                    "placement": placement,
+                    "dimensions": dims,
+                    "layer": layer,
+                }),
+                &gid,
+            );
         }
     }
 
@@ -1719,15 +1805,19 @@ pub fn emit_manifest(
         let st_info = graph.storey_info(eid);
         let (placement, dims) =
             build_custom_placement_and_dims(geom, &st_info.id, st_info.elevation);
-        elements.push(json!({
-            "class": "IfcCustomElement",
-            "tag": tag,
-            "name": tag,
-            "source": format!("ifc/{}/{}", pascal, tag),
-            "placement": placement,
-            "dimensions": dims,
-            "layer": format!("elements/{}", pascal),
-        }));
+        push_with_gid(
+            &mut elements,
+            json!({
+                "class": "IfcCustomElement",
+                "tag": tag,
+                "name": tag,
+                "source": format_ifc_source(&pascal, &tag, &gid),
+                "placement": placement,
+                "dimensions": dims,
+                "layer": format!("elements/{}", pascal),
+            }),
+            &gid,
+        );
     }
 
     grids.ensure_non_empty();
@@ -1787,6 +1877,21 @@ fn elem_gid(model: &StepModel<'_>, id: EntityId) -> String {
 fn short_gid(gid: &str) -> &str {
     let end = gid.char_indices().nth(8).map(|(i, _)| i).unwrap_or(gid.len());
     &gid[..end]
+}
+
+fn format_ifc_source(pascal: &str, tag: &str, gid: &str) -> String {
+    if gid.is_empty() {
+        format!("ifc/{}/{}", pascal, tag)
+    } else {
+        format!("ifc/{}/{}#{}", pascal, tag, gid)
+    }
+}
+
+fn push_with_gid(elements: &mut Vec<Value>, mut obj: Value, gid: &str) {
+    if !gid.is_empty() {
+        obj["global_id"] = json!(gid);
+    }
+    elements.push(obj);
 }
 
 fn is_roof(model: &StepModel<'_>, id: EntityId) -> bool {
