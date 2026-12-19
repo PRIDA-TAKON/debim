@@ -475,3 +475,51 @@ elements:
     assert "deBIM v2.0 3D Viewer" in html_from_obj
     assert "C-RUST-1" in html_from_obj
     assert "const IR =" in html_from_obj
+
+
+def test_wheel_includes_lowpoly_primitives_js(tmp_path: Path, monkeypatch):
+    """Regression test: package-data & built wheel must bundle lowpoly_primitives.js so 3D pipes don't degrade to lines."""
+    import importlib.util
+    import tomllib
+    import zipfile
+    from pathlib import PurePosixPath
+
+    repo_root = Path(__file__).resolve().parent.parent
+    debim_pkg_dir = repo_root / "src" / "debim"
+    pyproject_data = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    pkg_data = pyproject_data["tool"]["setuptools"]["package-data"]["debim"]
+
+    lowpoly_src = debim_pkg_dir / "templates" / "lowpoly_primitives.js"
+    assert lowpoly_src.exists()
+    js_text = lowpoly_src.read_text(encoding="utf-8")
+    assert "function createDebimLowPolyFactory" in js_text
+    assert "createPipeRun" in js_text
+
+    # Every .js asset under src/debim must be matched by at least one package-data glob
+    js_files = sorted(debim_pkg_dir.rglob("*.js"))
+    assert js_files, "Expected JS template assets under src/debim"
+    for js_file in js_files:
+        rel_posix = PurePosixPath(js_file.relative_to(debim_pkg_dir).as_posix())
+        assert any(rel_posix.match(pat) for pat in pkg_data), (
+            f"{rel_posix} is not matched by [tool.setuptools.package-data] in pyproject.toml: {pkg_data}"
+        )
+
+    # When setuptools is available, also build an actual wheel and inspect its zip entries
+    if importlib.util.find_spec("setuptools") is not None:
+        from setuptools import build_meta
+
+        wheel_dir = tmp_path / "wheel_out"
+        wheel_dir.mkdir()
+        monkeypatch.chdir(repo_root)
+        wheel_name = build_meta.build_wheel(str(wheel_dir))
+        wheel_path = wheel_dir / wheel_name
+        assert wheel_path.exists()
+
+        with zipfile.ZipFile(wheel_path) as zf:
+            names = set(zf.namelist())
+            assert "debim/templates/lowpoly_primitives.js" in names
+            assert "debim/templates/viewer_3d.html" in names
+            assert "debim/docs/templates/builders/builders_mep.js" in names
+            bundled_js = zf.read("debim/templates/lowpoly_primitives.js").decode("utf-8")
+            assert "function createDebimLowPolyFactory" in bundled_js
+            assert "createPipeRun" in bundled_js
