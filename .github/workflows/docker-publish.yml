@@ -3,7 +3,12 @@ name: Publish Docker Image to GHCR
 on:
   push:
     branches: [main]
-    tags: ["v*.*.*"]
+    paths-ignore:
+      - "docs/**"
+      - "examples/**"
+      - "tests/**"
+      - "benchmarks/**"
+      - "**/*.md"
   release:
     types: [published]
   workflow_dispatch:
