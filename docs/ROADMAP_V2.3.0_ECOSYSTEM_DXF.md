@@ -33,7 +33,7 @@
 
 ### Phase 1: Production 2D DXF Compiler
 Upgrade the DXF compiler (`src/debim/draw/dxf.py` and `debim-rs`) for real-world construction drawings:
-- [ ] Add optional **`dxf_block`** field on `ComponentDefinition` / `Element` to place manufacturer 2D CAD blocks from external `.dxf` files at exact coordinates and rotation angles.
+- [ ] Add optional **`dxf_block`** field on `ComponentDefinition` / `Element` to place manufacturer 2D CAD blocks from external `.dxf` files at exact coordinates and rotation angles (vendor blocks intended to sit over hatched walls/floors should include a bottom-order `WIPEOUT` mask with hidden border `WIPEOUTFRAME = 0`).
 - [ ] Standardize layers, lineweights, scale (`mm` / `m`), dimensions, and Unicode/Thai text rendering across AutoCAD, ZWCAD, and LibreCAD.
 - [ ] Add automated parity tests verifying 3D geometry (IFC / Viewer) matches 2D plan projections (DXF).
 

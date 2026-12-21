@@ -33,7 +33,7 @@
 
 ### Phase 1: Production 2D DXF Compiler
 ยกระดับคอมไพเลอร์ DXF (`src/debim/draw/dxf.py` และ `debim-rs`) ให้พร้อมสำหรับงานเขียนแบบก่อสร้างจริง:
-- [ ] รองรับ optional field **`dxf_block`** บน `ComponentDefinition` / `Element` เพื่อดึงบล็อก 2D จากไฟล์ `.dxf` ของผู้ผลิตมาวางตามพิกัดและมุมหมุนได้จริง
+- [ ] รองรับ optional field **`dxf_block`** บน `ComponentDefinition` / `Element` เพื่อดึงบล็อก 2D จากไฟล์ `.dxf` ของผู้ผลิตมาวางตามพิกัดและมุมหมุนได้จริง (บล็อกที่วางทับผนัง/ลายแฮทควรฝัง `WIPEOUT` ไว้ล่างสุดของ draw order พร้อมตั้ง `WIPEOUTFRAME = 0`)
 - [ ] มาตรฐาน Layer, Lineweight, Scale (`mm` / `m`), Dimension และตัวอักษร Unicode/ภาษาไทยที่เปิดใน AutoCAD, ZWCAD, และ LibreCAD ได้ตรงกัน
 - [ ] เพิ่ม automated tests ตรวจ Parity ระหว่างเรขาคณิต 3D (IFC / Viewer) กับแปลน 2D (DXF)
 
