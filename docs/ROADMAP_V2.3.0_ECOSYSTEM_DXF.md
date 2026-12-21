@@ -2,7 +2,7 @@
 
 > **Language:** English | [ภาษาไทย](ROADMAP_V2.3.0_ECOSYSTEM_DXF.th.md)  
 > **Status:** Planned  
-> **Base version:** `v2.2.7` ([pyproject.toml](../pyproject.toml), [Cargo.toml](../debim-rs/Cargo.toml))  
+> **Base version:** `v2.2.9` ([pyproject.toml](../pyproject.toml), [Cargo.toml](../debim-rs/Cargo.toml))  
 > **Target version:** `v2.3.0` (Minor release — **100% Backward Compatible** with existing `.debim` schemas)
 
 ---
