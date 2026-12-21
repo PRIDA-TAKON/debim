@@ -384,6 +384,40 @@ def draw_roofs(ctx: DxfRenderContext) -> None:
                 m2 = (ex1, (ey0 + ey1) / 2.0)
             rl = ctx.msp.add_line(m1, m2, dxfattribs={"layer": roof_layer})
             attach_xdata(rl, roof.get("tag"), "IfcRoof")
+
+            # Slope arrows pointing outward from the ridge to both eaves, labeled "SLOPE"
+            pitch_val = roof.get("pitch_deg")
+            slope_txt = f"SLOPE {float(pitch_val):.0f}°" if pitch_val is not None else "SLOPE"
+            lbl_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.8) * 0.85
+            cx_r, cy_r = (ex0 + ex1) / 2.0, (ey0 + ey1) / 2.0
+            for sign in (-1.0, 1.0):
+                if orient == "Y" or (orient != "X" and (ey1 - ey0) >= (ex1 - ex0)):
+                    span = (ex1 - ex0) / 2.0
+                    a0 = (cx_r + sign * span * 0.18, cy_r)
+                    a1 = (cx_r + sign * span * 0.82, cy_r)
+                    ux, uy = sign, 0.0
+                    txt_pt = ((a0[0] + a1[0]) / 2.0, cy_r + lbl_h * 0.9)
+                    rot_txt = 0.0
+                else:
+                    span = (ey1 - ey0) / 2.0
+                    a0 = (cx_r, cy_r + sign * span * 0.18)
+                    a1 = (cx_r, cy_r + sign * span * 0.82)
+                    ux, uy = 0.0, sign
+                    txt_pt = (cx_r + lbl_h * 0.9, (a0[1] + a1[1]) / 2.0)
+                    rot_txt = 90.0
+                ah = min(span * 0.12, 0.28 * ctx.unit_scale)
+                nx, ny = -uy, ux
+                al = ctx.msp.add_line(a0, a1, dxfattribs={"layer": roof_layer})
+                attach_xdata(al, roof.get("tag"), "IfcRoof")
+                ctx.msp.add_lwpolyline(
+                    [(a1[0] - ux * ah + nx * ah * 0.55, a1[1] - uy * ah + ny * ah * 0.55),
+                     a1,
+                     (a1[0] - ux * ah - nx * ah * 0.55, a1[1] - uy * ah - ny * ah * 0.55)],
+                    close=False,
+                    dxfattribs={"layer": roof_layer},
+                )
+                st_ent = ctx.msp.add_text(slope_txt, dxfattribs={"layer": roof_layer, "style": ctx.ts_name, "height": lbl_h, "rotation": rot_txt})
+                st_ent.set_placement(txt_pt, align=TextEntityAlignment.MIDDLE_CENTER)
         elif "HIP" in rtype and len(pts) == 4:
             ex0, ex1 = min(p[0] for p in pts), max(p[0] for p in pts)
             ey0, ey1 = min(p[1] for p in pts), max(p[1] for p in pts)
