@@ -135,6 +135,19 @@ def draw_room_labels(ctx: DxfRenderContext) -> None:
             base_storey_elev = float(st_info.get("elevation", 0.0) or 0.0)
             break
 
+    # Collect stair flight boxes to keep room labels off stair treads when a clear spot exists
+    stair_boxes: List[Tuple[float, float, float, float]] = []
+    for st in ctx.resolved.get("stairs", []):
+        if not ctx.match_storey(st):
+            continue
+        for fl in st.get("flights", []) or []:
+            sp_p, ep_p = fl.get("start_point"), fl.get("end_point")
+            if isinstance(sp_p, (list, tuple)) and isinstance(ep_p, (list, tuple)) and len(sp_p) >= 2 and len(ep_p) >= 2:
+                fw = float(fl.get("width", st.get("width", 0.9))) * ctx.unit_scale * 0.5
+                xs_s = [float(sp_p[0]) * ctx.unit_scale, float(ep_p[0]) * ctx.unit_scale]
+                ys_s = [float(sp_p[1]) * ctx.unit_scale, float(ep_p[1]) * ctx.unit_scale]
+                stair_boxes.append((min(xs_s) - fw, min(ys_s), max(xs_s) + fw, max(ys_s)))
+
     for sp in ctx.resolved.get("spaces", []):
         if not ctx.match_storey(sp):
             continue
@@ -143,7 +156,35 @@ def draw_room_labels(ctx: DxfRenderContext) -> None:
             ctx.space_polys_for_walls.append((space_category(f"{sp.get('name', '')} {sp.get('tag', '')}"), pts))
         cx, cy = polygon_centroid(pts)
         room_w = (max(p[0] for p in pts) - min(p[0] for p in pts)) if pts else 0.0
+        room_h = (max(p[1] for p in pts) - min(p[1] for p in pts)) if pts else 0.0
         wrap_w = max(room_w * 0.85, label_h * 4.0) if room_w > 0 else 0.0
+
+        # Auto-nudge label to avoid door/window tags and stair treads; warn if crowded
+        lx, ly = cx, cy
+        def _is_clear_label(px: float, py: float) -> bool:
+            if any(math.hypot(px - ox, py - oy) < 0.70 * ctx.unit_scale for ox, oy in ctx.opening_points):
+                return False
+            if any(bx0 <= px <= bx1 and by0 <= py <= by1 for bx0, by0, bx1, by1 in stair_boxes):
+                return False
+            return True
+
+        if not _is_clear_label(cx, cy):
+            found_clear = False
+            for ox_f, oy_f in (
+                (0.0, -0.32), (0.0, 0.32), (-0.25, 0.0), (0.25, 0.0),
+                (0.0, -0.40), (0.0, 0.40), (-0.28, -0.28), (0.28, -0.28),
+            ):
+                tx = cx + room_w * ox_f
+                ty = cy + room_h * oy_f
+                if _is_clear_label(tx, ty):
+                    lx, ly = tx, ty
+                    found_clear = True
+                    break
+            if not found_clear:
+                logger.warning(
+                    "WARN [W_LABEL_OVERLAP] Space %s: room label overlaps opening/stair; please adjust manually.",
+                    sp.get("tag", "?"),
+                )
 
         raw_name = str(sp.get("name", sp.get("tag", "Room")))
         level_match = re.search(r"([+-]\d+(?:\.\d+)?)\s*m", raw_name)
@@ -162,7 +203,7 @@ def draw_room_labels(ctx: DxfRenderContext) -> None:
         if wrap_w > 0:
             mt_attribs["width"] = wrap_w
         mt = ctx.msp.add_mtext("\\P".join(lines), dxfattribs=mt_attribs)
-        mt.set_location((cx, cy), attachment_point=5)
+        mt.set_location((lx, ly), attachment_point=5)
         attach_xdata(mt, sp.get("tag"), "IfcSpace")
         ctx.record_pts(sp.get("tag"), pts or [(cx, cy)], is_space=True)
 
