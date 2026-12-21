@@ -1234,13 +1234,71 @@ def export_ir_to_styled_dxf(
                 _attach_xdata(ref, tag, "IfcColumn")
             _record_pts(tag, rect)
 
-    # 8. Stairs
+    # 8. Stairs (flights with treads, landing polygon, handrails, and UP arrow)
     stair_layer = layer_map["stair"]
     if _should_include_class("IfcStair", include_classes, exclude_classes):
+        stair_label_h = _annot_height("dim_text_paper_mm", "dim_text_height", 1.8) * 0.85
         for st in resolved.get("stairs", []):
             if not _match_storey(st):
                 continue
             tag = st.get("tag")
+            flights = st.get("flights")
+            landing_poly = st.get("landing_polygon")
+            if isinstance(landing_poly, list) and len(landing_poly) >= 3:
+                lpts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in landing_poly]
+                lent = msp.add_lwpolyline(lpts, close=True, dxfattribs={"layer": stair_layer})
+                _attach_xdata(lent, tag, "IfcStair")
+                _record_pts(tag, lpts)
+
+            if isinstance(flights, list) and flights:
+                for fi, fl in enumerate(flights):
+                    sp = fl.get("start_point")
+                    ep = fl.get("end_point")
+                    if not (isinstance(sp, (list, tuple)) and isinstance(ep, (list, tuple)) and len(sp) >= 2 and len(ep) >= 2):
+                        continue
+                    p1 = (float(sp[0]) * unit_scale, float(sp[1]) * unit_scale)
+                    p2 = (float(ep[0]) * unit_scale, float(ep[1]) * unit_scale)
+                    fw = float(fl.get("width", st.get("width", 0.9))) * unit_scale
+                    quad = _wall_quad(p1, p2, fw)
+                    if quad:
+                        ent = msp.add_lwpolyline(quad, close=True, dxfattribs={"layer": stair_layer})
+                        _attach_xdata(ent, tag, "IfcStair")
+                        _record_pts(tag, quad)
+                    # Draw perpendicular tread lines along the flight
+                    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+                    flen = math.hypot(dx, dy)
+                    n_risers = int(fl.get("n_risers", 0) or 0)
+                    if flen > 1e-6 and n_risers >= 2:
+                        ux, uy = dx / flen, dy / flen
+                        nx, ny = -uy * (fw / 2.0), ux * (fw / 2.0)
+                        for step_i in range(1, n_risers):
+                            t = step_i / float(n_risers)
+                            cx, cy = p1[0] + dx * t, p1[1] + dy * t
+                            tl = msp.add_line((cx - nx, cy - ny), (cx + nx, cy + ny), dxfattribs={"layer": stair_layer})
+                            _attach_xdata(tl, tag, "IfcStair")
+                        # Centerline travel arrow + UP/DN label
+                        al = msp.add_line(p1, p2, dxfattribs={"layer": stair_layer})
+                        _attach_xdata(al, tag, "IfcStair")
+                        ah = min(fw * 0.22, 0.18 * unit_scale)
+                        a_l = (p2[0] - ux * ah - uy * ah * 0.65, p2[1] - uy * ah + ux * ah * 0.65)
+                        a_r = (p2[0] - ux * ah + uy * ah * 0.65, p2[1] - uy * ah - ux * ah * 0.65)
+                        msp.add_lwpolyline([a_l, p2, a_r], close=False, dxfattribs={"layer": stair_layer})
+                        if fi == 0:
+                            lbl_pt = (p1[0] + ux * (stair_label_h * 1.4), p1[1] + uy * (stair_label_h * 1.4))
+                            ut = msp.add_text("UP", dxfattribs={"layer": stair_layer, "style": ts_name, "height": stair_label_h})
+                            ut.set_placement(lbl_pt, align=TextEntityAlignment.MIDDLE_CENTER)
+
+                # Optional handrail lines
+                railing_obj = st.get("railing")
+                if isinstance(railing_obj, dict):
+                    for seg in railing_obj.get("rails", []) or []:
+                        if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                            rp1 = (float(seg[0][0]) * unit_scale, float(seg[0][1]) * unit_scale)
+                            rp2 = (float(seg[1][0]) * unit_scale, float(seg[1][1]) * unit_scale)
+                            if math.hypot(rp2[0] - rp1[0], rp2[1] - rp1[1]) > 1e-4:
+                                msp.add_line(rp1, rp2, dxfattribs={"layer": layer_map.get("railing", stair_layer)})
+                continue
+
             pts_raw = st.get("boundary")
             if isinstance(pts_raw, list) and len(pts_raw) >= 3:
                 pts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in pts_raw]
@@ -1312,7 +1370,40 @@ def export_ir_to_styled_dxf(
             tt = msp.add_text(short_code, dxfattribs={"layer": label_layer, "style": ts_name, "height": tag_h})
             tt.set_placement((tx, ty), align=TextEntityAlignment.MIDDLE_CENTER)
 
-    # 10. Generic / Additional Archetypes (IfcMember, IfcRailing, IfcCurtainWall, IfcFurniture, MEP, Proxy)
+    def _emit_sanitary_symbol(el: Dict[str, Any], cx: float, cy: float, w: float, d: float, rot: float, lyr: str) -> None:
+        tag = el.get("tag")
+        ftype = str(el.get("fixture_type") or el.get("predefined_type") or "").upper()
+        safe_key = re.sub(r"[^A-Za-z0-9_]+", "_", ftype or "FIXT")
+        blk_name = el.get("dxf_block") or f"DEBIM_SAN_{safe_key}_{int(round(w * 1000 / unit_scale))}x{int(round(d * 1000 / unit_scale))}"
+        if blk_name not in doc.blocks:
+            sb = doc.blocks.new(blk_name)
+            hw, hd = w / 2.0, d / 2.0
+            box = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+            try:
+                sb.add_wipeout(box, dxfattribs={"layer": lyr})
+            except Exception:
+                pass
+            if "WATER" in ftype or "WC" in ftype or "TOILET" in ftype:
+                # Toilet: rear tank + front oval bowl
+                tank_w = w * 0.30
+                sb.add_lwpolyline([(-hw, -hd * 0.85), (-hw + tank_w, -hd * 0.85), (-hw + tank_w, hd * 0.85), (-hw, hd * 0.85)], close=True, dxfattribs={"layer": lyr})
+                sb.add_ellipse(center=(hw * 0.25, 0.0), major_axis=(w * 0.32, 0.0), ratio=max(0.45, min(0.95, (d * 0.72) / max(w * 0.64, 1e-6))), dxfattribs={"layer": lyr})
+            elif "BASIN" in ftype or "SINK" in ftype or "WASH" in ftype:
+                sb.add_lwpolyline(box, close=True, dxfattribs={"layer": lyr})
+                sb.add_ellipse(center=(0.0, 0.0), major_axis=(hw * 0.72, 0.0), ratio=max(0.45, min(0.95, hd / max(hw, 1e-6))), dxfattribs={"layer": lyr})
+                sb.add_circle((0.0, 0.0), min(w, d) * 0.07, dxfattribs={"layer": lyr})
+            elif "SHOWER" in ftype:
+                sb.add_lwpolyline(box, close=True, dxfattribs={"layer": lyr})
+                sb.add_line((-hw, -hd), (hw, hd), dxfattribs={"layer": lyr})
+                sb.add_line((-hw, hd), (hw, -hd), dxfattribs={"layer": lyr})
+                sb.add_circle((0.0, 0.0), min(w, d) * 0.14, dxfattribs={"layer": lyr})
+            else:
+                sb.add_lwpolyline(box, close=True, dxfattribs={"layer": lyr})
+        ref = msp.add_blockref(blk_name, (cx, cy), dxfattribs={"layer": lyr, "rotation": rot})
+        _attach_xdata(ref, tag, "IfcSanitaryTerminal")
+        _record_pts(tag, _rotated_rect(cx, cy, w, d, rot))
+
+    # 10. Generic / Additional Archetypes (IfcMember, IfcRailing, IfcCurtainWall, IfcFurniture, Sanitary, MEP, Proxy)
     for key in ("members", "railings", "curtain_walls", "coverings", "ramps", "furniture", "sanitary", "mep", "proxies", "generic"):
         items = resolved.get(key, [])
         if not isinstance(items, list):
@@ -1321,10 +1412,17 @@ def export_ir_to_styled_dxf(
             if not isinstance(el, dict) or not _match_storey(el):
                 continue
             ifc_cls = str(el.get("class", "IfcBuildingElementProxy"))
-            if not _should_include_class(ifc_cls, include_classes, exclude_classes):
-                continue
+            # Always render IfcSanitaryTerminal & kitchen counters on architectural floor plans
+            el_meta = f"{el.get('tag', '')} {el.get('name', '')}".lower()
+            is_fixed_arch_proxy = ifc_cls == "IfcBuildingElementProxy" and any(
+                k in el_meta for k in ("counter", "kitchen", "cabinet", "sink", "เคาน์เตอร์", "ครัว")
+            )
+            if not (is_fixed_arch_proxy and is_arch_sheet):
+                if not _should_include_class(ifc_cls, include_classes, exclude_classes):
+                    continue
             role = _layer_role_for_class(ifc_cls)
             lyr = layer_map.get(role, layer_map["proxy"])
+            pos = el.get("position")
             if isinstance(el.get("boundary"), list) and len(el["boundary"]) >= 3:
                 pts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in el["boundary"]]
                 ent = msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": lyr})
@@ -1336,12 +1434,24 @@ def export_ir_to_styled_dxf(
                 ent = msp.add_line(p1, p2, dxfattribs={"layer": lyr})
                 _attach_xdata(ent, el.get("tag"), ifc_cls)
                 _record_pts(el.get("tag"), [p1, p2])
+            elif isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                cx, cy = float(pos[0]) * unit_scale, float(pos[1]) * unit_scale
+                w = float(el.get("width", 0.5)) * unit_scale
+                d = float(el.get("depth", 0.5)) * unit_scale
+                rot = float(el.get("rotation_deg", 0.0))
+                if ifc_cls == "IfcSanitaryTerminal":
+                    _emit_sanitary_symbol(el, cx, cy, w, d, rot, lyr)
+                else:
+                    _emit_block_or_rect(el, cx, cy, w, d, rot, lyr, ifc_cls)
             elif "x" in el and "y" in el:
                 cx, cy = float(el["x"]) * unit_scale, float(el["y"]) * unit_scale
                 w = float(el.get("width", 0.5)) * unit_scale
                 d = float(el.get("depth", 0.5)) * unit_scale
                 rot = float(el.get("rotation_deg", 0.0))
-                _emit_block_or_rect(el, cx, cy, w, d, rot, lyr, ifc_cls)
+                if ifc_cls == "IfcSanitaryTerminal":
+                    _emit_sanitary_symbol(el, cx, cy, w, d, rot, lyr)
+                else:
+                    _emit_block_or_rect(el, cx, cy, w, d, rot, lyr, ifc_cls)
 
     # 11. Room Labels (Spaces) — annotative scale-linked height, concise name + level (+ finishes on Arch plans)
     base_storey_elev = 0.0
