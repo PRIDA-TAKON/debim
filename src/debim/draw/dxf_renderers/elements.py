@@ -11,6 +11,7 @@ from ezdxf.enums import TextEntityAlignment
 from debim.draw.dxf_renderers.helpers import (
     DxfRenderContext,
     attach_xdata,
+    is_gable_trim_wall,
     layer_role_for_class,
     point_to_segment_dist,
     rotated_rect,
@@ -97,7 +98,30 @@ def emit_opening_symbol(
                     dxfattribs={"layer": layer},
                 )
 
-            if "DOUBLE" in op_type:
+            if "SLIDING" in op_type or "SLIDE" in op_type:
+                # Double-panel glass sliding door: two staggered overlapping panels on parallel tracks + arrow
+                panel_w = ow * 0.54
+                panel_t = max(ht * 0.42, 0.015 * ctx.unit_scale)
+                # Left panel (rear track)
+                blk.add_lwpolyline(
+                    [(-hw, -panel_t * 1.1), (-hw + panel_w, -panel_t * 1.1), (-hw + panel_w, -panel_t * 0.1), (-hw, -panel_t * 0.1)],
+                    close=True,
+                    dxfattribs={"layer": layer},
+                )
+                # Right panel (front track)
+                blk.add_lwpolyline(
+                    [(hw - panel_w, panel_t * 0.1), (hw, panel_t * 0.1), (hw, panel_t * 1.1), (hw - panel_w, panel_t * 1.1)],
+                    close=True,
+                    dxfattribs={"layer": layer},
+                )
+                # Subtle slide direction arrow on moving leaf
+                dir_sign = -1.0 if "LEFT" in op_type else 1.0
+                ax0, ax1 = -dir_sign * ow * 0.16, dir_sign * ow * 0.16
+                ay = ht * 0.48 * dir_sign
+                ah = min(ow * 0.06, 0.09 * ctx.unit_scale)
+                blk.add_line((ax0, ay), (ax1, ay), dxfattribs={"layer": layer})
+                blk.add_lwpolyline([(ax1 - dir_sign * ah, ay + ah * 0.55), (ax1, ay), (ax1 - dir_sign * ah, ay - ah * 0.55)], close=False, dxfattribs={"layer": layer})
+            elif "DOUBLE" in op_type:
                 leaf_w = ow / 2.0
                 _add_local_leaf(-hw, leaf_w, is_right=False)
                 _add_local_leaf(hw, leaf_w, is_right=True)
@@ -245,7 +269,10 @@ def draw_walls(ctx: DxfRenderContext) -> None:
         return
     wall_layer = ctx.layer_map["wall_cut"]
     wall_hatch_cfg = ctx.cfg.get("hatches", {}).get("IfcWall")
-    storey_walls = [w for w in ctx.resolved.get("walls", []) if ctx.match_storey(w)]
+    storey_walls = [
+        w for w in ctx.resolved.get("walls", [])
+        if ctx.match_storey(w) and not is_gable_trim_wall(w)
+    ]
     wall_segs: List[Tuple[Tuple[float, float], Tuple[float, float], float]] = [
         (
             (float(w["start"][0]) * ctx.unit_scale, float(w["start"][1]) * ctx.unit_scale),
@@ -485,13 +512,23 @@ def draw_generic_elements(ctx: DxfRenderContext) -> None:
                 continue
             ifc_cls = str(el.get("class", "IfcBuildingElementProxy"))
             el_meta = f"{el.get('tag', '')} {el.get('name', '')}".lower()
-            is_fixed_arch_proxy = ifc_cls == "IfcBuildingElementProxy" and any(
-                k in el_meta for k in ("counter", "kitchen", "cabinet", "sink", "เคาน์เตอร์", "ครัว")
+            is_kitchen_counter = ifc_cls == "IfcBuildingElementProxy" and any(
+                k in el_meta for k in ("counter", "cabinet", "เคาน์เตอร์")
+            ) and not any(
+                skip in el_meta for skip in ("ceil", "sleeve", "pipe", "fan", "tile", "mir", "ply", "cov", "ac-")
             )
-            if not (is_fixed_arch_proxy and ctx.is_arch_sheet):
+            if ctx.is_arch_sheet:
+                # Never dump A-GEN proxy clutter (sleeves, ceilings, tiles, fans, AC units) onto arch floor plans
+                if ifc_cls == "IfcBuildingElementProxy" and not is_kitchen_counter:
+                    continue
+                if ifc_cls == "IfcUnitaryEquipment":
+                    continue
+                if not is_kitchen_counter and not ctx.includes_class(ifc_cls):
+                    continue
+            else:
                 if not ctx.includes_class(ifc_cls):
                     continue
-            role = layer_role_for_class(ifc_cls)
+            role = "furniture" if is_kitchen_counter else layer_role_for_class(ifc_cls)
             lyr = ctx.layer_map.get(role, ctx.layer_map["proxy"])
             pos = el.get("position")
             if isinstance(el.get("boundary"), list) and len(el["boundary"]) >= 3:

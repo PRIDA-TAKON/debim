@@ -241,6 +241,16 @@ def update_bbox(
     return (min_x, min_y, max_x, max_y) if found else None
 
 
+def is_gable_trim_wall(wall: Dict[str, Any]) -> bool:
+    """True for roof-gable siding/backing slats that should be omitted on cut floor plans."""
+    tag = str(wall.get("tag", "")).upper()
+    if tag.startswith("GABLE-SIDING") or tag.startswith("GABLE-BACKING"):
+        return True
+    if "GABLE" in tag and float(wall.get("thickness", 0.15) or 0.15) <= 0.05:
+        return True
+    return False
+
+
 def layer_role_for_class(ifc_class: str) -> str:
     c = (ifc_class or "").lower()
     if "column" in c:

@@ -14,6 +14,7 @@ from debim.draw.dxf_renderers.helpers import (
     attach_xdata,
     classify_wall_face_finish,
     default_floor_finish_code,
+    is_gable_trim_wall,
     point_to_segment_dist,
     polygon_centroid,
     space_category,
@@ -173,7 +174,10 @@ def draw_wall_finish_triangles(ctx: DxfRenderContext) -> None:
     tag_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.8) * 0.85
     tri_h = tag_h * 2.10
     min_wall_len = 1.2 * ctx.unit_scale
-    all_storey_walls = [w for w in ctx.resolved.get("walls", []) if ctx.match_storey(w)]
+    all_storey_walls = [
+        w for w in ctx.resolved.get("walls", [])
+        if ctx.match_storey(w) and not is_gable_trim_wall(w)
+    ]
     all_wall_segs = [
         (
             (float(w["start"][0]) * ctx.unit_scale, float(w["start"][1]) * ctx.unit_scale),
