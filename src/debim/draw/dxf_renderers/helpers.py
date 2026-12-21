@@ -242,11 +242,11 @@ def update_bbox(
 
 
 def is_gable_trim_wall(wall: Dict[str, Any]) -> bool:
-    """True for roof-gable siding/backing slats that should be omitted on cut floor plans."""
+    """True for roof-gable siding/backing/infill walls that should be omitted on cut floor plans."""
     tag = str(wall.get("tag", "")).upper()
     if tag.startswith("GABLE-SIDING") or tag.startswith("GABLE-BACKING"):
         return True
-    if "GABLE" in tag and float(wall.get("thickness", 0.15) or 0.15) <= 0.05:
+    if "GABLE" in tag:
         return True
     return False
 

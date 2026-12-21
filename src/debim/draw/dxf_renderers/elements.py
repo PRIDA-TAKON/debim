@@ -212,8 +212,125 @@ def draw_slabs(ctx: DxfRenderContext) -> None:
             ctx.record_pts(slab.get("tag"), pts)
 
 
+def _chain_segments(
+    segs: List[Tuple[Tuple[float, float], Tuple[float, float]]],
+    tol: float = 1e-3,
+) -> List[List[Tuple[float, float]]]:
+    """Chain unordered 2D line segments into continuous polylines."""
+    remaining = list(segs)
+    chains: List[List[Tuple[float, float]]] = []
+    while remaining:
+        a, b = remaining.pop(0)
+        chain = [a, b]
+        extended = True
+        while extended:
+            extended = False
+            for idx, (sa, sb) in enumerate(remaining):
+                if math.hypot(sa[0] - chain[-1][0], sa[1] - chain[-1][1]) <= tol:
+                    chain.append(sb)
+                    remaining.pop(idx)
+                    extended = True
+                    break
+                if math.hypot(sb[0] - chain[-1][0], sb[1] - chain[-1][1]) <= tol:
+                    chain.append(sa)
+                    remaining.pop(idx)
+                    extended = True
+                    break
+                if math.hypot(sb[0] - chain[0][0], sb[1] - chain[0][1]) <= tol:
+                    chain.insert(0, sa)
+                    remaining.pop(idx)
+                    extended = True
+                    break
+                if math.hypot(sa[0] - chain[0][0], sa[1] - chain[0][1]) <= tol:
+                    chain.insert(0, sb)
+                    remaining.pop(idx)
+                    extended = True
+                    break
+        chains.append(chain)
+    return chains
+
+
+def _offset_polyline_ribbon(
+    pts: List[Tuple[float, float]],
+    thickness: float,
+) -> List[Tuple[float, float]]:
+    """Build a single closed ribbon polygon by offsetting a polyline left & right with mitered corners."""
+    if len(pts) < 2:
+        return []
+    half = thickness / 2.0
+    # Compute unit tangents and left normals per segment
+    norms: List[Tuple[float, float]] = []
+    dirs: List[Tuple[float, float]] = []
+    for i in range(len(pts) - 1):
+        dx, dy = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
+        length = math.hypot(dx, dy)
+        if length < 1e-9:
+            continue
+        ux, uy = dx / length, dy / length
+        dirs.append((ux, uy))
+        norms.append((-uy, ux))
+    if not dirs:
+        return []
+
+    left_pts: List[Tuple[float, float]] = []
+    right_pts: List[Tuple[float, float]] = []
+    for i, p in enumerate(pts):
+        if i == 0:
+            nx, ny = norms[0]
+            left_pts.append((p[0] + nx * half, p[1] + ny * half))
+            right_pts.append((p[0] - nx * half, p[1] - ny * half))
+        elif i == len(pts) - 1:
+            nx, ny = norms[-1]
+            left_pts.append((p[0] + nx * half, p[1] + ny * half))
+            right_pts.append((p[0] - nx * half, p[1] - ny * half))
+        else:
+            n0 = norms[min(i - 1, len(norms) - 1)]
+            n1 = norms[min(i, len(norms) - 1)]
+            mx, my = n0[0] + n1[0], n0[1] + n1[1]
+            mlen = math.hypot(mx, my)
+            if mlen < 1e-6:
+                left_pts.append((p[0] + n1[0] * half, p[1] + n1[1] * half))
+                right_pts.append((p[0] - n1[0] * half, p[1] - n1[1] * half))
+            else:
+                mx, my = mx / mlen, my / mlen
+                dot = max(0.35, mx * n1[0] + my * n1[1])  # miter clamp for acute turns
+                scale = half / dot
+                left_pts.append((p[0] + mx * scale, p[1] + my * scale))
+                right_pts.append((p[0] - mx * scale, p[1] - my * scale))
+    return left_pts + list(reversed(right_pts))
+
+
+def _draw_mitered_rails(
+    ctx: DxfRenderContext,
+    raw_rails: List[Any],
+    layer: str,
+    tag: str | None,
+    ifc_class: str,
+    thickness_m: float = 0.05,
+) -> None:
+    segs: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
+    for seg in raw_rails or []:
+        if isinstance(seg, (list, tuple)) and len(seg) == 2:
+            p1 = (float(seg[0][0]) * ctx.unit_scale, float(seg[0][1]) * ctx.unit_scale)
+            p2 = (float(seg[1][0]) * ctx.unit_scale, float(seg[1][1]) * ctx.unit_scale)
+            if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1e-4:
+                segs.append((p1, p2))
+    if not segs:
+        return
+    tol = max(0.01 * ctx.unit_scale, 1e-3)
+    rail_thick = thickness_m * ctx.unit_scale
+    for chain in _chain_segments(segs, tol=tol):
+        ribbon = _offset_polyline_ribbon(chain, rail_thick)
+        if len(ribbon) >= 4:
+            ent = ctx.msp.add_lwpolyline(ribbon, close=True, dxfattribs={"layer": layer})
+            attach_xdata(ent, tag, ifc_class)
+            ctx.record_pts(tag, ribbon)
+
+
 def draw_roofs(ctx: DxfRenderContext) -> None:
-    if not ctx.includes_class("IfcRoof"):
+    # Draw roofs on roof sheets, AND lower roofs belonging to the current floor plan storey (e.g. front gable roof on FL2)
+    is_floor_arch = ctx.is_arch_sheet and ctx.sheet_spec.get("view_type") == "floor_plan"
+    if not (is_floor_arch or ctx.includes_class("IfcRoof")):
         return
     roof_layer = ctx.layer_map["roof"]
     for roof in ctx.resolved.get("roofs", []):
@@ -224,6 +341,19 @@ def draw_roofs(ctx: DxfRenderContext) -> None:
             ent = ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": roof_layer})
             attach_xdata(ent, roof.get("tag"), "IfcRoof")
             ctx.record_pts(roof.get("tag"), pts)
+            # Draw ridge line for gable roofs (connecting midpoints of the two shorter opposite edges)
+            rtype = str(roof.get("roof_type", "")).upper()
+            if "GABLE" in rtype and len(pts) == 4:
+                e0 = math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
+                e1 = math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
+                if e0 >= e1:
+                    m1 = ((pts[0][0] + pts[1][0]) / 2.0, (pts[0][1] + pts[1][1]) / 2.0)
+                    m2 = ((pts[2][0] + pts[3][0]) / 2.0, (pts[2][1] + pts[3][1]) / 2.0)
+                else:
+                    m1 = ((pts[1][0] + pts[2][0]) / 2.0, (pts[1][1] + pts[2][1]) / 2.0)
+                    m2 = ((pts[3][0] + pts[0][0]) / 2.0, (pts[3][1] + pts[0][1]) / 2.0)
+                rl = ctx.msp.add_line(m1, m2, dxfattribs={"layer": roof_layer})
+                attach_xdata(rl, roof.get("tag"), "IfcRoof")
 
 
 def draw_footings(ctx: DxfRenderContext) -> None:
@@ -459,17 +589,10 @@ def draw_stairs(ctx: DxfRenderContext) -> None:
                         ut = ctx.msp.add_text(lbl_text, dxfattribs={"layer": stair_layer, "style": ctx.ts_name, "height": stair_label_h * 0.85})
                         ut.set_placement(lbl_pt, align=TextEntityAlignment.MIDDLE_CENTER)
 
-            # Handrail rendered as double-line bar (0.05 m thick)
+            # Handrail rendered as continuous mitered double-line ribbon (0.05 m thick)
             railing_obj = st.get("railing")
             if isinstance(railing_obj, dict):
-                for seg in railing_obj.get("rails", []) or []:
-                    if isinstance(seg, (list, tuple)) and len(seg) == 2:
-                        rp1 = (float(seg[0][0]) * ctx.unit_scale, float(seg[0][1]) * ctx.unit_scale)
-                        rp2 = (float(seg[1][0]) * ctx.unit_scale, float(seg[1][1]) * ctx.unit_scale)
-                        if math.hypot(rp2[0] - rp1[0], rp2[1] - rp1[1]) > 1e-4:
-                            rq = wall_quad(rp1, rp2, rail_thick)
-                            if rq:
-                                ctx.msp.add_lwpolyline(rq, close=True, dxfattribs={"layer": rail_layer})
+                _draw_mitered_rails(ctx, railing_obj.get("rails", []) or [], rail_layer, tag, "IfcRailing", thickness_m=0.05)
             continue
 
         pts_raw = st.get("boundary")
@@ -571,17 +694,7 @@ def draw_generic_elements(ctx: DxfRenderContext) -> None:
             lyr = ctx.layer_map.get(role, ctx.layer_map["proxy"])
             rails = el.get("rails")
             if isinstance(rails, list) and rails:
-                rail_thick = 0.05 * ctx.unit_scale
-                for seg in rails:
-                    if isinstance(seg, (list, tuple)) and len(seg) == 2:
-                        p1 = (float(seg[0][0]) * ctx.unit_scale, float(seg[0][1]) * ctx.unit_scale)
-                        p2 = (float(seg[1][0]) * ctx.unit_scale, float(seg[1][1]) * ctx.unit_scale)
-                        if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1e-4:
-                            rq = wall_quad(p1, p2, rail_thick)
-                            if rq:
-                                ent = ctx.msp.add_lwpolyline(rq, close=True, dxfattribs={"layer": lyr})
-                                attach_xdata(ent, el.get("tag"), ifc_cls)
-                                ctx.record_pts(el.get("tag"), rq)
+                _draw_mitered_rails(ctx, rails, lyr, el.get("tag"), ifc_cls, thickness_m=0.05)
                 continue
             pos = el.get("position")
             if isinstance(el.get("boundary"), list) and len(el["boundary"]) >= 3:
