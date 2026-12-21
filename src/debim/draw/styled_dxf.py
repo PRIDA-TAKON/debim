@@ -1441,17 +1441,20 @@ def export_ir_to_styled_dxf(
                 probe_pt = (chosen[0] + nx * side * (thick / 2.0 + 0.35 * unit_scale),
                             chosen[1] + ny * side * (thick / 2.0 + 0.35 * unit_scale))
                 code = _classify_wall_face_finish(probe_pt, space_polys_for_walls)
-                base_cx = face_pt[0] + nx * side * tri_h
-                base_cy = face_pt[1] + ny * side * tri_h
+                # Keep annotative text height fixed; widen triangle base for 2+ digit codes (e.g. "12", "25", "W12")
+                local_tri_h = tri_h * (1.12 if len(code) >= 2 else 1.0)
+                local_half_base = max(local_tri_h * 0.72, tag_h * (0.58 * len(code) + 0.35))
+                base_cx = face_pt[0] + nx * side * local_tri_h
+                base_cy = face_pt[1] + ny * side * local_tri_h
                 tri_pts = [
                     face_pt,
-                    (base_cx + ux * tri_half_base, base_cy + uy * tri_half_base),
-                    (base_cx - ux * tri_half_base, base_cy - uy * tri_half_base),
+                    (base_cx + ux * local_half_base, base_cy + uy * local_half_base),
+                    (base_cx - ux * local_half_base, base_cy - uy * local_half_base),
                 ]
                 msp.add_lwpolyline(tri_pts, close=True, dxfattribs={"layer": label_layer})
                 # Number centered INSIDE the triangle centroid (2/3 from tip toward base)
-                tcx = face_pt[0] + nx * side * (tri_h * 0.66)
-                tcy = face_pt[1] + ny * side * (tri_h * 0.66)
+                tcx = face_pt[0] + nx * side * (local_tri_h * 0.66)
+                tcy = face_pt[1] + ny * side * (local_tri_h * 0.66)
                 tt = msp.add_text(code, dxfattribs={"layer": label_layer, "style": ts_name, "height": tag_h * 0.80})
                 tt.set_placement((tcx, tcy), align=TextEntityAlignment.MIDDLE_CENTER)
 
