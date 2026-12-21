@@ -25,6 +25,7 @@ from debim.draw.dxf_renderers.annotations import (
     draw_arch_symbols_and_legend,
     draw_grids_and_dims,
     draw_room_labels,
+    draw_structural_labels_and_legend,
     draw_wall_finish_triangles,
 )
 from debim.draw.dxf_renderers.elements import (
@@ -33,6 +34,7 @@ from debim.draw.dxf_renderers.elements import (
     draw_footings,
     draw_generic_elements,
     draw_openings,
+    draw_roof_downspouts,
     draw_roofs,
     draw_slabs,
     draw_stairs,
@@ -43,6 +45,11 @@ from debim.draw.dxf_renderers.helpers import (
     DxfRenderContext,
     ensure_appid,
     ensure_linetypes,
+)
+from debim.draw.dxf_renderers.struct_details import (
+    draw_beam_details,
+    draw_column_details,
+    draw_footing_details,
 )
 
 PathLike = Union[str, Path]
@@ -118,10 +125,12 @@ DEFAULT_DXF_STYLE: Dict[str, Any] = {
         "slab_outline": {"name": "S-SLAB", "color": 9, "linetype": "CONTINUOUS", "lineweight": 18},
         "opening": {"name": "A-DOOR-WIND", "color": 4, "linetype": "CONTINUOUS", "lineweight": 25},
         "roof": {"name": "A-ROOF", "color": 30, "linetype": "CONTINUOUS", "lineweight": 25},
+        "gutter": {"name": "A-GUTTER", "color": 4, "linetype": "CONTINUOUS", "lineweight": 20},
         "footing": {"name": "S-FNDN", "color": 5, "linetype": "DASHED", "lineweight": 25},
         "stair": {"name": "A-STAIR", "color": 7, "linetype": "CONTINUOUS", "lineweight": 25},
         "railing": {"name": "A-RAIL", "color": 4, "linetype": "CONTINUOUS", "lineweight": 18},
         "member": {"name": "S-MEMB", "color": 3, "linetype": "CONTINUOUS", "lineweight": 25},
+        "truss": {"name": "S-TRUSS", "color": 4, "linetype": "CONTINUOUS", "lineweight": 15},
         "curtain_wall": {"name": "A-GLAZ", "color": 140, "linetype": "CONTINUOUS", "lineweight": 18},
         "furniture": {"name": "ID-FURN", "color": 8, "linetype": "CONTINUOUS", "lineweight": 15},
         "sanitary": {"name": "SN-FIXT", "color": 5, "linetype": "CONTINUOUS", "lineweight": 18},
@@ -131,6 +140,7 @@ DEFAULT_DXF_STYLE: Dict[str, Any] = {
         "landscape": {"name": "L-GEN", "color": 92, "linetype": "CONTINUOUS", "lineweight": 18},
         "proxy": {"name": "A-GEN", "color": 8, "linetype": "CONTINUOUS", "lineweight": 18},
         "room_label": {"name": "A-ANNO-TEXT", "color": 2, "linetype": "CONTINUOUS", "lineweight": 18},
+        "struct_text": {"name": "S-ANNO-TEXT", "color": 2, "linetype": "CONTINUOUS", "lineweight": 18},
         "dimension": {"name": "A-ANNO-DIMS", "color": 6, "linetype": "CONTINUOUS", "lineweight": 18},
         "title_block": {"name": "G-ANNO-TTLB", "color": 7, "linetype": "CONTINUOUS", "lineweight": 25},
         "viewport": {"name": "G-ANNO-VPORT", "color": 8, "linetype": "CONTINUOUS", "lineweight": 13},
@@ -141,6 +151,11 @@ DEFAULT_DXF_STYLE: Dict[str, Any] = {
         "IfcDoor": "DOOR_900",
         "IfcWindow": "WIN_1200",
         "openings_wipeout": True,
+    },
+    "roof_framing_specs": {
+        "rafter": "C-100x50x20x2.3mm @1.00m",
+        "purlin": "แปสำเร็จรูป/เหล็กกล่อง @0.35m",
+        "ridge_hip": "2C-100x50x20x2.3mm",
     },
 }
 
@@ -559,7 +574,16 @@ def export_ir_to_styled_dxf(
 
     resolved = ir.get("resolved", ir)
     storeys = resolved.get("storeys", [])
-    target_storey = storey or (storeys[0]["id"] if storeys else None)
+    is_roof_view = str(sheet_spec.get("view_type", "")).lower() == "roof_plan"
+    sheet_upper = str(sheet or "").upper()
+    if storey:
+        target_storey = storey
+    elif storeys and is_roof_view:
+        target_storey = max(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))["id"]
+    elif storeys and sheet_upper in ("S-101", "S-102"):
+        target_storey = min(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))["id"]
+    else:
+        target_storey = storeys[0]["id"] if storeys else None
     sheet_override = (cfg.get("sheets") or {}).get(sheet) or {} if sheet else {}
     effective_scale_den = _parse_scale_denominator(sheet_override.get("scale", cfg.get("scale", 100)), 100)
     is_arch_sheet = str(sheet_spec.get("discipline", "")).upper() == "A" or str(sheet or "").upper().startswith("A-")
@@ -584,22 +608,34 @@ def export_ir_to_styled_dxf(
         exclude_classes=exclude_classes,
     )
 
-    # Render pipeline (clean, ordered, individually replaceable functions)
-    # Draw roofs AFTER columns so roof WIPEOUT hides columns beneath lower roofs,
-    # and draw grids AFTER roofs so grid lines remain visible over the roof.
-    draw_slabs(ctx)
-    draw_footings(ctx)
-    draw_beams(ctx)
-    draw_walls(ctx)
-    draw_columns(ctx)
-    draw_roofs(ctx)
-    axes_x, axes_y, bubble_h, ext, uniform_br = draw_grids_and_dims(ctx)
-    draw_stairs(ctx)
-    draw_openings(ctx)
-    draw_generic_elements(ctx)
-    draw_room_labels(ctx)
-    draw_wall_finish_triangles(ctx)
-    draw_arch_symbols_and_legend(ctx, axes_x, axes_y, bubble_h, ext, uniform_br)
+    # Structural detail sheets (S-501..S-503) use dedicated section/schedule renderers
+    detail_dispatch = {
+        "S-501": draw_footing_details,
+        "S-502": draw_column_details,
+        "S-503": draw_beam_details,
+    }
+    if sheet_upper in detail_dispatch:
+        detail_dispatch[sheet_upper](ctx)
+        axes_x, axes_y = {}, {}
+    else:
+        # Render pipeline (clean, ordered, individually replaceable functions)
+        # Draw roofs AFTER columns so roof WIPEOUT hides columns beneath lower roofs,
+        # and draw grids AFTER roofs so grid lines remain visible over the roof.
+        draw_slabs(ctx)
+        draw_footings(ctx)
+        draw_beams(ctx)
+        draw_walls(ctx)
+        draw_columns(ctx)
+        draw_roofs(ctx)
+        draw_roof_downspouts(ctx)
+        axes_x, axes_y, bubble_h, ext, uniform_br = draw_grids_and_dims(ctx)
+        draw_stairs(ctx)
+        draw_openings(ctx)
+        draw_generic_elements(ctx)
+        draw_room_labels(ctx)
+        draw_wall_finish_triangles(ctx)
+        draw_arch_symbols_and_legend(ctx, axes_x, axes_y, bubble_h, ext, uniform_br)
+        draw_structural_labels_and_legend(ctx, axes_x, axes_y, bubble_h, ext, uniform_br)
 
     if sheet or (cfg.get("paper") and (style is not None)):
         sheet_id = sheet or str(target_storey or "Sheet-1")

@@ -43,6 +43,27 @@ class DxfRenderContext:
     def mm_to_model(self) -> float:
         return self.unit_scale / 1000.0
 
+    @property
+    def is_roof_plan(self) -> bool:
+        return str(self.sheet_spec.get("view_type", "")).lower() == "roof_plan"
+
+    @property
+    def is_struct_sheet(self) -> bool:
+        return str(self.sheet_spec.get("discipline", "")).upper() == "S" or str(self.sheet or "").upper().startswith("S-")
+
+    @property
+    def is_foundation_plan(self) -> bool:
+        return str(self.sheet or "").upper() == "S-101"
+
+    @property
+    def is_ground_beam_plan(self) -> bool:
+        return str(self.sheet or "").upper() == "S-102"
+
+    @property
+    def is_framing_plan(self) -> bool:
+        s = str(self.sheet or "").upper()
+        return s.startswith("S-10") and s not in ("S-101", "S-102")
+
     def match_storey(self, el: Dict[str, Any]) -> bool:
         return self.target_storey is None or el.get("storey") is None or el.get("storey") == self.target_storey
 

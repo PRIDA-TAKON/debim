@@ -197,3 +197,286 @@ def test_supported_drawing_units_and_dim_format(
     x_dim = dims[0]
     assert pytest.approx(x_dim.get_measurement(), rel=1e-4) == expected_span
     assert x_dim.override().get("dimdec") == expected_dimdec
+
+
+def test_roof_plan_a110_all_roofs_gutters_downspouts_and_strict_layers(tmp_path: Path):
+    ir = {
+        "project": {"id": "PRJ-R1", "name": "Roof Test House"},
+        "resolved": {
+            "storeys": [
+                {"id": "Ground", "name": "Ground", "elevation": 0.0, "height": 0.5},
+                {"id": "FL2", "name": "FL2", "elevation": 3.5, "height": 3.0},
+                {"id": "Roof", "name": "Roof", "elevation": 6.5, "height": 2.5},
+            ],
+            "grids": {"axes_x": {"X2": 2.0, "X5": 5.0, "X8": 8.0}, "axes_y": {"Y2": 2.0, "Y8": 8.0, "Y14": 14.0}},
+            "roofs": [
+                {
+                    "tag": "ROOF-MAIN-HIP",
+                    "storey": "Roof",
+                    "roof_type": "HIP",
+                    "pitch_deg": 25.0,
+                    "elevation": 6.8,
+                    "overhang": 1.3,
+                    "ridge_orientation": "Y",
+                    "boundary": [[2.0, 8.0], [8.0, 8.0], [8.0, 14.0], [2.0, 14.0]],
+                },
+                {
+                    "tag": "ROOF-FRONT-GABLE",
+                    "storey": "FL2",
+                    "roof_type": "GABLE",
+                    "pitch_deg": 25.0,
+                    "elevation": 3.8,
+                    "overhang": 0.9,
+                    "ridge_orientation": "Y",
+                    "boundary": [[2.0, 2.0], [8.0, 2.0], [8.0, 7.1], [2.0, 7.1]],
+                },
+            ],
+            "pipes": [
+                {
+                    "tag": "GUTTER-MAIN-WEST",
+                    "storey": "Roof",
+                    "nominal_diameter": 0.4,
+                    "start_point": [0.7, 15.3, 6.79],
+                    "end_point": [0.7, 6.7, 6.73],
+                },
+                {
+                    "tag": "RW-DS-MAIN-SW-VERT",
+                    "storey": "Ground",
+                    "nominal_diameter": 0.075,
+                    "start_point": [1.82, 8.2, 5.67],
+                    "end_point": [1.82, 8.2, -0.4],
+                },
+            ],
+        },
+    }
+    out = export_ir_to_styled_dxf(ir, tmp_path / "A-110.dxf", style={"units": "m"}, sheet="A-110")
+    dwg = ezdxf.readfile(str(out))
+    msp = dwg.modelspace()
+
+    # Both roofs across FL2 and Roof storeys must appear, with WIPEOUT on A-ROOF (never layer 0)
+    tags = set()
+    for ent in msp:
+        assert ent.dxf.layer != "0", f"Entity {ent.dxftype()} landed on layer 0"
+        if ent.has_xdata("DEBIM"):
+            for code, val in ent.get_xdata("DEBIM"):
+                if code == 1000 and str(val).startswith("tag="):
+                    tags.add(str(val).split("=", 1)[1])
+    assert {"ROOF-MAIN-HIP", "ROOF-FRONT-GABLE", "GUTTER-MAIN-WEST", "RW-DS-MAIN-SW-VERT"}.issubset(tags)
+
+    # Gutters and downspouts on A-GUTTER layer (drain circles directly on gutter, no elbow lines)
+    gutter_ents = [e for e in msp if e.dxf.layer == "A-GUTTER"]
+    assert len(gutter_ents) >= 3
+    assert len(list(msp.query('CIRCLE[layer=="A-GUTTER"]'))) >= 2
+
+    # Hidden overlapped lower-roof segments rendered as DASHED
+    dashed_roof_lines = [e for e in msp.query("LINE") if e.dxf.layer == "A-ROOF" and e.dxf.linetype == "DASHED"]
+    assert len(dashed_roof_lines) >= 1
+
+    # SLOPE 25° labels on all 4 hip faces + 2 gable faces = 6
+    slope_texts = [t.dxf.text for t in msp.query("TEXT") if "SLOPE 25" in t.dxf.text]
+    assert len(slope_texts) == 6
+
+    # Roof legend replaces finish legend
+    mtexts = [m.text for m in msp.query("MTEXT")]
+    assert any("ROOF LEGEND" in txt for txt in mtexts)
+    assert not any("FINISH LEGEND" in txt for txt in mtexts)
+
+    # Passes 5-metric automated verifier with --strict-layers
+    report = verify_dxf_file(out, strict_layers=True)
+    assert report["passed"] is True, report
+
+
+def _structural_ir() -> dict:
+    return {
+        "project": {"id": "PRJ-S1", "name": "Struct Test House"},
+        "resolved": {
+            "storeys": [
+                {"id": "Ground", "name": "Ground", "elevation": 0.0, "height": 0.5},
+                {"id": "FL1", "name": "FL1", "elevation": 0.5, "height": 3.0},
+                {"id": "FL2", "name": "FL2", "elevation": 3.5, "height": 3.0},
+            ],
+            "grids": {
+                "axes_x": {"X1": 0.0, "X2": 4.0, "X3": 8.0},
+                "axes_y": {"Y1": 0.0, "Y2": 5.0},
+            },
+            "footings": [
+                {"tag": "F1-1", "storey": "Ground", "position": [0.0, 0.0, -1.0], "width": 0.6, "depth": 0.6, "thickness": 0.4, "material": "CONC_STR_240"},
+                {"tag": "F1-2", "storey": "Ground", "position": [4.0, 0.0, -1.0], "width": 1.0, "depth": 1.0, "thickness": 0.5, "material": "CONC_STR_240"},
+                {"tag": "F1-3", "storey": "Ground", "position": [8.0, 0.0, -1.0], "width": 1.0, "depth": 1.0, "thickness": 0.5, "material": "CONC_STR_240"},
+            ],
+            "columns": [
+                {"tag": "POLE-ELEC-WOOD-01", "storey": "Ground", "x": 8.5, "y": -0.5, "width": 0.2, "depth": 0.2, "material": "WOOD_POLE"},
+                {"tag": "C-GND-1", "storey": "Ground", "x": 0.0, "y": 0.0, "width": 0.2, "depth": 0.2, "material": "CONC_STR_240"},
+                {"tag": "C-GND-2", "storey": "Ground", "x": 4.0, "y": 0.0, "width": 0.2, "depth": 0.2, "material": "CONC_STR_240"},
+                {"tag": "C-GND-3", "storey": "Ground", "x": 8.0, "y": 0.0, "width": 0.2, "depth": 0.2, "material": "CONC_STR_240"},
+                {"tag": "C-FL2-1", "storey": "FL2", "x": 0.0, "y": 0.0, "width": 0.2, "depth": 0.2, "material": "CONC_STR_240"},
+                {"tag": "C-FL2-2", "storey": "FL2", "x": 4.0, "y": 0.0, "width": 0.2, "depth": 0.2, "material": "CONC_STR_240"},
+            ],
+            "beams": [
+                {"tag": "B-FL1-A", "storey": "Ground", "start": [0.0, 0.0, 0.0], "end": [4.0, 0.0, 0.0], "width": 0.2, "depth": 0.4, "material": "CONC_STR_240"},
+                {"tag": "B-FL1-B", "storey": "FL1", "start": [4.0, 0.0, 0.5], "end": [8.0, 0.0, 0.5], "width": 0.2, "depth": 0.45, "material": "CONC_STR_240"},
+                {"tag": "B-FL2-A", "storey": "FL2", "start": [0.0, 0.0, 3.5], "end": [4.0, 0.0, 3.5], "width": 0.2, "depth": 0.4, "material": "CONC_STR_240"},
+                {"tag": "B-FL2-B", "storey": "FL2", "start": [4.0, 0.0, 3.5], "end": [8.0, 0.0, 3.5], "width": 0.2, "depth": 0.4, "material": "STEEL_SS400"},
+            ],
+            "slabs": [
+                {"tag": "SLAB-FL1-FINISH", "storey": "FL1", "boundary": [[0.0, 0.0], [4.0, 0.0], [4.0, 5.0], [0.0, 5.0]], "elevation": 0.5, "thickness": 0.05, "material": "FLOOR_FINISH"},
+                {"tag": "STR-SLAB-FL1-MAIN", "storey": "FL1", "boundary": [[0.0, 0.0], [4.0, 0.0], [4.0, 5.0], [0.0, 5.0]], "elevation": 0.45, "thickness": 0.1, "material": "CONC_STR_240"},
+                {"tag": "SLAB-FL2-FINISH", "storey": "FL2", "boundary": [[0.0, 0.0], [4.0, 0.0], [4.0, 5.0], [0.0, 5.0]], "elevation": 3.5, "thickness": 0.05, "material": "FLOOR_FINISH"},
+                {"tag": "STR-SLAB-FL2-MAIN", "storey": "FL2", "boundary": [[0.0, 0.0], [4.0, 0.0], [4.0, 5.0], [0.0, 5.0]], "elevation": 3.45, "thickness": 0.1, "material": "CONC_STR_240"},
+            ],
+        },
+    }
+
+
+def test_structural_sheets_s101_s102_s103_double_line_beams_and_legend(tmp_path: Path):
+    ir = _structural_ir()
+
+    # S-101: Foundation Plan (clean footing rectangles + stub columns, F1/F2 & C1 marks, no diagonals, no piles)
+    p101 = export_ir_to_styled_dxf(ir, tmp_path / "S-101.dxf", style={"units": "m"}, sheet="S-101")
+    d101 = ezdxf.readfile(str(p101))
+    m101 = d101.modelspace()
+    f_polys = [e for e in m101.query("LWPOLYLINE") if e.dxf.layer == "S-FNDN"]
+    assert len(f_polys) == 3  # 3 footing outer rectangles only (no inner pedestal / diagonals)
+    f_lines = [e for e in m101.query("LINE") if e.dxf.layer == "S-FNDN"]
+    assert len(f_lines) == 0  # no diagonal lines inside footings
+    assert all(e.dxf.layer != "0" for e in m101)
+    t101 = [t.dxf.text for t in m101.query("TEXT")]
+    assert "F1" in t101 and "F2" in t101 and "C1" in t101
+    mt101 = [m.text for m in m101.query("MTEXT")]
+    assert any("STRUCTURAL LEGEND" in txt for txt in mt101)
+    assert not any("FINISH LEGEND" in txt for txt in mt101)
+    assert verify_dxf_file(p101, strict_layers=True)["passed"] is True
+
+    # S-102: Ground Beam & Stub Column Plan (double-line beams across Ground+FL1 trimmed to columns, no WOOD_POLE)
+    p102 = export_ir_to_styled_dxf(ir, tmp_path / "S-102.dxf", style={"units": "m"}, sheet="S-102")
+    d102 = ezdxf.readfile(str(p102))
+    m102 = d102.modelspace()
+    b_polys = [e for e in m102.query("LWPOLYLINE") if e.dxf.layer == "S-BEAM"]
+    assert len(b_polys) == 2  # both B-FL1-A (Ground) and B-FL1-B (FL1) as double-line closed polylines
+    # Beam B-FL1-A starts at x=0.0, column C-GND-1 has width=0.2 -> trimmed start must be x=0.1
+    b_xs = [p[0] for p in b_polys[0].get_points("xy")]
+    assert min(b_xs) >= 0.099 and max(b_xs) <= 3.901
+    tags_102 = set()
+    for ent in m102:
+        if ent.has_xdata("DEBIM"):
+            for code, val in ent.get_xdata("DEBIM"):
+                if code == 1000 and str(val).startswith("tag="):
+                    tags_102.add(str(val).split("=", 1)[1])
+    assert "POLE-ELEC-WOOD-01" not in tags_102
+    assert "SLAB-FL1-FINISH" not in tags_102
+    assert {"B-FL1-A", "B-FL1-B", "C-GND-1", "STR-SLAB-FL1-MAIN"}.issubset(tags_102)
+    t102 = [t.dxf.text for t in m102.query("TEXT")]
+    assert any(txt.startswith("GB") for txt in t102)
+    assert "C1" in t102
+    assert verify_dxf_file(p102, strict_layers=True)["passed"] is True
+
+    # S-103: FL2 Structural Framing & Slab Plan (double-line B1/SB1 beams, S1 slab, no FLOOR_FINISH)
+    p103 = export_ir_to_styled_dxf(ir, tmp_path / "S-103.dxf", style={"units": "m"}, storey="FL2", sheet="S-103")
+    d103 = ezdxf.readfile(str(p103))
+    m103 = d103.modelspace()
+    tags_103 = set()
+    for ent in m103:
+        if ent.has_xdata("DEBIM"):
+            for code, val in ent.get_xdata("DEBIM"):
+                if code == 1000 and str(val).startswith("tag="):
+                    tags_103.add(str(val).split("=", 1)[1])
+    assert "SLAB-FL2-FINISH" not in tags_103
+    assert {"B-FL2-A", "B-FL2-B", "C-FL2-1", "STR-SLAB-FL2-MAIN"}.issubset(tags_103)
+    t103 = [t.dxf.text for t in m103.query("TEXT")]
+    assert "B1" in t103 and "SB1" in t103
+    assert verify_dxf_file(p103, strict_layers=True)["passed"] is True
+
+
+def test_roof_framing_plan_s110_no_wipeout_dashed_roof_ref(tmp_path: Path):
+    ir = {
+        "project": {"id": "PRJ-S110", "name": "Roof Framing House"},
+        "resolved": {
+            "storeys": [
+                {"id": "FL2", "name": "FL2", "elevation": 3.5, "height": 3.0},
+                {"id": "Roof", "name": "Roof", "elevation": 6.5, "height": 2.5},
+            ],
+            "grids": {"axes_x": {"X2": 2.0, "X8": 8.0}, "axes_y": {"Y8": 8.0, "Y14": 14.0}},
+            "columns": [
+                {"tag": "SC-ROOF-1", "storey": "Roof", "x": 2.0, "y": 8.0, "width": 0.15, "depth": 0.15, "material": "STEEL_SS400"},
+                {"tag": "SC-ROOF-2", "storey": "Roof", "x": 8.0, "y": 8.0, "width": 0.15, "depth": 0.15, "material": "STEEL_SS400"},
+            ],
+            "beams": [
+                {"tag": "B-ROOF-1", "storey": "Roof", "start": [2.0, 8.0, 6.5], "end": [8.0, 8.0, 6.5], "width": 0.2, "depth": 0.4, "material": "CONC_STR_240"},
+                {"tag": "SB-ROOF-1", "storey": "Roof", "start": [2.0, 8.0, 6.5], "end": [8.0, 8.0, 6.5], "width": 0.2, "depth": 0.4, "material": "STEEL_SS400"},
+            ],
+            "roofs": [
+                {
+                    "tag": "ROOF-MAIN-HIP",
+                    "storey": "Roof",
+                    "roof_type": "HIP",
+                    "pitch_deg": 25.0,
+                    "elevation": 6.8,
+                    "overhang": 1.3,
+                    "ridge_orientation": "Y",
+                    "boundary": [[2.0, 8.0], [8.0, 8.0], [8.0, 14.0], [2.0, 14.0]],
+                }
+            ],
+            "pipes": [
+                {"tag": "GUTTER-MAIN", "storey": "Roof", "nominal_diameter": 0.4, "start_point": [0.7, 15.3, 6.8], "end_point": [0.7, 6.7, 6.7]},
+                {"tag": "RW-DS-MAIN-VERT", "storey": "FL2", "nominal_diameter": 0.075, "start_point": [1.8, 8.2, 5.7], "end_point": [1.8, 8.2, 0.0]},
+            ],
+        },
+    }
+    p110 = export_ir_to_styled_dxf(ir, tmp_path / "S-110.dxf", style={"units": "m"}, sheet="S-110")
+    d110 = ezdxf.readfile(str(p110))
+    m110 = d110.modelspace()
+    assert all(e.dxf.layer != "0" for e in m110)
+    # No WIPEOUT in modelspace covering roof structure, no gutters/DS
+    assert len(list(m110.query("WIPEOUT"))) == 0
+    assert len([e for e in m110 if e.dxf.layer == "A-GUTTER"]) == 0
+    # Roof outline drawn DASHED as reference + rafters & purlins on S-TRUSS
+    roof_polys = [e for e in m110.query("LWPOLYLINE") if e.dxf.layer == "A-ROOF"]
+    assert len(roof_polys) == 1 and roof_polys[0].dxf.linetype == "DASHED"
+    truss_lines = [e for e in m110.query("LINE") if e.dxf.layer == "S-TRUSS"]
+    assert len(truss_lines) >= 20  # ridge + 4 hip rafters + jack/common rafters + concentric purlins
+    # Combined B1/SB1 beam tag + C1 column tag + STRUCTURAL LEGEND with rafters/purlins
+    texts = [t.dxf.text for t in m110.query("TEXT")]
+    assert "B1/SB1" in texts and "C1" in texts
+    mtexts = [m.text for m in m110.query("MTEXT")]
+    assert any("STRUCTURAL LEGEND" in m and "จันทัน" in m and "แป" in m for m in mtexts)
+    assert any("R1 จันทัน" in m for m in mtexts)
+    assert any("PL1 แป" in m for m in mtexts)
+    assert any("HR1/RG1" in m for m in mtexts)
+    assert verify_dxf_file(p110, strict_layers=True)["passed"] is True
+
+
+def test_structural_detail_sheets_s501_s502_s503(tmp_path: Path):
+    ir = _structural_ir()
+    ir["resolved"]["proxies"] = [
+        {"tag": "P-1", "class": "IfcPile", "storey": "Ground", "position": [0.0, 0.0, -7.0], "width": 0.2, "depth": 0.2, "height": 6.0, "material": "CONC_PILE"},
+        {"tag": "P-2", "class": "IfcPile", "storey": "Ground", "position": [4.0, -0.3, -7.0], "width": 0.2, "depth": 0.2, "height": 6.0, "material": "CONC_PILE"},
+        {"tag": "P-3", "class": "IfcPile", "storey": "Ground", "position": [4.0, 0.3, -7.0], "width": 0.2, "depth": 0.2, "height": 6.0, "material": "CONC_PILE"},
+    ]
+
+    # S-501: Footing & Pile Cap Details (top view + section + piles + rebar + soil layers)
+    p501 = export_ir_to_styled_dxf(ir, tmp_path / "S-501.dxf", style={"units": "m"}, sheet="S-501")
+    d501 = ezdxf.readfile(str(p501))
+    m501 = d501.modelspace()
+    assert all(e.dxf.layer != "0" for e in m501)
+    assert len([e for e in m501 if e.dxf.layer == "S-PILE"]) >= 4
+    assert len([e for e in m501 if e.dxf.layer == "S-REBR"]) >= 6
+    assert len([e for e in m501 if e.dxf.layer == "S-SOIL"]) >= 4
+    assert verify_dxf_file(p501, strict_layers=True)["passed"] is True
+
+    # S-502: Column cross-section details
+    p502 = export_ir_to_styled_dxf(ir, tmp_path / "S-502.dxf", style={"units": "m"}, sheet="S-502")
+    d502 = ezdxf.readfile(str(p502))
+    m502 = d502.modelspace()
+    assert all(e.dxf.layer != "0" for e in m502)
+    assert len([e for e in m502 if e.dxf.layer == "S-COLS"]) >= 1
+    assert len([e for e in m502 if e.dxf.layer == "S-REBR"]) >= 4
+    assert verify_dxf_file(p502, strict_layers=True)["passed"] is True
+
+    # S-503: Beam cross-section details (RC + steel H/I)
+    p503 = export_ir_to_styled_dxf(ir, tmp_path / "S-503.dxf", style={"units": "m"}, sheet="S-503")
+    d503 = ezdxf.readfile(str(p503))
+    m503 = d503.modelspace()
+    assert all(e.dxf.layer != "0" for e in m503)
+    assert len([e for e in m503 if e.dxf.layer == "S-BEAM"]) >= 3
+    assert len([e for e in m503 if e.dxf.layer == "S-REBR"]) >= 4
+    assert verify_dxf_file(p503, strict_layers=True)["passed"] is True

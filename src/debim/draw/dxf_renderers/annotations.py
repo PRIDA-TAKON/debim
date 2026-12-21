@@ -44,18 +44,30 @@ def draw_grids_and_dims(
         all_labels = [str(k) for k in axes_x.keys()] + [str(k) for k in axes_y.keys()]
         uniform_br = max((ctx.bubble_radius(lbl, bubble_h) for lbl in all_labels), default=bubble_h * 1.15)
 
+        # On roof plans and structural plans, push grid bubbles & 2-tier dims outside outermost eave/footing/beam
+        if (ctx.is_roof_plan or ctx.is_struct_sheet) and ctx.content_bbox is not None:
+            cbx0, cby0, cbx1, cby1 = ctx.content_bbox
+            pad = 0.80 * ctx.unit_scale
+            ext_l = max(ext, (min_x - cbx0) + pad)
+            ext_r = max(ext, (cbx1 - max_x) + pad)
+            ext_b = max(ext, (min_y - cby0) + pad)
+            ext_t = max(ext, (cby1 - max_y) + pad)
+            ext = max(ext_l, ext_r, ext_b, ext_t)
+        else:
+            ext_l = ext_r = ext_b = ext_t = ext
+
         for label, xv in axes_x.items():
             x = float(xv) * ctx.unit_scale
-            by = max_y + ext + uniform_br
-            ctx.msp.add_line((x, min_y - ext), (x, max_y + ext), dxfattribs={"layer": grid_layer})
+            by = max_y + ext_t + uniform_br
+            ctx.msp.add_line((x, min_y - ext_b), (x, max_y + ext_t), dxfattribs={"layer": grid_layer})
             ctx.msp.add_circle((x, by), uniform_br, dxfattribs={"layer": grid_layer})
             t = ctx.msp.add_text(str(label), dxfattribs={"layer": grid_layer, "style": ctx.ts_name, "height": bubble_h})
             t.set_placement((x, by), align=TextEntityAlignment.MIDDLE_CENTER)
 
         for label, yv in axes_y.items():
             y = float(yv) * ctx.unit_scale
-            bx = min_x - ext - uniform_br
-            ctx.msp.add_line((min_x - ext, y), (max_x + ext, y), dxfattribs={"layer": grid_layer})
+            bx = min_x - ext_l - uniform_br
+            ctx.msp.add_line((min_x - ext_l, y), (max_x + ext_r, y), dxfattribs={"layer": grid_layer})
             ctx.msp.add_circle((bx, y), uniform_br, dxfattribs={"layer": grid_layer})
             t = ctx.msp.add_text(str(label), dxfattribs={"layer": grid_layer, "style": ctx.ts_name, "height": bubble_h})
             t.set_placement((bx, y), align=TextEntityAlignment.MIDDLE_CENTER)
@@ -74,7 +86,8 @@ def draw_grids_and_dims(
             "dimdsep": ord("."),
         }
         if len(xs) >= 2:
-            tier1_y = min_y - ext * 1.15
+            tier1_y = min_y - ext_b - dim_h * 1.4
+            tier2_y = tier1_y - dim_h * 3.8
             if len(xs) >= 3:
                 for i in range(len(xs) - 1):
                     xa, xb = xs[i] * ctx.unit_scale, xs[i + 1] * ctx.unit_scale
@@ -84,11 +97,12 @@ def draw_grids_and_dims(
                             override=dim_override, dxfattribs={"layer": dim_layer},
                         ).render()
             ctx.msp.add_linear_dim(
-                base=(min_x, min_y - ext * 1.85), p1=(min_x, min_y), p2=(max_x, min_y),
+                base=(min_x, tier2_y), p1=(min_x, min_y), p2=(max_x, min_y),
                 override=dim_override, dxfattribs={"layer": dim_layer},
             ).render()
         if len(ys) >= 2:
-            tier1_x = max_x + ext * 1.15
+            tier1_x = max_x + ext_r + dim_h * 1.4
+            tier2_x = tier1_x + dim_h * 3.8
             if len(ys) >= 3:
                 for i in range(len(ys) - 1):
                     ya, yb = ys[i] * ctx.unit_scale, ys[i + 1] * ctx.unit_scale
@@ -98,7 +112,7 @@ def draw_grids_and_dims(
                             angle=90, override=dim_override, dxfattribs={"layer": dim_layer},
                         ).render()
             ctx.msp.add_linear_dim(
-                base=(max_x + ext * 1.85, min_y), p1=(max_x, min_y), p2=(max_x, max_y),
+                base=(tier2_x, min_y), p1=(max_x, min_y), p2=(max_x, max_y),
                 angle=90, override=dim_override, dxfattribs={"layer": dim_layer},
             ).render()
 
@@ -209,7 +223,7 @@ def draw_room_labels(ctx: DxfRenderContext) -> None:
 
 
 def draw_wall_finish_triangles(ctx: DxfRenderContext) -> None:
-    if not (ctx.is_arch_sheet and ctx.includes_class("IfcWall")):
+    if not (ctx.is_arch_sheet and ctx.includes_class("IfcWall")) or ctx.is_roof_plan:
         return
     label_layer = ctx.layer_map["room_label"]
     tag_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.8) * 0.85
@@ -374,21 +388,411 @@ def draw_arch_symbols_and_legend(
             tr_s.set_placement((cx, cy - sr * 0.42), align=TextEntityAlignment.MIDDLE_CENTER)
 
     sec_clear = 0.85 * ctx.unit_scale
-    _add_section_line((gx_min - ext - uniform_br * 2.0 - sec_clear, g_cy), (gx_max + ext * 1.85 + sec_clear, g_cy), "A", "A-301", (0.0, 1.0))
-    _add_section_line((g_cx, gy_min - ext * 1.85 - sec_clear), (g_cx, gy_max + ext + uniform_br * 2.0 + sec_clear), "B", "A-302", (1.0, 0.0))
+    dim_outer = ext + (1.4 + 3.8 + 1.0) * (ctx.annot_height("dim_text_paper_mm", "dim_text_height", 2.0)) if ctx.is_roof_plan else ext * 1.85
+    _add_section_line((gx_min - ext - uniform_br * 2.0 - sec_clear, g_cy), (gx_max + dim_outer + sec_clear, g_cy), "A", "A-301", (0.0, 1.0))
+    _add_section_line((g_cx, gy_min - dim_outer - sec_clear), (g_cx, gy_max + ext + uniform_br * 2.0 + sec_clear), "B", "A-302", (1.0, 0.0))
 
-    # Finish Legend
-    legend_lines = [
-        "FINISH LEGEND (สัญลักษณ์ผิว)",
-        "F1 : พื้นปูกระเบื้องแกรนิตโต 60x60 cm",
-        "F2 : พื้นผิวคอนกรีตขัดหยาบ (จอดรถ)",
-        "F3 : พื้นกระเบื้องกันลื่น (ห้องน้ำ)",
-        "▲1 : อิฐมวลเบาฉาบปูนทาสีภายนอก",
-        "▲2 : อิฐมวลเบาฉาบปูนทาสีภายใน",
-        "▲3 : อิฐมวลเบาปูกระเบื้องผนัง (ห้องน้ำ)",
-    ]
+    # Legend (Roof Plan legend vs Floor/Wall Finish legend)
+    if ctx.is_roof_plan:
+        legend_lines = ["ROOF LEGEND (สัญลักษณ์หลังคา)"]
+        roofs = sorted(
+            ctx.resolved.get("roofs", []) or [],
+            key=lambda r: float(r.get("elevation", 0.0) or 0.0),
+            reverse=True,
+        )
+        for r in roofs:
+            rtag = str(r.get("tag", "ROOF"))
+            rtype = str(r.get("roof_type", "")).upper() or "ROOF"
+            pitch = r.get("pitch_deg")
+            elev = r.get("elevation")
+            oh = r.get("overhang")
+            parts = [rtype]
+            if pitch is not None:
+                parts.append(f"{float(pitch):.0f}°")
+            if elev is not None:
+                parts.append(f"{float(elev):+.2f}m")
+            if oh is not None:
+                parts.append(f"OH {float(oh):.2f}m")
+            legend_lines.append(f"{rtag} : {' / '.join(parts)}")
+        legend_lines.append("GUTTER : รางน้ำฝนรอบชายคา")
+        legend_lines.append("DS (circle) : รูท่อระบายน้ำฝนบนรางน้ำ Ø75mm")
+    else:
+        legend_lines = [
+            "FINISH LEGEND (สัญลักษณ์ผิว)",
+            "F1 : พื้นปูกระเบื้องแกรนิตโต 60x60 cm",
+            "F2 : พื้นผิวคอนกรีตขัดหยาบ (จอดรถ)",
+            "F3 : พื้นกระเบื้องกันลื่น (ห้องน้ำ)",
+            "▲1 : อิฐมวลเบาฉาบปูนทาสีภายนอก",
+            "▲2 : อิฐมวลเบาฉาบปูนทาสีภายใน",
+            "▲3 : อิฐมวลเบาปูกระเบื้องผนัง (ห้องน้ำ)",
+        ]
     mt_leg = ctx.msp.add_mtext(
         "\\P".join(legend_lines),
-        dxfattribs={"layer": label_layer, "style": ctx.ts_name, "char_height": tag_h, "width": 7.5 * ctx.unit_scale},
+        dxfattribs={"layer": label_layer, "style": ctx.ts_name, "char_height": tag_h, "width": 9.5 * ctx.unit_scale},
     )
     mt_leg.set_location((gx_max + 4.8 * ctx.unit_scale, gy_max - 1.0 * ctx.unit_scale), attachment_point=1)
+
+
+def _fmt_size_key(w: float, d: float) -> Tuple[int, int]:
+    return (int(round(w * 1000.0)), int(round(d * 1000.0)))
+
+
+def draw_structural_labels_and_legend(
+    ctx: DxfRenderContext,
+    axes_x: Dict[str, float],
+    axes_y: Dict[str, float],
+    bubble_h: float,
+    ext: float,
+    uniform_br: float,
+) -> None:
+    """Draw structural member tags (F1/F2, C1, GB1/B1, GS1/S1) and STRUCTURAL LEGEND on S-* sheets."""
+    if not ctx.is_struct_sheet:
+        return
+    txt_layer = ctx.layer_map.get("struct_text", ctx.layer_map["room_label"])
+    tag_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.8) * 0.82
+    small_h = tag_h * 0.88
+
+    # 1. Footing marks (S-101)
+    footing_codes: Dict[Tuple[int, int, int], Tuple[str, float, float, float]] = {}
+    if ctx.includes_class("IfcFooting"):
+        footings = [f for f in ctx.resolved.get("footings", []) if ctx.match_storey(f)]
+        uniq_f = sorted({
+            (
+                int(round(float(f.get("width", 1.0)) * 1000.0)),
+                int(round(float(f.get("depth", 1.0)) * 1000.0)),
+                int(round(float(f.get("thickness", 0.4)) * 1000.0)),
+            )
+            for f in footings
+        }, key=lambda k: (k[0] * k[1], k[2]))
+        for idx, k in enumerate(uniq_f, start=1):
+            footing_codes[k] = (f"F{idx}", k[0] / 1000.0, k[1] / 1000.0, k[2] / 1000.0)
+
+        if ctx.is_foundation_plan:
+            for f in footings:
+                pos = f.get("position")
+                if "x" in f and "y" in f:
+                    cx, cy = float(f["x"]) * ctx.unit_scale, float(f["y"]) * ctx.unit_scale
+                elif isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                    cx, cy = float(pos[0]) * ctx.unit_scale, float(pos[1]) * ctx.unit_scale
+                else:
+                    continue
+                fw = float(f.get("width", 1.0))
+                fd = float(f.get("depth", 1.0))
+                ft_t = float(f.get("thickness", 0.4))
+                k = (int(round(fw * 1000.0)), int(round(fd * 1000.0)), int(round(ft_t * 1000.0)))
+                code = footing_codes[k][0]
+                lx = cx + (fw * 0.5 + 0.22) * ctx.unit_scale
+                ly = cy - (fd * 0.5 + 0.12) * ctx.unit_scale
+                t = ctx.msp.add_text(code, dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": tag_h})
+                t.set_placement((lx, ly), align=TextEntityAlignment.MIDDLE_LEFT)
+                attach_xdata(t, f.get("tag"), "IfcFooting")
+
+    # 2. Column marks (S-101, S-102, S-103, S-110)
+    col_codes: Dict[Tuple[int, int, str], Tuple[str, float, float, str]] = {}
+    if ctx.includes_class("IfcColumn") or ctx.is_foundation_plan:
+        cols = [
+            c for c in ctx.resolved.get("columns", [])
+            if ctx.match_storey(c) and "WOOD" not in str(c.get("material", "")).upper() and "POLE-ELEC" not in str(c.get("tag", "")).upper()
+        ]
+        uniq_c = sorted({
+            (*_fmt_size_key(float(c.get("width", 0.2)), float(c.get("depth", 0.2))), str(c.get("material", "RC")))
+            for c in cols
+        })
+        for idx, k in enumerate(uniq_c, start=1):
+            col_codes[k] = (f"C{idx}", k[0] / 1000.0, k[1] / 1000.0, k[2])
+        for c in cols:
+            if "x" not in c or "y" not in c:
+                continue
+            cx, cy = float(c["x"]) * ctx.unit_scale, float(c["y"]) * ctx.unit_scale
+            cw, cd = float(c.get("width", 0.2)), float(c.get("depth", 0.2))
+            mat = str(c.get("material", "RC"))
+            code = col_codes[(*_fmt_size_key(cw, cd), mat)][0]
+            t = ctx.msp.add_text(
+                code,
+                dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": small_h},
+            )
+            t.set_placement(
+                (cx + (cw * 0.5 + 0.14) * ctx.unit_scale, cy + (cd * 0.5 + 0.14) * ctx.unit_scale),
+                align=TextEntityAlignment.BOTTOM_LEFT,
+            )
+            attach_xdata(t, c.get("tag"), "IfcColumn")
+
+    # 3. Beam marks (S-102: GB1/GB2, S-103: B1/B2/SB1/CB1) — merge overlapping tags at same XY
+    beam_codes: Dict[Tuple[int, int, str, str], Tuple[str, float, float, str]] = {}
+    beam_segs_for_slabs: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
+    if ctx.includes_class("IfcBeam"):
+        beams = []
+        for b in ctx.resolved.get("beams", []):
+            tag_u = str(b.get("tag", "")).upper()
+            if ctx.is_ground_beam_plan:
+                if (tag_u.startswith("B-FL1-") or ctx.match_storey(b)) and b.get("storey") in ("Ground", "FL1"):
+                    beams.append(b)
+            elif ctx.match_storey(b):
+                beams.append(b)
+
+        def _beam_prefix(b: Dict[str, Any]) -> str:
+            tag_u = str(b.get("tag", "")).upper()
+            mat_u = str(b.get("material", "")).upper()
+            if "CURB" in tag_u:
+                return "CURB"
+            if ctx.is_ground_beam_plan:
+                return "GB"
+            if "STEEL" in mat_u:
+                return "SB"
+            if "BALC" in tag_u:
+                return "CB"
+            return "B"
+
+        non_curb_keys = sorted({
+            (*_fmt_size_key(float(b.get("width", 0.2)), float(b.get("depth", 0.4))), str(b.get("material", "RC")), _beam_prefix(b))
+            for b in beams if _beam_prefix(b) != "CURB"
+        }, key=lambda k: (k[3], k[0], k[1]))
+        counters: Dict[str, int] = {}
+        for k in non_curb_keys:
+            pfx = k[3]
+            counters[pfx] = counters.get(pfx, 0) + 1
+            beam_codes[k] = (f"{pfx}{counters[pfx]}", k[0] / 1000.0, k[1] / 1000.0, k[2])
+
+        grouped_labels: Dict[Tuple[int, int, int], Tuple[float, float, float, List[str], Optional[str]]] = {}
+        for b in beams:
+            s, e = b["start"], b["end"]
+            p1 = (float(s[0]) * ctx.unit_scale, float(s[1]) * ctx.unit_scale)
+            p2 = (float(e[0]) * ctx.unit_scale, float(e[1]) * ctx.unit_scale)
+            beam_segs_for_slabs.append((p1, p2))
+            pfx = _beam_prefix(b)
+            if pfx == "CURB":
+                continue
+            dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+            blen = math.hypot(dx, dy)
+            if blen < 1.2 * ctx.unit_scale:
+                continue
+            ux, uy = dx / blen, dy / blen
+            nx, ny = -uy, ux
+            # Keep text upright (0° horizontal, 90° vertical)
+            ang = math.degrees(math.atan2(dy, dx))
+            if ang > 90.0 or ang < -90.0:
+                ang += 180.0
+                nx, ny = -nx, -ny
+            bw = float(b.get("width", 0.2))
+            bd = float(b.get("depth", 0.4))
+            mat = str(b.get("material", "RC"))
+            code = beam_codes[(*_fmt_size_key(bw, bd), mat, pfx)][0]
+            mx, my = (p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0
+            off = (bw * 0.5) * ctx.unit_scale + small_h * 0.85
+            lx, ly = mx + nx * off, my + ny * off
+            gkey = (int(round(lx * 20.0 / ctx.unit_scale)), int(round(ly * 20.0 / ctx.unit_scale)), int(round(ang)))
+            if gkey in grouped_labels:
+                if code not in grouped_labels[gkey][3]:
+                    grouped_labels[gkey][3].append(code)
+            else:
+                grouped_labels[gkey] = (lx, ly, ang, [code], b.get("tag"))
+
+        for lx, ly, ang, codes_list, btag in grouped_labels.values():
+            combined = "/".join(codes_list)
+            t = ctx.msp.add_text(
+                combined,
+                dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": small_h, "rotation": ang},
+            )
+            t.set_placement((lx, ly), align=TextEntityAlignment.MIDDLE_CENTER)
+            attach_xdata(t, btag, "IfcBeam")
+
+    # 4. Structural slab marks (S-102: GS1, S-103: S1/S2) with beam-collision auto-nudge + span arrow
+    slab_codes: Dict[Tuple[int, str], Tuple[str, float, str]] = {}
+    slab_layer = ctx.layer_map["slab_outline"]
+    if ctx.includes_class("IfcSlab") and not ctx.is_foundation_plan:
+        slabs = []
+        for sl in ctx.resolved.get("slabs", []):
+            tag_u = str(sl.get("tag", "")).upper()
+            mat_u = str(sl.get("material", "")).upper()
+            if "FLOOR_FINISH" in mat_u or "CONCRETE_ROAD" in mat_u or "APRON" in tag_u or "STEP" in tag_u or "ROAD" in tag_u:
+                continue
+            if ctx.is_ground_beam_plan:
+                if tag_u.startswith("STR-SLAB-FL1-"):
+                    slabs.append(sl)
+            elif ctx.match_storey(sl):
+                slabs.append(sl)
+        pfx = "GS" if ctx.is_ground_beam_plan else "S"
+        uniq_s = sorted({
+            (int(round(float(sl.get("thickness", 0.10)) * 1000.0)), str(sl.get("material", "RC")))
+            for sl in slabs
+        })
+        for idx, k in enumerate(uniq_s, start=1):
+            slab_codes[k] = (f"{pfx}{idx}", k[0] / 1000.0, k[1])
+        for sl in slabs:
+            pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in sl.get("boundary", [])]
+            if len(pts) < 3:
+                continue
+            xs = [p[0] for p in pts]
+            ys = [p[1] for p in pts]
+            sw, sh = max(xs) - min(xs), max(ys) - min(ys)
+            if sw < 0.7 * ctx.unit_scale or sh < 0.7 * ctx.unit_scale:
+                continue
+            cx, cy = polygon_centroid(pts)
+
+            # Nudge slab label & span symbol off any beam passing through the slab centroid
+            def _slab_pt_clear(px: float, py: float) -> bool:
+                return all(point_to_segment_dist((px, py), sa, sb) > 0.55 * ctx.unit_scale for sa, sb in beam_segs_for_slabs)
+
+            lx, ly = cx, cy
+            if not _slab_pt_clear(cx, cy):
+                for ox_f, oy_f in ((-0.25, 0.0), (0.25, 0.0), (0.0, -0.25), (0.0, 0.25), (-0.25, -0.25), (0.25, 0.25)):
+                    tx, ty = cx + sw * ox_f, cy + sh * oy_f
+                    if _slab_pt_clear(tx, ty):
+                        lx, ly = tx, ty
+                        break
+
+            is_narrow = sw < 1.6 * ctx.unit_scale or sh < 1.6 * ctx.unit_scale
+            th = float(sl.get("thickness", 0.10))
+            mat = str(sl.get("material", "RC"))
+            code = slab_codes[(int(round(th * 1000.0)), mat)][0]
+            elev = sl.get("elevation")
+            if is_narrow:
+                label_txt = f"{code}\\Pt={th:.2f}"
+                ch_h = small_h * 0.76
+                mt_w = max(sw * 0.85, 0.65 * ctx.unit_scale)
+            else:
+                elev_str = f"\\P{float(elev):+.2f}m" if elev is not None else ""
+                label_txt = f"{code} (t={th:.2f}){elev_str}"
+                ch_h = small_h
+                mt_w = 2.4 * ctx.unit_scale
+                # Draw 2-way cast-in-place slab span arrows centered on the clear (lx, ly)
+                ax = min(sw * 0.22, 0.68 * ctx.unit_scale)
+                ay = min(sh * 0.22, 0.68 * ctx.unit_scale)
+                ah = 0.08 * ctx.unit_scale
+                gx = min(ax * 0.45, 0.36 * ctx.unit_scale)
+                gy = min(ay * 0.45, 0.28 * ctx.unit_scale)
+                if ax > gx + ah * 1.2:
+                    ctx.msp.add_line((lx - ax, ly), (lx - gx, ly), dxfattribs={"layer": slab_layer})
+                    ctx.msp.add_line((lx + gx, ly), (lx + ax, ly), dxfattribs={"layer": slab_layer})
+                    ctx.msp.add_lwpolyline([(lx - ax + ah, ly + ah * 0.55), (lx - ax, ly), (lx - ax + ah, ly - ah * 0.55)], close=False, dxfattribs={"layer": slab_layer})
+                    ctx.msp.add_lwpolyline([(lx + ax - ah, ly + ah * 0.55), (lx + ax, ly), (lx + ax - ah, ly - ah * 0.55)], close=False, dxfattribs={"layer": slab_layer})
+                if ay > gy + ah * 1.2:
+                    ctx.msp.add_line((lx, ly - ay), (lx, ly - gy), dxfattribs={"layer": slab_layer})
+                    ctx.msp.add_line((lx, ly + gy), (lx, ly + ay), dxfattribs={"layer": slab_layer})
+                    ctx.msp.add_lwpolyline([(lx - ah * 0.55, ly - ay + ah), (lx, ly - ay), (lx + ah * 0.55, ly - ay + ah)], close=False, dxfattribs={"layer": slab_layer})
+                    ctx.msp.add_lwpolyline([(lx - ah * 0.55, ly + ay - ah), (lx, ly + ay), (lx + ah * 0.55, ly + ay - ah)], close=False, dxfattribs={"layer": slab_layer})
+
+            mt = ctx.msp.add_mtext(
+                label_txt,
+                dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "char_height": ch_h, "width": mt_w},
+            )
+            mt.set_location((lx, ly), attachment_point=5)
+            attach_xdata(mt, sl.get("tag"), "IfcSlab")
+
+    # 5. STRUCTURAL LEGEND (replaces FINISH/ROOF legend on S-* sheets)
+    if not (axes_x and axes_y):
+        return
+    gx_max = max(float(v) for v in axes_x.values()) * ctx.unit_scale
+    gy_max = max(float(v) for v in axes_y.values()) * ctx.unit_scale
+    leg_lines: List[str] = ["STRUCTURAL LEGEND (สัญลักษณ์โครงสร้าง)"]
+    if ctx.is_foundation_plan:
+        for code, fw, fd, ft_t in footing_codes.values():
+            leg_lines.append(f"{code} : ฐานราก {fw:.2f} x {fd:.2f} x {ft_t:.2f} m (CONC)")
+    if col_codes:
+        for code, cw, cd, mat in col_codes.values():
+            lbl = "เสาตอม่อ" if (ctx.is_ground_beam_plan or ctx.is_foundation_plan) else ("เสาเหล็กหลังคา" if ctx.is_roof_plan else "เสา")
+            leg_lines.append(f"{code} : {lbl} {cw:.2f} x {cd:.2f} m ({mat})")
+    if beam_codes:
+        for code, bw, bd, mat in beam_codes.values():
+            lbl = "อะเส/คานหลังคา" if (ctx.is_roof_plan and "STEEL" in mat.upper()) else ("คานรัดหัวเสา" if ctx.is_roof_plan else "คาน")
+            leg_lines.append(f"{code} : {lbl} {bw:.2f} x {bd:.2f} m ({mat})")
+    if slab_codes:
+        for code, th, mat in slab_codes.values():
+            leg_lines.append(f"{code} : พื้นหล่อในที่ หนา {th:.2f} m ({mat})")
+    if ctx.is_roof_plan:
+        rf_specs = ctx.cfg.get("roof_framing_specs") or {}
+        raf_spec = str(rf_specs.get("rafter", "C-100x50x20x2.3mm @1.00m"))
+        pur_spec = str(rf_specs.get("purlin", "แปสำเร็จรูป/เหล็กกล่อง @0.35m"))
+        rh_spec = str(rf_specs.get("ridge_hip", "2C-100x50x20x2.3mm"))
+        leg_lines.append(f"R1 : จันทัน {raf_spec} (S-TRUSS)")
+        leg_lines.append(f"PL1 : แป {pur_spec} (S-TRUSS)")
+        leg_lines.append(f"RG1/HR1 : อกไก่/ตะเข้สัน {rh_spec} (S-TRUSS)")
+        for r in sorted(ctx.resolved.get("roofs", []) or [], key=lambda x: float(x.get("elevation", 0.0) or 0.0), reverse=True):
+            leg_lines.append(f"{r.get('tag', 'ROOF')} (เส้นประ) : แนวชายคาอ้างอิง")
+    if ctx.is_framing_plan:
+        leg_lines.append("↔ : สัญลักษณ์พื้น ค.ส.ล. หล่อในที่")
+
+    dim_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 2.0)
+    leg_x = gx_max + ext + dim_h * 5.2 + 2.0 * ctx.unit_scale
+    mt_leg = ctx.msp.add_mtext(
+        "\\P".join(leg_lines),
+        dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "char_height": tag_h, "width": 11.5 * ctx.unit_scale},
+    )
+    mt_leg.set_location((leg_x, gy_max - 0.5 * ctx.unit_scale), attachment_point=1)
+
+    # Leader callouts pointing directly at rafters (R1), purlins (PL1), and hip/ridge (HR1/RG1) on S-110
+    if ctx.is_roof_plan and ctx.is_struct_sheet:
+        _draw_roof_framing_callouts(ctx, axes_x, axes_y, ext, uniform_br, txt_layer, tag_h * 0.90)
+
+
+def _draw_roof_framing_callouts(
+    ctx: DxfRenderContext,
+    axes_x: Dict[str, float],
+    axes_y: Dict[str, float],
+    ext: float,
+    uniform_br: float,
+    txt_layer: str,
+    ch_h: float,
+) -> None:
+    """Draw clean bent leader callouts with dot markers pointing to real rafter, purlin, and hip/ridge lines."""
+    roofs = sorted(
+        ctx.resolved.get("roofs", []) or [],
+        key=lambda x: float(x.get("elevation", 0.0) or 0.0),
+        reverse=True,
+    )
+    if not roofs:
+        return
+    main_roof = roofs[0]
+    raw_pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in main_roof.get("boundary", [])]
+    if len(raw_pts) != 4:
+        return
+    xs_r = [p[0] for p in raw_pts]
+    ys_r = [p[1] for p in raw_pts]
+    oh = float(main_roof.get("overhang", 0.0) or 0.0) * ctx.unit_scale
+    ex0, ex1 = min(xs_r) - oh, max(xs_r) + oh
+    ey0, ey1 = min(ys_r) - oh, max(ys_r) + oh
+    cx_r = (ex0 + ex1) / 2.0
+    w_r, h_r = ex1 - ex0, ey1 - ey0
+    inset = min(w_r, h_r) / 2.0
+
+    rf_specs = ctx.cfg.get("roof_framing_specs") or {}
+    raf_spec = str(rf_specs.get("rafter", "C-100x50x20x2.3mm @1.00m"))
+    pur_spec = str(rf_specs.get("purlin", "แปสำเร็จรูป/เหล็กกล่อง @0.35m"))
+    rh_spec = str(rf_specs.get("ridge_hip", "2C-100x50x20x2.3mm"))
+
+    gx_min = min(float(v) for v in axes_x.values()) * ctx.unit_scale
+    # Place text shoulder cleanly to the left of the west grid bubbles so nothing collides
+    text_x = gx_min - ext - uniform_br * 2.0 - 0.85 * ctx.unit_scale
+    shoulder_len = 0.55 * ctx.unit_scale
+    dot_r = 0.07 * ctx.unit_scale
+
+    # Actual geometric pick points on main HIP roof (west slope, clear between grid lines Y11..Y14.5 & Y14.5..Y17.5)
+    # 1. Rafter (R1) — horizontal rafter on west slope near Y = 12.75 (or mid-height)
+    n_raf = max(2, int(round(h_r / (1.00 * ctx.unit_scale))))
+    raf_y = ey0 + h_r * (round(n_raf * 0.45) / n_raf)
+    p_raf = (ex0 + 0.55 * ctx.unit_scale, raf_y)
+
+    # 2. Purlin (PL1) — vertical purlin line on west slope near Y = 11.8 (between rafters)
+    n_pur = max(2, int(round(inset / (0.35 * ctx.unit_scale))))
+    pur_d = inset * (2.0 / n_pur)
+    p_pur = (ex0 + pur_d, raf_y - (1.00 * ctx.unit_scale) * 0.5)
+
+    # 3. Hip Rafter (HR1) — northwest 45° hip line
+    p_hip = (ex0 + inset * 0.45, ey1 - inset * 0.45)
+
+    # Place callouts vertically spaced on the open left margin (aligned right to text_x)
+    callouts = [
+        (p_hip, ey1 - 0.40 * ctx.unit_scale, f"HR1/RG1 ตะเข้สัน/อกไก่\\P{rh_spec}"),
+        (p_raf, raf_y + 0.35 * ctx.unit_scale, f"R1 จันทัน\\P{raf_spec}"),
+        (p_pur, raf_y - 1.55 * ctx.unit_scale, f"PL1 แป\\P{pur_spec}"),
+    ]
+    for target_pt, land_y, label_txt in callouts:
+        knee_pt = (text_x + shoulder_len, land_y)
+        shoulder_pt = (text_x, land_y)
+        ctx.msp.add_circle(target_pt, dot_r, dxfattribs={"layer": txt_layer})
+        ctx.msp.add_lwpolyline([target_pt, knee_pt, shoulder_pt], close=False, dxfattribs={"layer": txt_layer})
+        mt = ctx.msp.add_mtext(
+            label_txt,
+            dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "char_height": ch_h, "width": 6.0 * ctx.unit_scale},
+        )
+        mt.set_location((text_x - 0.15 * ctx.unit_scale, land_y), attachment_point=6)  # MIDDLE_RIGHT
