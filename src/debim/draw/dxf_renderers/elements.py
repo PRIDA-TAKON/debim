@@ -336,24 +336,70 @@ def draw_roofs(ctx: DxfRenderContext) -> None:
     for roof in ctx.resolved.get("roofs", []):
         if not ctx.match_storey(roof):
             continue
-        pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in roof.get("boundary", [])]
-        if len(pts) >= 3:
-            ent = ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": roof_layer})
-            attach_xdata(ent, roof.get("tag"), "IfcRoof")
-            ctx.record_pts(roof.get("tag"), pts)
-            # Draw ridge line for gable roofs (connecting midpoints of the two shorter opposite edges)
-            rtype = str(roof.get("roof_type", "")).upper()
-            if "GABLE" in rtype and len(pts) == 4:
-                e0 = math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
-                e1 = math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
-                if e0 >= e1:
-                    m1 = ((pts[0][0] + pts[1][0]) / 2.0, (pts[0][1] + pts[1][1]) / 2.0)
-                    m2 = ((pts[2][0] + pts[3][0]) / 2.0, (pts[2][1] + pts[3][1]) / 2.0)
-                else:
-                    m1 = ((pts[1][0] + pts[2][0]) / 2.0, (pts[1][1] + pts[2][1]) / 2.0)
-                    m2 = ((pts[3][0] + pts[0][0]) / 2.0, (pts[3][1] + pts[0][1]) / 2.0)
-                rl = ctx.msp.add_line(m1, m2, dxfattribs={"layer": roof_layer})
-                attach_xdata(rl, roof.get("tag"), "IfcRoof")
+        raw_pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in roof.get("boundary", [])]
+        if len(raw_pts) < 3:
+            continue
+
+        # Expand boundary by actual eave overhang (per-edge if provided, else uniform overhang)
+        xs = [p[0] for p in raw_pts]
+        ys = [p[1] for p in raw_pts]
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        default_oh = float(roof.get("overhang", 0.0) or 0.0)
+        oh_edges = roof.get("overhang_edges") or {}
+        if isinstance(oh_edges, dict) and oh_edges:
+            oh_l = float(oh_edges.get("left", default_oh)) * ctx.unit_scale
+            oh_r = float(oh_edges.get("right", default_oh)) * ctx.unit_scale
+            oh_f = float(oh_edges.get("front", default_oh)) * ctx.unit_scale
+            oh_b = float(oh_edges.get("rear", default_oh)) * ctx.unit_scale
+        else:
+            oh_l = oh_r = oh_f = oh_b = default_oh * ctx.unit_scale
+
+        is_rect = len(raw_pts) == 4
+        if is_rect and (oh_l > 0 or oh_r > 0 or oh_f > 0 or oh_b > 0):
+            pts = [
+                (min_x - oh_l, min_y - oh_f),
+                (max_x + oh_r, min_y - oh_f),
+                (max_x + oh_r, max_y + oh_b),
+                (min_x - oh_l, max_y + oh_b),
+            ]
+        else:
+            pts = raw_pts
+
+        ent = ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": roof_layer})
+        attach_xdata(ent, roof.get("tag"), "IfcRoof")
+        ctx.record_pts(roof.get("tag"), pts)
+
+        # Draw ridge line honoring explicit ridge_orientation ("X" or "Y")
+        rtype = str(roof.get("roof_type", "")).upper()
+        if "GABLE" in rtype and len(pts) == 4:
+            ex0, ex1 = min(p[0] for p in pts), max(p[0] for p in pts)
+            ey0, ey1 = min(p[1] for p in pts), max(p[1] for p in pts)
+            orient = str(roof.get("ridge_orientation", "")).upper()
+            if orient == "Y" or (orient != "X" and (ey1 - ey0) >= (ex1 - ex0)):
+                m1 = ((ex0 + ex1) / 2.0, ey0)
+                m2 = ((ex0 + ex1) / 2.0, ey1)
+            else:
+                m1 = (ex0, (ey0 + ey1) / 2.0)
+                m2 = (ex1, (ey0 + ey1) / 2.0)
+            rl = ctx.msp.add_line(m1, m2, dxfattribs={"layer": roof_layer})
+            attach_xdata(rl, roof.get("tag"), "IfcRoof")
+        elif "HIP" in rtype and len(pts) == 4:
+            ex0, ex1 = min(p[0] for p in pts), max(p[0] for p in pts)
+            ey0, ey1 = min(p[1] for p in pts), max(p[1] for p in pts)
+            w, h = ex1 - ex0, ey1 - ey0
+            orient = str(roof.get("ridge_orientation", "")).upper()
+            if orient == "Y" or (orient != "X" and h >= w):
+                inset = w / 2.0
+                r1, r2 = ((ex0 + ex1) / 2.0, ey0 + inset), ((ex0 + ex1) / 2.0, ey1 - inset)
+                hip_lines = [(r1, r2), ((ex0, ey0), r1), ((ex1, ey0), r1), ((ex0, ey1), r2), ((ex1, ey1), r2)]
+            else:
+                inset = h / 2.0
+                r1, r2 = (ex0 + inset, (ey0 + ey1) / 2.0), (ex1 - inset, (ey0 + ey1) / 2.0)
+                hip_lines = [(r1, r2), ((ex0, ey0), r1), ((ex0, ey1), r1), ((ex1, ey0), r2), ((ex1, ey1), r2)]
+            for ha, hb in hip_lines:
+                hl = ctx.msp.add_line(ha, hb, dxfattribs={"layer": roof_layer})
+                attach_xdata(hl, roof.get("tag"), "IfcRoof")
 
 
 def draw_footings(ctx: DxfRenderContext) -> None:
