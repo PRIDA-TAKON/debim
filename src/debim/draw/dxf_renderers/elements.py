@@ -720,10 +720,10 @@ def draw_generic_elements(ctx: DxfRenderContext) -> None:
                 continue
             ifc_cls = str(el.get("class", "IfcRailing" if key == "railings" else "IfcBuildingElementProxy"))
             el_meta = f"{el.get('tag', '')} {el.get('name', '')}".lower()
-            is_kitchen_counter = ifc_cls == "IfcBuildingElementProxy" and any(
+            is_kitchen_counter = ifc_cls in ("IfcBuildingElementProxy", "IfcFurniture") and any(
                 k in el_meta for k in ("counter", "cabinet", "เคาน์เตอร์")
             ) and not any(
-                skip in el_meta for skip in ("ceil", "sleeve", "pipe", "fan", "tile", "mir", "ply", "cov", "ac-")
+                skip in el_meta for skip in ("ceil", "sleeve", "pipe", "fan", "tile", "mir", "ply", "cov", "ac-", "out-")
             )
             if ctx.is_arch_sheet:
                 # Never dump A-GEN proxy clutter (sleeves, ceilings, tiles, fans, AC units) onto arch floor plans
