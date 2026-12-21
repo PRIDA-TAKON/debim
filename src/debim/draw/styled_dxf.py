@@ -585,13 +585,15 @@ def export_ir_to_styled_dxf(
     )
 
     # Render pipeline (clean, ordered, individually replaceable functions)
-    axes_x, axes_y, bubble_h, ext, uniform_br = draw_grids_and_dims(ctx)
+    # Draw roofs AFTER columns so roof WIPEOUT hides columns beneath lower roofs,
+    # and draw grids AFTER roofs so grid lines remain visible over the roof.
     draw_slabs(ctx)
-    draw_roofs(ctx)
     draw_footings(ctx)
     draw_beams(ctx)
     draw_walls(ctx)
     draw_columns(ctx)
+    draw_roofs(ctx)
+    axes_x, axes_y, bubble_h, ext, uniform_br = draw_grids_and_dims(ctx)
     draw_stairs(ctx)
     draw_openings(ctx)
     draw_generic_elements(ctx)

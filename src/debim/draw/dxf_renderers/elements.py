@@ -366,24 +366,51 @@ def draw_roofs(ctx: DxfRenderContext) -> None:
         else:
             pts = raw_pts
 
+        # Draw WIPEOUT behind roof so columns underneath are masked (while grids drawn afterwards stay visible)
+        if is_floor_arch:
+            try:
+                ctx.msp.add_wipeout(pts, dxfattribs={"layer": roof_layer})
+            except Exception:
+                pass
+
         ent = ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": roof_layer})
         attach_xdata(ent, roof.get("tag"), "IfcRoof")
         ctx.record_pts(roof.get("tag"), pts)
 
-        # Draw ridge line honoring explicit ridge_orientation ("X" or "Y")
+        # Draw ridge cap (double-line) + eave gutters + outward SLOPE arrows honoring ridge_orientation
         rtype = str(roof.get("roof_type", "")).upper()
         if "GABLE" in rtype and len(pts) == 4:
             ex0, ex1 = min(p[0] for p in pts), max(p[0] for p in pts)
             ey0, ey1 = min(p[1] for p in pts), max(p[1] for p in pts)
             orient = str(roof.get("ridge_orientation", "")).upper()
-            if orient == "Y" or (orient != "X" and (ey1 - ey0) >= (ex1 - ex0)):
+            ridge_w = 0.20 * ctx.unit_scale   # Standard ridge cap width ~20 cm
+            gutter_w = 0.15 * ctx.unit_scale  # Standard eave gutter width ~15 cm
+            is_y_ridge = orient == "Y" or (orient != "X" and (ey1 - ey0) >= (ex1 - ex0))
+            if is_y_ridge:
                 m1 = ((ex0 + ex1) / 2.0, ey0)
                 m2 = ((ex0 + ex1) / 2.0, ey1)
+                gutters = [
+                    ((ex0 - gutter_w / 2.0, ey0), (ex0 - gutter_w / 2.0, ey1)),
+                    ((ex1 + gutter_w / 2.0, ey0), (ex1 + gutter_w / 2.0, ey1)),
+                ]
             else:
                 m1 = (ex0, (ey0 + ey1) / 2.0)
                 m2 = (ex1, (ey0 + ey1) / 2.0)
-            rl = ctx.msp.add_line(m1, m2, dxfattribs={"layer": roof_layer})
-            attach_xdata(rl, roof.get("tag"), "IfcRoof")
+                gutters = [
+                    ((ex0, ey0 - gutter_w / 2.0), (ex1, ey0 - gutter_w / 2.0)),
+                    ((ex0, ey1 + gutter_w / 2.0), (ex1, ey1 + gutter_w / 2.0)),
+                ]
+            # Double-line ridge cap
+            rq = wall_quad(m1, m2, ridge_w)
+            if rq:
+                rl = ctx.msp.add_lwpolyline(rq, close=True, dxfattribs={"layer": roof_layer})
+                attach_xdata(rl, roof.get("tag"), "IfcRoof")
+            # Eave gutters on both sides
+            for ga, gb in gutters:
+                gq = wall_quad(ga, gb, gutter_w)
+                if gq:
+                    gl = ctx.msp.add_lwpolyline(gq, close=True, dxfattribs={"layer": roof_layer})
+                    attach_xdata(gl, roof.get("tag"), "IfcRoof")
 
             # Slope arrows pointing outward from the ridge to both eaves, labeled "SLOPE"
             pitch_val = roof.get("pitch_deg")
