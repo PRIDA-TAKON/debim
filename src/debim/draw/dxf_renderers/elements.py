@@ -375,10 +375,32 @@ def draw_stairs(ctx: DxfRenderContext) -> None:
     if not ctx.includes_class("IfcStair"):
         return
     stair_layer = ctx.layer_map["stair"]
+    rail_layer = ctx.layer_map.get("railing", stair_layer)
+    rail_thick = 0.05 * ctx.unit_scale
     stair_label_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.8) * 0.85
+
+    # Determine target storey elevation so stairs arriving from the storey below also appear with DN arrow
+    target_elev: float | None = None
+    for st_info in ctx.resolved.get("storeys", []):
+        if st_info.get("id") == ctx.target_storey:
+            target_elev = float(st_info.get("elevation", 0.0) or 0.0)
+            break
+
     for st in ctx.resolved.get("stairs", []):
-        if not ctx.match_storey(st):
+        on_lower = ctx.match_storey(st)
+        st_pos = st.get("position")
+        st_z = float(st_pos[2]) if isinstance(st_pos, (list, tuple)) and len(st_pos) >= 3 else None
+        st_h = float(st.get("height", 0.0) or 0.0)
+        arrives_here = (
+            not on_lower
+            and target_elev is not None
+            and st_z is not None
+            and st_h > 0.5
+            and abs((st_z + st_h) - target_elev) < 0.30
+        )
+        if not on_lower and not arrives_here:
             continue
+
         tag = st.get("tag")
         flights = st.get("flights")
         landing_poly = st.get("landing_polygon")
@@ -387,6 +409,16 @@ def draw_stairs(ctx: DxfRenderContext) -> None:
             lent = ctx.msp.add_lwpolyline(lpts, close=True, dxfattribs={"layer": stair_layer})
             attach_xdata(lent, tag, "IfcStair")
             ctx.record_pts(tag, lpts)
+            # Landing elevation label (e.g. +2.00m) centered on the landing
+            if len(landing_poly[0]) >= 3:
+                land_z = float(landing_poly[0][2])
+                lcx = sum(p[0] for p in lpts) / len(lpts)
+                lcy = sum(p[1] for p in lpts) / len(lpts)
+                lt = ctx.msp.add_text(
+                    f"{land_z:+.2f}m",
+                    dxfattribs={"layer": stair_layer, "style": ctx.ts_name, "height": stair_label_h * 0.90},
+                )
+                lt.set_placement((lcx, lcy), align=TextEntityAlignment.MIDDLE_CENTER)
 
         if isinstance(flights, list) and flights:
             for fi, fl in enumerate(flights):
@@ -412,17 +444,22 @@ def draw_stairs(ctx: DxfRenderContext) -> None:
                         cx, cy = p1[0] + dx * t, p1[1] + dy * t
                         tl = ctx.msp.add_line((cx - nx, cy - ny), (cx + nx, cy + ny), dxfattribs={"layer": stair_layer})
                         attach_xdata(tl, tag, "IfcStair")
-                    al = ctx.msp.add_line(p1, p2, dxfattribs={"layer": stair_layer})
+                    # On upper storey, reverse travel arrow and label last flight "DOWN"
+                    arr_start, arr_end = (p2, p1) if arrives_here else (p1, p2)
+                    aux, auy = (-ux, -uy) if arrives_here else (ux, uy)
+                    al = ctx.msp.add_line(arr_start, arr_end, dxfattribs={"layer": stair_layer})
                     attach_xdata(al, tag, "IfcStair")
                     ah = min(fw * 0.22, 0.18 * ctx.unit_scale)
-                    a_l = (p2[0] - ux * ah - uy * ah * 0.65, p2[1] - uy * ah + ux * ah * 0.65)
-                    a_r = (p2[0] - ux * ah + uy * ah * 0.65, p2[1] - uy * ah - ux * ah * 0.65)
-                    ctx.msp.add_lwpolyline([a_l, p2, a_r], close=False, dxfattribs={"layer": stair_layer})
-                    if fi == 0:
-                        lbl_pt = (p1[0] + ux * (stair_label_h * 1.4), p1[1] + uy * (stair_label_h * 1.4))
-                        ut = ctx.msp.add_text("UP", dxfattribs={"layer": stair_layer, "style": ctx.ts_name, "height": stair_label_h})
+                    a_l = (arr_end[0] - aux * ah - auy * ah * 0.65, arr_end[1] - auy * ah + aux * ah * 0.65)
+                    a_r = (arr_end[0] - aux * ah + auy * ah * 0.65, arr_end[1] - auy * ah - aux * ah * 0.65)
+                    ctx.msp.add_lwpolyline([a_l, arr_end, a_r], close=False, dxfattribs={"layer": stair_layer})
+                    if (not arrives_here and fi == 0) or (arrives_here and fi == len(flights) - 1):
+                        lbl_text = "DOWN" if arrives_here else "UP"
+                        lbl_pt = (arr_start[0] + aux * (stair_label_h * 1.6), arr_start[1] + auy * (stair_label_h * 1.6))
+                        ut = ctx.msp.add_text(lbl_text, dxfattribs={"layer": stair_layer, "style": ctx.ts_name, "height": stair_label_h * 0.85})
                         ut.set_placement(lbl_pt, align=TextEntityAlignment.MIDDLE_CENTER)
 
+            # Handrail rendered as double-line bar (0.05 m thick)
             railing_obj = st.get("railing")
             if isinstance(railing_obj, dict):
                 for seg in railing_obj.get("rails", []) or []:
@@ -430,7 +467,9 @@ def draw_stairs(ctx: DxfRenderContext) -> None:
                         rp1 = (float(seg[0][0]) * ctx.unit_scale, float(seg[0][1]) * ctx.unit_scale)
                         rp2 = (float(seg[1][0]) * ctx.unit_scale, float(seg[1][1]) * ctx.unit_scale)
                         if math.hypot(rp2[0] - rp1[0], rp2[1] - rp1[1]) > 1e-4:
-                            ctx.msp.add_line(rp1, rp2, dxfattribs={"layer": ctx.layer_map.get("railing", stair_layer)})
+                            rq = wall_quad(rp1, rp2, rail_thick)
+                            if rq:
+                                ctx.msp.add_lwpolyline(rq, close=True, dxfattribs={"layer": rail_layer})
             continue
 
         pts_raw = st.get("boundary")
@@ -532,14 +571,17 @@ def draw_generic_elements(ctx: DxfRenderContext) -> None:
             lyr = ctx.layer_map.get(role, ctx.layer_map["proxy"])
             rails = el.get("rails")
             if isinstance(rails, list) and rails:
+                rail_thick = 0.05 * ctx.unit_scale
                 for seg in rails:
                     if isinstance(seg, (list, tuple)) and len(seg) == 2:
                         p1 = (float(seg[0][0]) * ctx.unit_scale, float(seg[0][1]) * ctx.unit_scale)
                         p2 = (float(seg[1][0]) * ctx.unit_scale, float(seg[1][1]) * ctx.unit_scale)
                         if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1e-4:
-                            ent = ctx.msp.add_line(p1, p2, dxfattribs={"layer": lyr})
-                            attach_xdata(ent, el.get("tag"), ifc_cls)
-                            ctx.record_pts(el.get("tag"), [p1, p2])
+                            rq = wall_quad(p1, p2, rail_thick)
+                            if rq:
+                                ent = ctx.msp.add_lwpolyline(rq, close=True, dxfattribs={"layer": lyr})
+                                attach_xdata(ent, el.get("tag"), ifc_cls)
+                                ctx.record_pts(el.get("tag"), rq)
                 continue
             pos = el.get("position")
             if isinstance(el.get("boundary"), list) and len(el["boundary"]) >= 3:
