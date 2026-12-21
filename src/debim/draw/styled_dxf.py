@@ -114,10 +114,7 @@ DEFAULT_DXF_STYLE: Dict[str, Any] = {
         "title_block": {"name": "G-ANNO-TTLB", "color": 7, "linetype": "CONTINUOUS", "lineweight": 25},
         "viewport": {"name": "G-ANNO-VPORT", "color": 8, "linetype": "CONTINUOUS", "lineweight": 13},
     },
-    "hatches": {
-        "IfcColumn": {"pattern": "SOLID", "scale": 1.0, "color": 8},
-        "IfcWall": {"pattern": "ANSI31", "scale": 20.0, "color": 8},
-    },
+    "hatches": {},  # Opt-in via dxf_style.yaml (clean lineweight + finish callouts by default)
     "blocks": {
         "library_dxf": None,
         "IfcDoor": "DOOR_900",
@@ -291,6 +288,60 @@ def _point_to_segment_dist(
     t = max(0.0, min(1.0, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / seg_sq))
     proj_x, proj_y = a[0] + t * dx, a[1] + t * dy
     return math.hypot(pt[0] - proj_x, pt[1] - proj_y)
+
+
+def _point_in_polygon(pt: Tuple[float, float], poly: List[Tuple[float, float]]) -> bool:
+    if len(poly) < 3:
+        return False
+    x, y = pt
+    inside = False
+    n = len(poly)
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def _space_category(name_and_tag: str) -> str:
+    s = name_and_tag.lower()
+    if any(k in s for k in ("bath", "toilet", "wc", "restroom", "ห้องน้ำ")):
+        return "bath"
+    if any(k in s for k in ("park", "car", "garage", "จอดรถ")):
+        return "parking"
+    if any(k in s for k in ("porch", "yard", "terrace", "balcony", "deck", "เฉลียง", "ลานซักล้าง", "ระเบียง")):
+        return "exterior"
+    return "interior"
+
+
+def _default_floor_finish_code(sp: Dict[str, Any]) -> str:
+    explicit = sp.get("floor_finish") or sp.get("floor_material")
+    if explicit:
+        return str(explicit)
+    cat = _space_category(f"{sp.get('name', '')} {sp.get('tag', '')}")
+    if cat == "parking":
+        return "F2"
+    if cat == "bath":
+        return "F3"
+    return "F1"
+
+
+def _classify_wall_face_finish(
+    pt: Tuple[float, float],
+    space_polys: List[Tuple[str, List[Tuple[float, float]]]],
+) -> str:
+    """Return '1' (ext painted), '2' (int painted), or '3' (bath wall tile)."""
+    for cat, poly in space_polys:
+        if _point_in_polygon(pt, poly):
+            if cat == "bath":
+                return "3"
+            if cat in ("parking", "exterior"):
+                return "1"
+            return "2"
+    return "1"
 
 
 def _polygon_centroid(pts: List[Tuple[float, float]]) -> Tuple[float, float]:
@@ -957,16 +1008,45 @@ def export_ir_to_styled_dxf(
             "dimdsep": ord("."),
         }
         if len(xs) >= 2:
+            # Tier 1: bay-to-bay (grid-to-grid) dimensions
+            tier1_y = min_y - ext * 1.15
+            if len(xs) >= 3:
+                for i in range(len(xs) - 1):
+                    xa, xb = xs[i] * unit_scale, xs[i + 1] * unit_scale
+                    if abs(xb - xa) > 1e-6:
+                        msp.add_linear_dim(
+                            base=(xa, tier1_y),
+                            p1=(xa, min_y),
+                            p2=(xb, min_y),
+                            override=dim_override,
+                            dxfattribs={"layer": dim_layer},
+                        ).render()
+            # Tier 2: overall dimension
             msp.add_linear_dim(
-                base=(min_x, min_y - ext * 1.6),
+                base=(min_x, min_y - ext * 1.85),
                 p1=(min_x, min_y),
                 p2=(max_x, min_y),
                 override=dim_override,
                 dxfattribs={"layer": dim_layer},
             ).render()
         if len(ys) >= 2:
+            # Tier 1: bay-to-bay (grid-to-grid) dimensions
+            tier1_x = max_x + ext * 1.15
+            if len(ys) >= 3:
+                for i in range(len(ys) - 1):
+                    ya, yb = ys[i] * unit_scale, ys[i + 1] * unit_scale
+                    if abs(yb - ya) > 1e-6:
+                        msp.add_linear_dim(
+                            base=(tier1_x, ya),
+                            p1=(max_x, ya),
+                            p2=(max_x, yb),
+                            angle=90,
+                            override=dim_override,
+                            dxfattribs={"layer": dim_layer},
+                        ).render()
+            # Tier 2: overall dimension
             msp.add_linear_dim(
-                base=(max_x + ext * 1.6, min_y),
+                base=(max_x + ext * 1.85, min_y),
                 p1=(max_x, min_y),
                 p2=(max_x, max_y),
                 angle=90,
@@ -1159,6 +1239,14 @@ def export_ir_to_styled_dxf(
 
     # 9. Openings (IfcDoor / IfcWindow via per-element dxf_block, class block, or schematic symbol)
     opening_layer = layer_map["opening"]
+    is_arch_sheet = str(sheet_spec.get("discipline", "")).upper() == "A" or (str(sheet or "").upper().startswith("A-"))
+    label_layer = layer_map["room_label"]
+    label_h = _annot_height("room_label_paper_mm", "room_label_height", 2.0)
+    tag_h = _annot_height("dim_text_paper_mm", "dim_text_height", 1.8) * 0.85
+    opening_points: List[Tuple[float, float]] = []
+    door_idx = 0
+    win_idx = 0
+
     for op in resolved.get("openings", []):
         if not _match_storey(op):
             continue
@@ -1185,6 +1273,24 @@ def export_ir_to_styled_dxf(
         ow = float(op.get("width", 0.9)) * unit_scale
         oth = float(op.get("thickness", 0.15)) * unit_scale
         _emit_opening_symbol(op, mx, my, ow, oth, ang, opening_layer, ifc_cls)
+        opening_points.append((mx, my))
+
+        # Door & Window tag bubble on architectural plans (e.g. D1, W1)
+        if is_arch_sheet:
+            if ifc_cls == "IfcDoor":
+                door_idx += 1
+                short_code = str(op.get("code") or f"D{door_idx}")
+            else:
+                win_idx += 1
+                short_code = str(op.get("code") or f"W{win_idx}")
+            rad = math.radians(ang)
+            nx, ny = -math.sin(rad), math.cos(rad)
+            offset_d = oth / 2.0 + tag_h * 1.45
+            tx, ty = mx - nx * offset_d, my - ny * offset_d
+            tr = max(tag_h * 1.05, tag_h * 0.42 * len(short_code) + tag_h * 0.30)
+            msp.add_circle((tx, ty), tr, dxfattribs={"layer": label_layer})
+            tt = msp.add_text(short_code, dxfattribs={"layer": label_layer, "style": ts_name, "height": tag_h})
+            tt.set_placement((tx, ty), align=TextEntityAlignment.MIDDLE_CENTER)
 
     # 10. Generic / Additional Archetypes (IfcMember, IfcRailing, IfcCurtainWall, IfcFurniture, MEP, Proxy)
     for key in ("members", "railings", "curtain_walls", "coverings", "ramps", "furniture", "sanitary", "mep", "proxies", "generic"):
@@ -1218,26 +1324,26 @@ def export_ir_to_styled_dxf(
                 _emit_block_or_rect(el, cx, cy, w, d, rot, lyr, ifc_cls)
 
     # 11. Room Labels (Spaces) — annotative scale-linked height, concise name + level (+ finishes on Arch plans)
-    label_layer = layer_map["room_label"]
-    label_h = _annot_height("room_label_paper_mm", "room_label_height", 2.0)
-    is_arch_sheet = str(sheet_spec.get("discipline", "")).upper() == "A" or (str(sheet or "").upper().startswith("A-"))
     base_storey_elev = 0.0
     for st_info in storeys:
         if st_info.get("id") == target_storey:
             base_storey_elev = float(st_info.get("elevation", 0.0) or 0.0)
             break
 
+    space_polys_for_walls: List[Tuple[str, List[Tuple[float, float]]]] = []
     if _should_include_class("IfcSpace", include_classes, exclude_classes):
         for sp in resolved.get("spaces", []):
             if not _match_storey(sp):
                 continue
             pts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in sp.get("boundary", [])]
+            if len(pts) >= 3:
+                space_polys_for_walls.append((_space_category(f"{sp.get('name', '')} {sp.get('tag', '')}"), pts))
             cx, cy = _polygon_centroid(pts)
             room_w = (max(p[0] for p in pts) - min(p[0] for p in pts)) if pts else 0.0
             wrap_w = max(room_w * 0.85, label_h * 4.0) if room_w > 0 else 0.0
 
             raw_name = str(sp.get("name", sp.get("tag", "Room")))
-            # Strip embedded dimensions/level noise inside parentheses, e.g. "(รับแขก 3.5x3.0)" or "(ลานซักล้าง 6.0x3.0, +0.45m)"
+            # Strip embedded dimensions/level noise inside parentheses
             level_match = re.search(r"([+-]\d+(?:\.\d+)?)\s*m", raw_name)
             elev_val = float(level_match.group(1)) if level_match else (base_storey_elev + float(sp.get("drop_elevation", 0.0) or 0.0))
             clean_name = re.sub(r"\s*\([^)]*\)", "", raw_name).strip() or raw_name
@@ -1245,15 +1351,12 @@ def export_ir_to_styled_dxf(
 
             lines = [clean_name, level_str]
             if is_arch_sheet:
-                floor_code = sp.get("floor_finish") or sp.get("floor_material")
+                floor_code = _default_floor_finish_code(sp)
                 ceil_code = sp.get("ceiling_finish") or sp.get("ceiling_material")
-                if floor_code or ceil_code:
-                    parts = []
-                    if floor_code:
-                        parts.append(f"F:{floor_code}")
-                    if ceil_code:
-                        parts.append(f"C:{ceil_code}")
-                    lines.append(" / ".join(parts))
+                parts = [f"F:{floor_code}"]
+                if ceil_code:
+                    parts.append(f"C:{ceil_code}")
+                lines.append(" / ".join(parts))
 
             text = "\\P".join(lines)
             mt_attribs: Dict[str, Any] = {"layer": label_layer, "style": ts_name, "char_height": label_h}
@@ -1263,6 +1366,192 @@ def export_ir_to_styled_dxf(
             mt.set_location((cx, cy), attachment_point=5)  # MIDDLE_CENTER
             _attach_xdata(mt, sp.get("tag"), "IfcSpace")
             _record_pts(sp.get("tag"), pts or [(cx, cy)], is_space=True)
+
+    # 11b. Wall finish triangle callouts on BOTH faces (Arch sheets only)
+    # 1 = อิฐมวลเบาฉาบปูนทาสีภายนอก, 2 = ฉาบปูนทาสีภายใน, 3 = ปูกระเบื้องผนัง (ห้องน้ำ)
+    if is_arch_sheet and _should_include_class("IfcWall", include_classes, exclude_classes):
+        tri_h = tag_h * 2.10
+        tri_half_base = tri_h * 0.72
+        min_wall_len = 1.2 * unit_scale
+        all_storey_walls = [w for w in resolved.get("walls", []) if _match_storey(w)]
+        all_wall_segs: List[Tuple[Tuple[float, float], Tuple[float, float]]] = [
+            (
+                (float(w["start"][0]) * unit_scale, float(w["start"][1]) * unit_scale),
+                (float(w["end"][0]) * unit_scale, float(w["end"][1]) * unit_scale),
+            )
+            for w in all_storey_walls
+        ]
+        col_pts: List[Tuple[float, float]] = [
+            (float(c["x"]) * unit_scale, float(c["y"]) * unit_scale)
+            for c in resolved.get("columns", [])
+            if _match_storey(c) and "x" in c and "y" in c
+        ]
+
+        for w_idx, wall in enumerate(all_storey_walls):
+            p1, p2 = all_wall_segs[w_idx]
+            dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+            wlen = math.hypot(dx, dy)
+            if wlen < min_wall_len:
+                continue
+            ux, uy = dx / wlen, dy / wlen
+            nx, ny = -uy, ux
+            thick = float(wall.get("thickness", 0.15)) * unit_scale
+            # Pick a point along the wall clear of openings, intersecting walls, and columns
+            chosen: Optional[Tuple[float, float]] = None
+            for frac in (0.5, 0.25, 0.75, 0.35, 0.65, 0.20, 0.80, 0.15, 0.85):
+                cand = (p1[0] + dx * frac, p1[1] + dy * frac)
+                clear_open = all(math.hypot(cand[0] - ox, cand[1] - oy) > 0.75 * unit_scale for ox, oy in opening_points)
+                clear_cols = all(math.hypot(cand[0] - cx, cand[1] - cy) > 0.55 * unit_scale for cx, cy in col_pts)
+                clear_walls = all(
+                    j == w_idx or _point_to_segment_dist(cand, oa, ob) > 0.55 * unit_scale
+                    for j, (oa, ob) in enumerate(all_wall_segs)
+                )
+                if clear_open and clear_cols and clear_walls:
+                    chosen = cand
+                    break
+            if chosen is None:
+                logger.warning(
+                    "WARN [W_CALLOUT_COLLISION] Wall %s: no clear space for finish triangle callout; please place manually.",
+                    wall.get("tag", "?"),
+                )
+                continue
+
+            for side in (1.0, -1.0):
+                face_pt = (chosen[0] + nx * side * (thick / 2.0), chosen[1] + ny * side * (thick / 2.0))
+                probe_pt = (chosen[0] + nx * side * (thick / 2.0 + 0.35 * unit_scale),
+                            chosen[1] + ny * side * (thick / 2.0 + 0.35 * unit_scale))
+                code = _classify_wall_face_finish(probe_pt, space_polys_for_walls)
+                base_cx = face_pt[0] + nx * side * tri_h
+                base_cy = face_pt[1] + ny * side * tri_h
+                tri_pts = [
+                    face_pt,
+                    (base_cx + ux * tri_half_base, base_cy + uy * tri_half_base),
+                    (base_cx - ux * tri_half_base, base_cy - uy * tri_half_base),
+                ]
+                msp.add_lwpolyline(tri_pts, close=True, dxfattribs={"layer": label_layer})
+                # Number centered INSIDE the triangle centroid (2/3 from tip toward base)
+                tcx = face_pt[0] + nx * side * (tri_h * 0.66)
+                tcy = face_pt[1] + ny * side * (tri_h * 0.66)
+                tt = msp.add_text(code, dxfattribs={"layer": label_layer, "style": ts_name, "height": tag_h * 0.80})
+                tt.set_placement((tcx, tcy), align=TextEntityAlignment.MIDDLE_CENTER)
+
+        # 11c. Standard North Arrow block + Combined 4-Way Elevation Key block (bottom-right)
+        #      and Section Cut Lines A-A / B-B (circles touching exact line ends, clear of grids & dims)
+        if axes_x and axes_y:
+            gx_min = min(float(v) for v in axes_x.values()) * unit_scale
+            gx_max = max(float(v) for v in axes_x.values()) * unit_scale
+            gy_min = min(float(v) for v in axes_y.values()) * unit_scale
+            gy_max = max(float(v) for v in axes_y.values()) * unit_scale
+            g_cx = (gx_min + gx_max) / 2.0
+            g_cy = (gy_min + gy_max) / 2.0
+
+            # Reusable North Arrow block (placed bottom-right)
+            na_name = "DEBIM_NORTH_ARROW"
+            if na_name not in doc.blocks:
+                nb = doc.blocks.new(na_name)
+                r = 0.65 * unit_scale
+                nb.add_circle((0.0, 0.0), r, dxfattribs={"layer": label_layer})
+                nb.add_lwpolyline([(0.0, r), (-r * 0.32, -r * 0.25), (0.0, -r * 0.05), (r * 0.32, -r * 0.25)], close=True, dxfattribs={"layer": label_layer})
+                nh = nb.add_hatch(color=7, dxfattribs={"layer": label_layer})
+                nh.paths.add_polyline_path([(0.0, r), (0.0, -r * 0.05), (r * 0.32, -r * 0.25)], is_closed=True)
+                nh.set_solid_fill()
+                nt = nb.add_text("N", dxfattribs={"layer": label_layer, "style": ts_name, "height": bubble_h * 1.1})
+                nt.set_placement((0.0, r + bubble_h * 0.75), align=TextEntityAlignment.MIDDLE_CENTER)
+            key_x = gx_max + 6.4 * unit_scale
+            key_y = gy_min + 0.6 * unit_scale
+            msp.add_blockref(na_name, (key_x, key_y), dxfattribs={"layer": label_layer})
+
+            # Combined 4-way Elevation Key block next to North Arrow (X-cross square with circles centered on each edge, tangent to X)
+            ek_name = "DEBIM_ELEV_KEY"
+            if ek_name not in doc.blocks:
+                eb = doc.blocks.new(ek_name)
+                elev_r = max(bubble_h * 1.20, 0.40 * unit_scale)
+                box_h = elev_r * math.sqrt(2.0)  # Makes circles tangent to the X diagonals with horizontal divider on top/bottom edges
+                spread = box_h
+                # Center square with X diagonals (trimmed outside circles only visually; full diagonals sit tangent to all 4 circles)
+                eb.add_lwpolyline(
+                    [(-box_h, -box_h), (box_h, -box_h), (box_h, box_h), (-box_h, box_h)],
+                    close=True,
+                    dxfattribs={"layer": label_layer},
+                )
+                eb.add_line((-box_h, -box_h), (box_h, box_h), dxfattribs={"layer": label_layer})
+                eb.add_line((-box_h, box_h), (box_h, -box_h), dxfattribs={"layer": label_layer})
+
+                def _eb_mark(ex: float, ey: float, code: str, ref_sheet: str) -> None:
+                    try:
+                        eb.add_wipeout(
+                            [(ex + elev_r * math.cos(math.radians(a)), ey + elev_r * math.sin(math.radians(a))) for a in range(0, 360, 15)],
+                            dxfattribs={"layer": label_layer},
+                        )
+                    except Exception:
+                        pass
+                    eb.add_circle((ex, ey), elev_r, dxfattribs={"layer": label_layer})
+                    eb.add_line((ex - elev_r, ey), (ex + elev_r, ey), dxfattribs={"layer": label_layer})
+                    t_top = eb.add_text(code, dxfattribs={"layer": label_layer, "style": ts_name, "height": tag_h * 0.90})
+                    t_top.set_placement((ex, ey + elev_r * 0.42), align=TextEntityAlignment.MIDDLE_CENTER)
+                    t_bot = eb.add_text(ref_sheet, dxfattribs={"layer": label_layer, "style": ts_name, "height": tag_h * 0.68})
+                    t_bot.set_placement((ex, ey - elev_r * 0.42), align=TextEntityAlignment.MIDDLE_CENTER)
+
+                _eb_mark(0.0, -spread, "1", "A-201")
+                _eb_mark(spread, 0.0, "2", "A-202")
+                _eb_mark(0.0, spread, "3", "A-203")
+                _eb_mark(-spread, 0.0, "4", "A-204")
+
+            msp.add_blockref(ek_name, (key_x + 3.2 * unit_scale, key_y), dxfattribs={"layer": label_layer})
+
+            # Section cut lines A-A (horizontal) and B-B (vertical):
+            # Cut line connects cleanly from the tips of the perpendicular look-direction ticks (90° L-corner)
+            def _add_section_line(
+                s_p1: Tuple[float, float],
+                s_p2: Tuple[float, float],
+                label: str,
+                ref_sheet: str,
+                look_dir: Tuple[float, float],
+            ) -> None:
+                # Draw the actual cut line along s_p1 -> s_p2
+                msp.add_line(s_p1, s_p2, dxfattribs={"layer": grid_layer, "linetype": "CENTER"})
+                sr = max(bubble_h * 1.15, 0.38 * unit_scale)
+                tick_len = sr * 0.70
+                lx, ly = look_dir
+                # Circle sits behind the cut line (opposite look_dir); tick connects circle rim to cut line end
+                for pt in (s_p1, s_p2):
+                    rim_pt = (pt[0] - lx * tick_len, pt[1] - ly * tick_len)
+                    cx = rim_pt[0] - lx * sr
+                    cy = rim_pt[1] - ly * sr
+                    # Short solid tick from circle rim to exact cut line endpoint
+                    msp.add_line(rim_pt, pt, dxfattribs={"layer": label_layer})
+                    msp.add_circle((cx, cy), sr, dxfattribs={"layer": label_layer})
+                    msp.add_line((cx - sr, cy), (cx + sr, cy), dxfattribs={"layer": label_layer})
+                    tl = msp.add_text(label, dxfattribs={"layer": label_layer, "style": ts_name, "height": tag_h * 0.90})
+                    tl.set_placement((cx, cy + sr * 0.42), align=TextEntityAlignment.MIDDLE_CENTER)
+                    tr_s = msp.add_text(ref_sheet, dxfattribs={"layer": label_layer, "style": ts_name, "height": tag_h * 0.65})
+                    tr_s.set_placement((cx, cy - sr * 0.42), align=TextEntityAlignment.MIDDLE_CENTER)
+
+            sec_clear = 0.85 * unit_scale
+            sec_x1 = gx_min - ext - uniform_br * 2.0 - sec_clear
+            sec_x2 = gx_max + ext * 1.85 + sec_clear
+            sec_y1 = gy_min - ext * 1.85 - sec_clear
+            sec_y2 = gy_max + ext + uniform_br * 2.0 + sec_clear
+            _add_section_line((sec_x1, g_cy), (sec_x2, g_cy), "A", "A-301", (0.0, 1.0))
+            _add_section_line((g_cx, sec_y1), (g_cx, sec_y2), "B", "A-302", (1.0, 0.0))
+
+            # Compact Finish Legend placed cleanly to the right of the plan dimensions
+            lx = gx_max + 4.8 * unit_scale
+            ly = gy_max - 1.0 * unit_scale
+            legend_lines = [
+                "FINISH LEGEND (สัญลักษณ์ผิว)",
+                "F1 : พื้นปูกระเบื้องแกรนิตโต 60x60 cm",
+                "F2 : พื้นผิวคอนกรีตขัดหยาบ (จอดรถ)",
+                "F3 : พื้นกระเบื้องกันลื่น (ห้องน้ำ)",
+                "▲1 : อิฐมวลเบาฉาบปูนทาสีภายนอก",
+                "▲2 : อิฐมวลเบาฉาบปูนทาสีภายใน",
+                "▲3 : อิฐมวลเบาปูกระเบื้องผนัง (ห้องน้ำ)",
+            ]
+            mt_leg = msp.add_mtext(
+                "\\P".join(legend_lines),
+                dxfattribs={"layer": label_layer, "style": ts_name, "char_height": tag_h, "width": 7.5 * unit_scale},
+            )
+            mt_leg.set_location((lx, ly), attachment_point=1)  # TOP_LEFT
 
     # 12. Paper Space VIEWPORT + Title Block + Overflow check (when sheet is specified or paper layout configured)
     if sheet or (cfg.get("paper") and (style is not None)):
