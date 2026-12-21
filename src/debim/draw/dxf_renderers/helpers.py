@@ -1,0 +1,278 @@
+"""Shared geometry, XDATA, layer, and context helpers for DXF renderers."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+
+import ezdxf
+
+DEBIM_APPID = "DEBIM"
+
+
+@dataclass
+class DxfRenderContext:
+    """Shared state passed across modular DXF element and annotation renderers."""
+
+    doc: ezdxf.document.Drawing
+    msp: Any
+    resolved: Dict[str, Any]
+    cfg: Dict[str, Any]
+    layer_map: Dict[str, str]
+    blocks_cfg: Dict[str, Any]
+    ts_cfg: Dict[str, Any]
+    ts_name: str
+    unit_scale: float
+    dimdec: int
+    effective_scale_den: float
+    target_storey: Optional[str]
+    sheet: Optional[str]
+    sheet_spec: Dict[str, Any]
+    is_arch_sheet: bool
+    include_classes: Optional[Set[str]]
+    exclude_classes: Optional[Set[str]]
+    content_bbox: Optional[Tuple[float, float, float, float]] = None
+    tag_bboxes: Dict[str, Tuple[float, float, float, float]] = field(default_factory=dict)
+    space_bboxes: Dict[str, Tuple[float, float, float, float]] = field(default_factory=dict)
+    wall_midpoints: Dict[str, Tuple[float, float, float]] = field(default_factory=dict)
+    opening_points: List[Tuple[float, float]] = field(default_factory=list)
+    space_polys_for_walls: List[Tuple[str, List[Tuple[float, float]]]] = field(default_factory=list)
+
+    @property
+    def mm_to_model(self) -> float:
+        return self.unit_scale / 1000.0
+
+    def match_storey(self, el: Dict[str, Any]) -> bool:
+        return self.target_storey is None or el.get("storey") is None or el.get("storey") == self.target_storey
+
+    def includes_class(self, ifc_class: str) -> bool:
+        return should_include_class(ifc_class, self.include_classes, self.exclude_classes)
+
+    def annot_height(self, paper_key: str, legacy_key: str, default_paper_mm: float) -> float:
+        if paper_key in self.ts_cfg:
+            return float(self.ts_cfg[paper_key]) * self.effective_scale_den * self.mm_to_model
+        if legacy_key in self.ts_cfg:
+            return float(self.ts_cfg[legacy_key]) * (self.effective_scale_den / 100.0) * self.mm_to_model
+        return default_paper_mm * self.effective_scale_den * self.mm_to_model
+
+    def bubble_radius(self, label_str: str, bubble_h: float) -> float:
+        return max(bubble_h * 1.15, bubble_h * (0.38 * len(label_str) + 0.40))
+
+    def record_pts(
+        self,
+        tag: Optional[str],
+        pts: Iterable[Tuple[float, float]],
+        is_space: bool = False,
+    ) -> None:
+        pts_list = list(pts)
+        if not pts_list:
+            return
+        self.content_bbox = update_bbox(self.content_bbox, pts_list)
+        if tag:
+            self.tag_bboxes[tag] = update_bbox(self.tag_bboxes.get(tag), pts_list)  # type: ignore[assignment]
+            if is_space:
+                self.space_bboxes[tag] = update_bbox(self.space_bboxes.get(tag), pts_list)  # type: ignore[assignment]
+
+
+def ensure_linetypes(doc: ezdxf.document.Drawing) -> None:
+    if "DASHED" not in doc.linetypes:
+        doc.linetypes.add("DASHED", pattern=[0.6, 0.4, -0.2], description="Dashed __ __ __")
+    if "CENTER" not in doc.linetypes:
+        doc.linetypes.add("CENTER", pattern=[1.2, 0.8, -0.15, 0.1, -0.15], description="Center ____ _ ____")
+
+
+def ensure_appid(doc: ezdxf.document.Drawing, appid: str = DEBIM_APPID) -> None:
+    if appid not in doc.appids:
+        doc.appids.add(appid)
+
+
+def attach_xdata(entity: Any, tag: Optional[str], ifc_class: Optional[str] = None) -> None:
+    if not tag and not ifc_class:
+        return
+    pairs: List[Tuple[int, str]] = []
+    if tag:
+        pairs.append((1000, f"tag={tag}"))
+    if ifc_class:
+        pairs.append((1000, f"class={ifc_class}"))
+    try:
+        entity.set_xdata(DEBIM_APPID, pairs)
+    except Exception:
+        pass
+
+
+def should_include_class(
+    ifc_class: str,
+    include_classes: Optional[Set[str]],
+    exclude_classes: Optional[Set[str]],
+) -> bool:
+    if exclude_classes and ifc_class in exclude_classes:
+        return False
+    if include_classes is not None:
+        return ifc_class in include_classes
+    return True
+
+
+def rotated_rect(cx: float, cy: float, w: float, d: float, deg: float) -> List[Tuple[float, float]]:
+    rad = math.radians(deg)
+    cos_a, sin_a = math.cos(rad), math.sin(rad)
+    hw, hd = w / 2.0, d / 2.0
+    corners = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+    return [(cx + x * cos_a - y * sin_a, cy + x * sin_a + y * cos_a) for x, y in corners]
+
+
+def wall_quad(
+    p1: Tuple[float, float],
+    p2: Tuple[float, float],
+    thickness: float,
+    extend: float = 0.0,
+    extend_start: Optional[float] = None,
+    extend_end: Optional[float] = None,
+) -> List[Tuple[float, float]]:
+    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+    length = math.hypot(dx, dy)
+    if length < 1e-9:
+        return []
+    ux, uy = dx / length, dy / length
+    nx, ny = -uy * (thickness / 2.0), ux * (thickness / 2.0)
+    e1 = extend if extend_start is None else extend_start
+    e2 = extend if extend_end is None else extend_end
+    sp1 = (p1[0] - ux * e1, p1[1] - uy * e1)
+    sp2 = (p2[0] + ux * e2, p2[1] + uy * e2)
+    return [
+        (sp1[0] + nx, sp1[1] + ny),
+        (sp2[0] + nx, sp2[1] + ny),
+        (sp2[0] - nx, sp2[1] - ny),
+        (sp1[0] - nx, sp1[1] - ny),
+    ]
+
+
+def point_to_segment_dist(
+    pt: Tuple[float, float],
+    a: Tuple[float, float],
+    b: Tuple[float, float],
+) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    seg_sq = dx * dx + dy * dy
+    if seg_sq < 1e-12:
+        return math.hypot(pt[0] - a[0], pt[1] - a[1])
+    t = max(0.0, min(1.0, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / seg_sq))
+    proj_x, proj_y = a[0] + t * dx, a[1] + t * dy
+    return math.hypot(pt[0] - proj_x, pt[1] - proj_y)
+
+
+def point_in_polygon(pt: Tuple[float, float], poly: List[Tuple[float, float]]) -> bool:
+    if len(poly) < 3:
+        return False
+    x, y = pt
+    inside = False
+    n = len(poly)
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def space_category(name_and_tag: str) -> str:
+    s = name_and_tag.lower()
+    if any(k in s for k in ("bath", "toilet", "wc", "restroom", "ห้องน้ำ")):
+        return "bath"
+    if any(k in s for k in ("park", "car", "garage", "จอดรถ")):
+        return "parking"
+    if any(k in s for k in ("porch", "yard", "terrace", "balcony", "deck", "เฉลียง", "ลานซักล้าง", "ระเบียง")):
+        return "exterior"
+    return "interior"
+
+
+def default_floor_finish_code(sp: Dict[str, Any]) -> str:
+    explicit = sp.get("floor_finish") or sp.get("floor_material")
+    if explicit:
+        return str(explicit)
+    cat = space_category(f"{sp.get('name', '')} {sp.get('tag', '')}")
+    if cat == "parking":
+        return "F2"
+    if cat == "bath":
+        return "F3"
+    return "F1"
+
+
+def classify_wall_face_finish(
+    pt: Tuple[float, float],
+    space_polys: List[Tuple[str, List[Tuple[float, float]]]],
+) -> str:
+    """Return '1' (ext painted), '2' (int painted), or '3' (bath wall tile)."""
+    for cat, poly in space_polys:
+        if point_in_polygon(pt, poly):
+            if cat == "bath":
+                return "3"
+            if cat in ("parking", "exterior"):
+                return "1"
+            return "2"
+    return "1"
+
+
+def polygon_centroid(pts: List[Tuple[float, float]]) -> Tuple[float, float]:
+    if not pts:
+        return (0.0, 0.0)
+    return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+
+
+def update_bbox(
+    bbox: Optional[Tuple[float, float, float, float]],
+    pts: Iterable[Tuple[float, float]],
+) -> Optional[Tuple[float, float, float, float]]:
+    min_x, min_y, max_x, max_y = bbox if bbox else (math.inf, math.inf, -math.inf, -math.inf)
+    found = bbox is not None
+    for x, y in pts:
+        if math.isfinite(x) and math.isfinite(y):
+            found = True
+            if x < min_x:
+                min_x = x
+            if y < min_y:
+                min_y = y
+            if x > max_x:
+                max_x = x
+            if y > max_y:
+                max_y = y
+    return (min_x, min_y, max_x, max_y) if found else None
+
+
+def layer_role_for_class(ifc_class: str) -> str:
+    c = (ifc_class or "").lower()
+    if "column" in c:
+        return "column_cut"
+    if "beam" in c:
+        return "beam_above"
+    if "wall" in c:
+        return "curtain_wall" if "curtain" in c else "wall_cut"
+    if "slab" in c or "covering" in c:
+        return "slab_outline"
+    if "roof" in c:
+        return "roof"
+    if "footing" in c or "pile" in c:
+        return "footing"
+    if "stair" in c or "ramp" in c:
+        return "stair"
+    if "railing" in c:
+        return "railing"
+    if "door" in c or "window" in c:
+        return "opening"
+    if "member" in c or "plate" in c:
+        return "member"
+    if "furniture" in c:
+        return "furniture"
+    if "sanitary" in c or "waste" in c or "tank" in c:
+        return "sanitary"
+    if any(k in c for k in ("pipe", "valve", "pump")):
+        return "mep_pipe"
+    if any(k in c for k in ("duct", "fan", "air", "chiller", "coil", "damper", "diffuser")):
+        return "hvac"
+    if any(k in c for k in ("light", "lamp", "switch", "outlet", "cable", "electric", "alarm", "sensor", "panel")):
+        return "electrical"
+    if any(k in c for k in ("tree", "plant", "landscape", "shrub")):
+        return "landscape"
+    return "proxy"

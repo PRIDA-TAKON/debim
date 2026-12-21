@@ -1,0 +1,525 @@
+"""Per-class 2D DXF element renderers (slabs, walls, columns, stairs, openings, sanitary, generic)."""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, Dict, List, Tuple
+
+from ezdxf.enums import TextEntityAlignment
+
+from debim.draw.dxf_renderers.helpers import (
+    DxfRenderContext,
+    attach_xdata,
+    layer_role_for_class,
+    point_to_segment_dist,
+    rotated_rect,
+    wall_quad,
+)
+
+
+def emit_block_or_rect(
+    ctx: DxfRenderContext,
+    el: Dict[str, Any],
+    cx: float,
+    cy: float,
+    w: float,
+    d: float,
+    rot: float,
+    layer: str,
+    ifc_class: str,
+) -> None:
+    tag = el.get("tag")
+    blk_name = el.get("dxf_block") or ctx.blocks_cfg.get(ifc_class)
+    if blk_name and blk_name in ctx.doc.blocks:
+        ent = ctx.msp.add_blockref(blk_name, (cx, cy), dxfattribs={"layer": layer, "rotation": rot})
+        attach_xdata(ent, tag, ifc_class)
+        ctx.record_pts(tag, rotated_rect(cx, cy, max(w, 0.2 * ctx.unit_scale), max(d, 0.2 * ctx.unit_scale), rot))
+    else:
+        rect = rotated_rect(cx, cy, max(w, 0.1 * ctx.unit_scale), max(d, 0.1 * ctx.unit_scale), rot)
+        ent = ctx.msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": layer})
+        attach_xdata(ent, tag, ifc_class)
+        ctx.record_pts(tag, rect)
+
+
+def emit_opening_symbol(
+    ctx: DxfRenderContext,
+    el: Dict[str, Any],
+    cx: float,
+    cy: float,
+    ow: float,
+    thick: float,
+    ang_deg: float,
+    layer: str,
+    ifc_class: str,
+) -> None:
+    tag = el.get("tag")
+    use_wipeout = bool(ctx.blocks_cfg.get("openings_wipeout", True))
+    blk_name = el.get("dxf_block") or ctx.blocks_cfg.get(ifc_class)
+    if blk_name and blk_name in ctx.doc.blocks:
+        ent = ctx.msp.add_blockref(blk_name, (cx, cy), dxfattribs={"layer": layer, "rotation": ang_deg})
+        attach_xdata(ent, tag, ifc_class)
+        ctx.record_pts(tag, rotated_rect(cx, cy, max(ow, 0.2 * ctx.unit_scale), max(thick, 0.15 * ctx.unit_scale), ang_deg))
+        return
+
+    op_type = str(el.get("operation_type") or "SINGLE_SWING_LEFT").upper()
+    leaf_thick = float(el.get("leaf_thickness", 0.05)) * ctx.unit_scale
+    safe_tag = re.sub(r"[^A-Za-z0-9_]+", "_", str(tag or f"{ifc_class}_{int(round(ow))}"))
+    local_blk_name = f"DEBIM_{safe_tag}"
+    if local_blk_name in ctx.doc.blocks:
+        blk = ctx.doc.blocks.get(local_blk_name)
+    else:
+        blk = ctx.doc.blocks.new(name=local_blk_name)
+        hw = ow / 2.0
+        ht = thick / 2.0
+        mask_pad = max(thick * 0.08, 0.005 * ctx.unit_scale)
+        mask_rect = [(-hw, -(ht + mask_pad)), (hw, -(ht + mask_pad)), (hw, ht + mask_pad), (-hw, ht + mask_pad)]
+        if use_wipeout:
+            try:
+                blk.add_wipeout(mask_rect, dxfattribs={"layer": layer})
+            except Exception:
+                pass
+        blk.add_lwpolyline([(-hw, -ht), (hw, -ht), (hw, ht), (-hw, ht)], close=True, dxfattribs={"layer": layer})
+
+        if ifc_class == "IfcDoor":
+            def _add_local_leaf(hx: float, leaf_w: float, is_right: bool) -> None:
+                inward = -1.0 if is_right else 1.0
+                blk.add_lwpolyline(
+                    [(hx, 0.0), (hx, leaf_w), (hx + inward * leaf_thick, leaf_w), (hx + inward * leaf_thick, 0.0)],
+                    close=True,
+                    dxfattribs={"layer": layer},
+                )
+                blk.add_arc(
+                    center=(hx, 0.0),
+                    radius=leaf_w,
+                    start_angle=90.0 if is_right else 0.0,
+                    end_angle=180.0 if is_right else 90.0,
+                    dxfattribs={"layer": layer},
+                )
+
+            if "DOUBLE" in op_type:
+                leaf_w = ow / 2.0
+                _add_local_leaf(-hw, leaf_w, is_right=False)
+                _add_local_leaf(hw, leaf_w, is_right=True)
+            elif "RIGHT" in op_type:
+                _add_local_leaf(hw, ow, is_right=True)
+            else:
+                _add_local_leaf(-hw, ow, is_right=False)
+        else:
+            blk.add_line((-hw, 0.0), (hw, 0.0), dxfattribs={"layer": layer})
+            if ht > 0:
+                blk.add_line((-hw, ht * 0.35), (hw, ht * 0.35), dxfattribs={"layer": layer})
+                blk.add_line((-hw, -ht * 0.35), (hw, -ht * 0.35), dxfattribs={"layer": layer})
+
+    ref = ctx.msp.add_blockref(local_blk_name, (cx, cy), dxfattribs={"layer": layer, "rotation": ang_deg})
+    attach_xdata(ref, tag, ifc_class)
+    ctx.record_pts(tag, rotated_rect(cx, cy, ow, thick, ang_deg))
+
+
+def emit_sanitary_symbol(
+    ctx: DxfRenderContext,
+    el: Dict[str, Any],
+    cx: float,
+    cy: float,
+    w: float,
+    d: float,
+    rot: float,
+    lyr: str,
+) -> None:
+    tag = el.get("tag")
+    ftype = str(el.get("fixture_type") or el.get("predefined_type") or "").upper()
+    safe_key = re.sub(r"[^A-Za-z0-9_]+", "_", ftype or "FIXT")
+    blk_name = el.get("dxf_block") or (
+        f"DEBIM_SAN_{safe_key}_{int(round(w * 1000 / ctx.unit_scale))}x{int(round(d * 1000 / ctx.unit_scale))}"
+    )
+    if blk_name not in ctx.doc.blocks:
+        sb = ctx.doc.blocks.new(blk_name)
+        hw, hd = w / 2.0, d / 2.0
+        box = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+        try:
+            sb.add_wipeout(box, dxfattribs={"layer": lyr})
+        except Exception:
+            pass
+        if "WATER" in ftype or "WC" in ftype or "TOILET" in ftype:
+            tank_w = w * 0.30
+            sb.add_lwpolyline(
+                [(-hw, -hd * 0.85), (-hw + tank_w, -hd * 0.85), (-hw + tank_w, hd * 0.85), (-hw, hd * 0.85)],
+                close=True,
+                dxfattribs={"layer": lyr},
+            )
+            sb.add_ellipse(
+                center=(hw * 0.25, 0.0),
+                major_axis=(w * 0.32, 0.0),
+                ratio=max(0.45, min(0.95, (d * 0.72) / max(w * 0.64, 1e-6))),
+                dxfattribs={"layer": lyr},
+            )
+        elif "BASIN" in ftype or "SINK" in ftype or "WASH" in ftype:
+            sb.add_lwpolyline(box, close=True, dxfattribs={"layer": lyr})
+            sb.add_ellipse(
+                center=(0.0, 0.0),
+                major_axis=(hw * 0.72, 0.0),
+                ratio=max(0.45, min(0.95, hd / max(hw, 1e-6))),
+                dxfattribs={"layer": lyr},
+            )
+            sb.add_circle((0.0, 0.0), min(w, d) * 0.07, dxfattribs={"layer": lyr})
+        elif "SHOWER" in ftype:
+            sb.add_lwpolyline(box, close=True, dxfattribs={"layer": lyr})
+            sb.add_line((-hw, -hd), (hw, hd), dxfattribs={"layer": lyr})
+            sb.add_line((-hw, hd), (hw, -hd), dxfattribs={"layer": lyr})
+            sb.add_circle((0.0, 0.0), min(w, d) * 0.14, dxfattribs={"layer": lyr})
+        else:
+            sb.add_lwpolyline(box, close=True, dxfattribs={"layer": lyr})
+    ref = ctx.msp.add_blockref(blk_name, (cx, cy), dxfattribs={"layer": lyr, "rotation": rot})
+    attach_xdata(ref, tag, "IfcSanitaryTerminal")
+    ctx.record_pts(tag, rotated_rect(cx, cy, w, d, rot))
+
+
+def draw_slabs(ctx: DxfRenderContext) -> None:
+    if not ctx.includes_class("IfcSlab"):
+        return
+    slab_layer = ctx.layer_map["slab_outline"]
+    for slab in ctx.resolved.get("slabs", []):
+        if not ctx.match_storey(slab):
+            continue
+        pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in slab.get("boundary", [])]
+        if len(pts) >= 3:
+            ent = ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": slab_layer})
+            attach_xdata(ent, slab.get("tag"), "IfcSlab")
+            ctx.record_pts(slab.get("tag"), pts)
+
+
+def draw_roofs(ctx: DxfRenderContext) -> None:
+    if not ctx.includes_class("IfcRoof"):
+        return
+    roof_layer = ctx.layer_map["roof"]
+    for roof in ctx.resolved.get("roofs", []):
+        if not ctx.match_storey(roof):
+            continue
+        pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in roof.get("boundary", [])]
+        if len(pts) >= 3:
+            ent = ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": roof_layer})
+            attach_xdata(ent, roof.get("tag"), "IfcRoof")
+            ctx.record_pts(roof.get("tag"), pts)
+
+
+def draw_footings(ctx: DxfRenderContext) -> None:
+    if not ctx.includes_class("IfcFooting"):
+        return
+    footing_layer = ctx.layer_map["footing"]
+    for ft in ctx.resolved.get("footings", []):
+        if not ctx.match_storey(ft):
+            continue
+        pts_raw = ft.get("boundary")
+        if isinstance(pts_raw, list) and len(pts_raw) >= 3:
+            pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in pts_raw]
+            ent = ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": footing_layer})
+            attach_xdata(ent, ft.get("tag"), "IfcFooting")
+            ctx.record_pts(ft.get("tag"), pts)
+        elif "x" in ft and "y" in ft:
+            cx, cy = float(ft["x"]) * ctx.unit_scale, float(ft["y"]) * ctx.unit_scale
+            w = float(ft.get("width", 1.0)) * ctx.unit_scale
+            d = float(ft.get("depth", 1.0)) * ctx.unit_scale
+            rect = rotated_rect(cx, cy, w, d, float(ft.get("rotation_deg", 0.0)))
+            ent = ctx.msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": footing_layer})
+            attach_xdata(ent, ft.get("tag"), "IfcFooting")
+            ctx.record_pts(ft.get("tag"), rect)
+
+
+def draw_beams(ctx: DxfRenderContext) -> None:
+    if not ctx.includes_class("IfcBeam"):
+        return
+    beam_layer = ctx.layer_map["beam_above"]
+    for beam in ctx.resolved.get("beams", []):
+        if not ctx.match_storey(beam):
+            continue
+        s, e = beam["start"], beam["end"]
+        p1 = (float(s[0]) * ctx.unit_scale, float(s[1]) * ctx.unit_scale)
+        p2 = (float(e[0]) * ctx.unit_scale, float(e[1]) * ctx.unit_scale)
+        ent = ctx.msp.add_line(p1, p2, dxfattribs={"layer": beam_layer})
+        attach_xdata(ent, beam.get("tag"), "IfcBeam")
+        ctx.record_pts(beam.get("tag"), [p1, p2])
+
+
+def draw_walls(ctx: DxfRenderContext) -> None:
+    if not ctx.includes_class("IfcWall"):
+        return
+    wall_layer = ctx.layer_map["wall_cut"]
+    wall_hatch_cfg = ctx.cfg.get("hatches", {}).get("IfcWall")
+    storey_walls = [w for w in ctx.resolved.get("walls", []) if ctx.match_storey(w)]
+    wall_segs: List[Tuple[Tuple[float, float], Tuple[float, float], float]] = [
+        (
+            (float(w["start"][0]) * ctx.unit_scale, float(w["start"][1]) * ctx.unit_scale),
+            (float(w["end"][0]) * ctx.unit_scale, float(w["end"][1]) * ctx.unit_scale),
+            float(w.get("thickness", 0.15)) * ctx.unit_scale,
+        )
+        for w in storey_walls
+    ]
+
+    def _endpoint_extend(idx: int, pt: Tuple[float, float], own_thick: float) -> float:
+        best = own_thick / 2.0
+        tol = max(own_thick * 0.6, 0.02 * ctx.unit_scale)
+        for j, (oa, ob, othick) in enumerate(wall_segs):
+            if j != idx and point_to_segment_dist(pt, oa, ob) <= tol:
+                best = max(best, othick / 2.0)
+        return best
+
+    for idx, wall in enumerate(storey_walls):
+        tag = wall.get("tag")
+        p1, p2, thick = wall_segs[idx]
+        arc_pts = wall.get("arc_points") or wall.get("points")
+        if isinstance(arc_pts, list) and len(arc_pts) >= 3:
+            cpts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in arc_pts]
+            ent = ctx.msp.add_lwpolyline(cpts, close=False, dxfattribs={"layer": wall_layer})
+            attach_xdata(ent, tag, "IfcWall")
+            ctx.record_pts(tag, cpts)
+            mid = cpts[len(cpts) // 2]
+            nxt = cpts[min(len(cpts) - 1, len(cpts) // 2 + 1)]
+            if tag:
+                ctx.wall_midpoints[tag] = (mid[0], mid[1], math.degrees(math.atan2(nxt[1] - mid[1], nxt[0] - mid[0])))
+            continue
+
+        ext1 = _endpoint_extend(idx, p1, thick)
+        ext2 = _endpoint_extend(idx, p2, thick)
+        quad = wall_quad(p1, p2, thick, extend_start=ext1, extend_end=ext2)
+        if quad:
+            ent = ctx.msp.add_lwpolyline(quad, close=True, dxfattribs={"layer": wall_layer})
+            attach_xdata(ent, tag, "IfcWall")
+            ctx.record_pts(tag, quad)
+            if wall_hatch_cfg:
+                h = ctx.msp.add_hatch(color=int(wall_hatch_cfg.get("color", 8)), dxfattribs={"layer": wall_layer})
+                pat = str(wall_hatch_cfg.get("pattern", "ANSI31"))
+                if pat.upper() == "SOLID":
+                    h.set_solid_fill()
+                else:
+                    h.set_pattern_fill(pat, scale=float(wall_hatch_cfg.get("scale", 20.0)))
+                h.paths.add_polyline_path(quad, is_closed=True)
+                attach_xdata(h, tag, "IfcWall")
+            ang = math.degrees(math.atan2(p2[1] - p1[1], p2[0] - p1[0]))
+            if tag:
+                ctx.wall_midpoints[tag] = ((p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0, ang)
+
+
+def draw_columns(ctx: DxfRenderContext) -> None:
+    if not ctx.includes_class("IfcColumn"):
+        return
+    col_layer = ctx.layer_map["column_cut"]
+    col_hatch_cfg = ctx.cfg.get("hatches", {}).get("IfcColumn")
+    use_col_wipeout = bool(ctx.blocks_cfg.get("columns_wipeout", ctx.blocks_cfg.get("openings_wipeout", True)))
+    for col in ctx.resolved.get("columns", []):
+        if not ctx.match_storey(col):
+            continue
+        tag = col.get("tag")
+        cx, cy = float(col["x"]) * ctx.unit_scale, float(col["y"]) * ctx.unit_scale
+        w, d = float(col["width"]) * ctx.unit_scale, float(col["depth"]) * ctx.unit_scale
+        rot = float(col.get("rotation_deg", 0.0))
+        rect = rotated_rect(cx, cy, w, d, rot)
+
+        if col_hatch_cfg:
+            ent = ctx.msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": col_layer})
+            attach_xdata(ent, tag, "IfcColumn")
+            h = ctx.msp.add_hatch(color=int(col_hatch_cfg.get("color", 8)), dxfattribs={"layer": col_layer})
+            pat = str(col_hatch_cfg.get("pattern", "SOLID"))
+            if pat.upper() == "SOLID":
+                h.set_solid_fill()
+            else:
+                h.set_pattern_fill(pat, scale=float(col_hatch_cfg.get("scale", 1.0)))
+            h.paths.add_polyline_path(rect, is_closed=True)
+            attach_xdata(h, tag, "IfcColumn")
+        else:
+            w_mm = int(round(float(col["width"]) * 1000.0))
+            d_mm = int(round(float(col["depth"]) * 1000.0))
+            col_blk_name = col.get("dxf_block") or f"DEBIM_COL_{w_mm}x{d_mm}"
+            if col_blk_name not in ctx.doc.blocks:
+                cb = ctx.doc.blocks.new(name=col_blk_name)
+                hw, hd = w / 2.0, d / 2.0
+                local_rect = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+                if use_col_wipeout:
+                    try:
+                        cb.add_wipeout(local_rect, dxfattribs={"layer": col_layer})
+                    except Exception:
+                        pass
+                cb.add_lwpolyline(local_rect, close=True, dxfattribs={"layer": col_layer})
+            ref = ctx.msp.add_blockref(col_blk_name, (cx, cy), dxfattribs={"layer": col_layer, "rotation": rot})
+            attach_xdata(ref, tag, "IfcColumn")
+        ctx.record_pts(tag, rect)
+
+
+def draw_stairs(ctx: DxfRenderContext) -> None:
+    if not ctx.includes_class("IfcStair"):
+        return
+    stair_layer = ctx.layer_map["stair"]
+    stair_label_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.8) * 0.85
+    for st in ctx.resolved.get("stairs", []):
+        if not ctx.match_storey(st):
+            continue
+        tag = st.get("tag")
+        flights = st.get("flights")
+        landing_poly = st.get("landing_polygon")
+        if isinstance(landing_poly, list) and len(landing_poly) >= 3:
+            lpts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in landing_poly]
+            lent = ctx.msp.add_lwpolyline(lpts, close=True, dxfattribs={"layer": stair_layer})
+            attach_xdata(lent, tag, "IfcStair")
+            ctx.record_pts(tag, lpts)
+
+        if isinstance(flights, list) and flights:
+            for fi, fl in enumerate(flights):
+                sp, ep = fl.get("start_point"), fl.get("end_point")
+                if not (isinstance(sp, (list, tuple)) and isinstance(ep, (list, tuple)) and len(sp) >= 2 and len(ep) >= 2):
+                    continue
+                p1 = (float(sp[0]) * ctx.unit_scale, float(sp[1]) * ctx.unit_scale)
+                p2 = (float(ep[0]) * ctx.unit_scale, float(ep[1]) * ctx.unit_scale)
+                fw = float(fl.get("width", st.get("width", 0.9))) * ctx.unit_scale
+                quad = wall_quad(p1, p2, fw)
+                if quad:
+                    ent = ctx.msp.add_lwpolyline(quad, close=True, dxfattribs={"layer": stair_layer})
+                    attach_xdata(ent, tag, "IfcStair")
+                    ctx.record_pts(tag, quad)
+                dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+                flen = math.hypot(dx, dy)
+                n_risers = int(fl.get("n_risers", 0) or 0)
+                if flen > 1e-6 and n_risers >= 2:
+                    ux, uy = dx / flen, dy / flen
+                    nx, ny = -uy * (fw / 2.0), ux * (fw / 2.0)
+                    for step_i in range(1, n_risers):
+                        t = step_i / float(n_risers)
+                        cx, cy = p1[0] + dx * t, p1[1] + dy * t
+                        tl = ctx.msp.add_line((cx - nx, cy - ny), (cx + nx, cy + ny), dxfattribs={"layer": stair_layer})
+                        attach_xdata(tl, tag, "IfcStair")
+                    al = ctx.msp.add_line(p1, p2, dxfattribs={"layer": stair_layer})
+                    attach_xdata(al, tag, "IfcStair")
+                    ah = min(fw * 0.22, 0.18 * ctx.unit_scale)
+                    a_l = (p2[0] - ux * ah - uy * ah * 0.65, p2[1] - uy * ah + ux * ah * 0.65)
+                    a_r = (p2[0] - ux * ah + uy * ah * 0.65, p2[1] - uy * ah - ux * ah * 0.65)
+                    ctx.msp.add_lwpolyline([a_l, p2, a_r], close=False, dxfattribs={"layer": stair_layer})
+                    if fi == 0:
+                        lbl_pt = (p1[0] + ux * (stair_label_h * 1.4), p1[1] + uy * (stair_label_h * 1.4))
+                        ut = ctx.msp.add_text("UP", dxfattribs={"layer": stair_layer, "style": ctx.ts_name, "height": stair_label_h})
+                        ut.set_placement(lbl_pt, align=TextEntityAlignment.MIDDLE_CENTER)
+
+            railing_obj = st.get("railing")
+            if isinstance(railing_obj, dict):
+                for seg in railing_obj.get("rails", []) or []:
+                    if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                        rp1 = (float(seg[0][0]) * ctx.unit_scale, float(seg[0][1]) * ctx.unit_scale)
+                        rp2 = (float(seg[1][0]) * ctx.unit_scale, float(seg[1][1]) * ctx.unit_scale)
+                        if math.hypot(rp2[0] - rp1[0], rp2[1] - rp1[1]) > 1e-4:
+                            ctx.msp.add_line(rp1, rp2, dxfattribs={"layer": ctx.layer_map.get("railing", stair_layer)})
+            continue
+
+        pts_raw = st.get("boundary")
+        if isinstance(pts_raw, list) and len(pts_raw) >= 3:
+            pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in pts_raw]
+            ent = ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": stair_layer})
+            attach_xdata(ent, tag, "IfcStair")
+            ctx.record_pts(tag, pts)
+        elif "start" in st and "end" in st:
+            p1 = (float(st["start"][0]) * ctx.unit_scale, float(st["start"][1]) * ctx.unit_scale)
+            p2 = (float(st["end"][0]) * ctx.unit_scale, float(st["end"][1]) * ctx.unit_scale)
+            w = float(st.get("width", 1.0)) * ctx.unit_scale
+            quad = wall_quad(p1, p2, w)
+            if quad:
+                ent = ctx.msp.add_lwpolyline(quad, close=True, dxfattribs={"layer": stair_layer})
+                attach_xdata(ent, tag, "IfcStair")
+                ctx.record_pts(tag, quad)
+
+
+def draw_openings(ctx: DxfRenderContext) -> None:
+    opening_layer = ctx.layer_map["opening"]
+    label_layer = ctx.layer_map["room_label"]
+    tag_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.8) * 0.85
+    door_idx = 0
+    win_idx = 0
+
+    for op in ctx.resolved.get("openings", []):
+        if not ctx.match_storey(op):
+            continue
+        ifc_cls = str(op.get("class", "IfcDoor"))
+        if not ctx.includes_class(ifc_cls):
+            continue
+        sill_h = float(op.get("sill_height", 0.0) or 0.0)
+        cut_z = float(ctx.sheet_spec.get("cut_plane_z", 1.20) or 1.20) if ctx.sheet_spec else 1.20
+        if sill_h > cut_z + 0.3:
+            continue
+        host = op.get("host_wall")
+        pos = op.get("position")
+        if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+            mx, my = float(pos[0]) * ctx.unit_scale, float(pos[1]) * ctx.unit_scale
+            ang = float(op.get("rotation_deg", 0.0))
+        elif "x" in op and "y" in op:
+            mx, my = float(op["x"]) * ctx.unit_scale, float(op["y"]) * ctx.unit_scale
+            ang = float(op.get("rotation_deg", 0.0))
+        elif host and host in ctx.wall_midpoints:
+            mx, my, ang = ctx.wall_midpoints[host]
+        else:
+            mx, my, ang = 0.0, 0.0, 0.0
+        ow = float(op.get("width", 0.9)) * ctx.unit_scale
+        oth = float(op.get("thickness", 0.15)) * ctx.unit_scale
+        emit_opening_symbol(ctx, op, mx, my, ow, oth, ang, opening_layer, ifc_cls)
+        ctx.opening_points.append((mx, my))
+
+        if ctx.is_arch_sheet:
+            if ifc_cls == "IfcDoor":
+                door_idx += 1
+                short_code = str(op.get("code") or f"D{door_idx}")
+            else:
+                win_idx += 1
+                short_code = str(op.get("code") or f"W{win_idx}")
+            rad = math.radians(ang)
+            nx, ny = -math.sin(rad), math.cos(rad)
+            offset_d = oth / 2.0 + tag_h * 1.45
+            tx, ty = mx - nx * offset_d, my - ny * offset_d
+            tr = max(tag_h * 1.05, tag_h * 0.42 * len(short_code) + tag_h * 0.30)
+            ctx.msp.add_circle((tx, ty), tr, dxfattribs={"layer": label_layer})
+            tt = ctx.msp.add_text(short_code, dxfattribs={"layer": label_layer, "style": ctx.ts_name, "height": tag_h})
+            tt.set_placement((tx, ty), align=TextEntityAlignment.MIDDLE_CENTER)
+
+
+def draw_generic_elements(ctx: DxfRenderContext) -> None:
+    keys = ("members", "railings", "curtain_walls", "coverings", "ramps", "furniture", "sanitary", "mep", "proxies", "generic")
+    for key in keys:
+        items = ctx.resolved.get(key, [])
+        if not isinstance(items, list):
+            continue
+        for el in items:
+            if not isinstance(el, dict) or not ctx.match_storey(el):
+                continue
+            ifc_cls = str(el.get("class", "IfcBuildingElementProxy"))
+            el_meta = f"{el.get('tag', '')} {el.get('name', '')}".lower()
+            is_fixed_arch_proxy = ifc_cls == "IfcBuildingElementProxy" and any(
+                k in el_meta for k in ("counter", "kitchen", "cabinet", "sink", "เคาน์เตอร์", "ครัว")
+            )
+            if not (is_fixed_arch_proxy and ctx.is_arch_sheet):
+                if not ctx.includes_class(ifc_cls):
+                    continue
+            role = layer_role_for_class(ifc_cls)
+            lyr = ctx.layer_map.get(role, ctx.layer_map["proxy"])
+            pos = el.get("position")
+            if isinstance(el.get("boundary"), list) and len(el["boundary"]) >= 3:
+                pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in el["boundary"]]
+                ent = ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": lyr})
+                attach_xdata(ent, el.get("tag"), ifc_cls)
+                ctx.record_pts(el.get("tag"), pts)
+            elif "start" in el and "end" in el:
+                p1 = (float(el["start"][0]) * ctx.unit_scale, float(el["start"][1]) * ctx.unit_scale)
+                p2 = (float(el["end"][0]) * ctx.unit_scale, float(el["end"][1]) * ctx.unit_scale)
+                ent = ctx.msp.add_line(p1, p2, dxfattribs={"layer": lyr})
+                attach_xdata(ent, el.get("tag"), ifc_cls)
+                ctx.record_pts(el.get("tag"), [p1, p2])
+            elif isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                cx, cy = float(pos[0]) * ctx.unit_scale, float(pos[1]) * ctx.unit_scale
+                w = float(el.get("width", 0.5)) * ctx.unit_scale
+                d = float(el.get("depth", 0.5)) * ctx.unit_scale
+                rot = float(el.get("rotation_deg", 0.0))
+                if ifc_cls == "IfcSanitaryTerminal":
+                    emit_sanitary_symbol(ctx, el, cx, cy, w, d, rot, lyr)
+                else:
+                    emit_block_or_rect(ctx, el, cx, cy, w, d, rot, lyr, ifc_cls)
+            elif "x" in el and "y" in el:
+                cx, cy = float(el["x"]) * ctx.unit_scale, float(el["y"]) * ctx.unit_scale
+                w = float(el.get("width", 0.5)) * ctx.unit_scale
+                d = float(el.get("depth", 0.5)) * ctx.unit_scale
+                rot = float(el.get("rotation_deg", 0.0))
+                if ifc_cls == "IfcSanitaryTerminal":
+                    emit_sanitary_symbol(ctx, el, cx, cy, w, d, rot, lyr)
+                else:
+                    emit_block_or_rect(ctx, el, cx, cy, w, d, rot, lyr, ifc_cls)
