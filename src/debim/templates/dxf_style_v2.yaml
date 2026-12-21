@@ -4,6 +4,7 @@
 # Note: This v2 reference config does not replace legacy dxf_style.yaml.
 # Use with: debim draw dxf -m project.debim --sheet A-101 --config dxf_style_v2.yaml
 
+units: "m"                       # mm | cm | m | in | ft
 paper:
   size: "A3"                  # A4 | A3 | A2 | A1 | A0
   orientation: "landscape"    # landscape | portrait

@@ -510,7 +510,7 @@ def draw_generic_elements(ctx: DxfRenderContext) -> None:
         for el in items:
             if not isinstance(el, dict) or not ctx.match_storey(el):
                 continue
-            ifc_cls = str(el.get("class", "IfcBuildingElementProxy"))
+            ifc_cls = str(el.get("class", "IfcRailing" if key == "railings" else "IfcBuildingElementProxy"))
             el_meta = f"{el.get('tag', '')} {el.get('name', '')}".lower()
             is_kitchen_counter = ifc_cls == "IfcBuildingElementProxy" and any(
                 k in el_meta for k in ("counter", "cabinet", "เคาน์เตอร์")
@@ -530,6 +530,17 @@ def draw_generic_elements(ctx: DxfRenderContext) -> None:
                     continue
             role = "furniture" if is_kitchen_counter else layer_role_for_class(ifc_cls)
             lyr = ctx.layer_map.get(role, ctx.layer_map["proxy"])
+            rails = el.get("rails")
+            if isinstance(rails, list) and rails:
+                for seg in rails:
+                    if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                        p1 = (float(seg[0][0]) * ctx.unit_scale, float(seg[0][1]) * ctx.unit_scale)
+                        p2 = (float(seg[1][0]) * ctx.unit_scale, float(seg[1][1]) * ctx.unit_scale)
+                        if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1e-4:
+                            ent = ctx.msp.add_line(p1, p2, dxfattribs={"layer": lyr})
+                            attach_xdata(ent, el.get("tag"), ifc_cls)
+                            ctx.record_pts(el.get("tag"), [p1, p2])
+                continue
             pos = el.get("position")
             if isinstance(el.get("boundary"), list) and len(el["boundary"]) >= 3:
                 pts = [(float(p[0]) * ctx.unit_scale, float(p[1]) * ctx.unit_scale) for p in el["boundary"]]
