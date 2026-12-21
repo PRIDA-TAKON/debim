@@ -4400,16 +4400,60 @@ def build_parser() -> argparse.ArgumentParser:
 
     def _cmd_draw_styled_dxf(args):
         from debim.document import readfile
+        from debim.draw.styled_dxf import load_sheet_matrix
+
         doc = readfile(_resolve_manifest(args))
         out_target = getattr(args, "output", None) or "dist/plan_styled.dxf"
-        out = doc.export_dxf(out_target, style=args.style, storey=args.storey)
-        console.print(f"[bold green]✓ Styled 2D DXF exported to {out}[/bold green]")
+        selected_sheets: list[str] = []
+        if getattr(args, "sheet", None):
+            selected_sheets.append(args.sheet.strip())
+        if getattr(args, "sheets", None):
+            selected_sheets.extend([s.strip() for s in args.sheets.split(",") if s.strip()])
+        if getattr(args, "discipline", None):
+            wanted = {d.strip().upper() for d in args.discipline.split(",") if d.strip()}
+            matrix = load_sheet_matrix()
+            for sid, spec in matrix.items():
+                if str(spec.get("discipline", "")).upper() in wanted and sid not in selected_sheets:
+                    selected_sheets.append(sid)
+
+        script_path = getattr(args, "script", None)
+        if not selected_sheets:
+            out = doc.export_dxf(out_target, style=args.style, storey=args.storey, script=script_path)
+            console.print(f"[bold green]✓ Styled 2D DXF exported to {out}[/bold green]")
+        elif len(selected_sheets) == 1:
+            out = doc.export_dxf(
+                out_target,
+                style=args.style,
+                storey=args.storey,
+                sheet=selected_sheets[0],
+                script=script_path,
+            )
+            console.print(f"[bold green]✓ Styled 2D DXF ({selected_sheets[0]}) exported to {out}[/bold green]")
+        else:
+            out_dir = Path(out_target)
+            if out_dir.suffix.lower() == ".dxf":
+                out_dir = out_dir.parent
+            out_dir.mkdir(parents=True, exist_ok=True)
+            for sid in selected_sheets:
+                sheet_out = out_dir / f"{sid}.dxf"
+                doc.export_dxf(
+                    sheet_out,
+                    style=args.style,
+                    storey=args.storey,
+                    sheet=sid,
+                    script=script_path,
+                )
+                console.print(f"[bold green]✓ {sid} -> {sheet_out}[/bold green]")
 
     p_draw_styled_dxf = draw_subparsers.add_parser("dxf", help="Direct .debim -> styled 2D DXF using dxf_style.yaml")
     _add_manifest_args(p_draw_styled_dxf, "Path to .debim manifest", suppress_defaults=True)
     p_draw_styled_dxf.add_argument("--style", help="Path to dxf_style.yaml")
     p_draw_styled_dxf.add_argument("-s", "--storey", help="Target storey ID")
-    p_draw_styled_dxf.add_argument("-o", "--output", default=argparse.SUPPRESS, help="Output DXF file path")
+    p_draw_styled_dxf.add_argument("--sheet", help="Single standard sheet ID (e.g. A-101)")
+    p_draw_styled_dxf.add_argument("--sheets", help="Comma-separated sheet IDs (e.g. A-101,S-101)")
+    p_draw_styled_dxf.add_argument("--discipline", help="Comma-separated disciplines (e.g. A,S,E,AC,SN,FP,L,ID)")
+    p_draw_styled_dxf.add_argument("--script", help="Path to custom Python plot script hook")
+    p_draw_styled_dxf.add_argument("-o", "--output", default=argparse.SUPPRESS, help="Output DXF file or directory path")
     p_draw_styled_dxf.set_defaults(func=_cmd_draw_styled_dxf)
 
     p_draw_vqa = draw_subparsers.add_parser("generate-vqa", help="Generate 2D Construction Blueprint VQA MCQ Dataset")

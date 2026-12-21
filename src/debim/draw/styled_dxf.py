@@ -3,24 +3,58 @@ Direct .debim -> 2D DXF exporter driven by `dxf_style.yaml` (CAD-Standard-as-Cod
 
 Consumes resolved JSON IR from the Rust micro-core (no IFC round-trip required)
 and emits clean semantic 2D primitives with customizable units, Thai/Unicode
-text styles, office CTB layers, hatches, and external DXF block libraries.
+text styles, office CTB layers, hatches, external DXF block libraries,
+DEBIM XDATA tag tracking, Paper Space VIEWPORTs with overflow checks,
+Title Block placeholder injection, sheet-matrix filtering, and custom plot hooks.
 """
 
 from __future__ import annotations
 
+import datetime as _dt
+import importlib.util
+import logging
 import math
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 import ezdxf
 from ezdxf.addons import Importer
 import yaml
 
 PathLike = Union[str, Path]
+logger = logging.getLogger("debim.dxf")
+
+DEBIM_APPID = "DEBIM"
+SHEET_MATRIX_PATH = Path(__file__).resolve().parent.parent / "templates" / "sheet_matrix.yaml"
+
+# ISO paper sizes in mm (landscape: width x height)
+PAPER_SIZES_MM: Dict[str, Tuple[float, float]] = {
+    "A4": (297.0, 210.0),
+    "A3": (420.0, 297.0),
+    "A2": (594.0, 420.0),
+    "A1": (841.0, 594.0),
+    "A0": (1189.0, 841.0),
+}
+
+STANDARD_SCALES: List[int] = [10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000, 2000]
 
 DEFAULT_DXF_STYLE: Dict[str, Any] = {
     "units": "mm",
     "scale": 100,
+    "paper": {
+        "size": "A3",
+        "orientation": "landscape",
+        "margin_mm": [15.0, 10.0, 10.0, 10.0],  # left, top, right, bottom
+        "title_block_height_mm": 22.0,
+    },
+    "overflow": "warn_clip",  # warn_clip | auto_fit | error
+    "viewport": {
+        "center": "auto",
+        "offset_mm": [0.0, 0.0],
+        "clip": True,
+    },
+    "title_block": {},
+    "sheets": {},
     "text_style": {
         "name": "THAI_STD",
         "font": "TH Sarabun New",
@@ -36,8 +70,23 @@ DEFAULT_DXF_STYLE: Dict[str, Any] = {
         "beam_above": {"name": "S-BEAM", "color": 3, "linetype": "DASHED", "lineweight": 25},
         "slab_outline": {"name": "S-SLAB", "color": 9, "linetype": "CONTINUOUS", "lineweight": 18},
         "opening": {"name": "A-DOOR-WIND", "color": 4, "linetype": "CONTINUOUS", "lineweight": 25},
+        "roof": {"name": "A-ROOF", "color": 30, "linetype": "CONTINUOUS", "lineweight": 25},
+        "footing": {"name": "S-FNDN", "color": 5, "linetype": "DASHED", "lineweight": 25},
+        "stair": {"name": "A-STAIR", "color": 7, "linetype": "CONTINUOUS", "lineweight": 25},
+        "railing": {"name": "A-RAIL", "color": 4, "linetype": "CONTINUOUS", "lineweight": 18},
+        "member": {"name": "S-MEMB", "color": 3, "linetype": "CONTINUOUS", "lineweight": 25},
+        "curtain_wall": {"name": "A-GLAZ", "color": 140, "linetype": "CONTINUOUS", "lineweight": 18},
+        "furniture": {"name": "ID-FURN", "color": 8, "linetype": "CONTINUOUS", "lineweight": 15},
+        "sanitary": {"name": "SN-FIXT", "color": 5, "linetype": "CONTINUOUS", "lineweight": 18},
+        "hvac": {"name": "AC-EQUIP", "color": 6, "linetype": "CONTINUOUS", "lineweight": 20},
+        "electrical": {"name": "E-EQUIP", "color": 2, "linetype": "CONTINUOUS", "lineweight": 18},
+        "mep_pipe": {"name": "SN-PIPE", "color": 5, "linetype": "CONTINUOUS", "lineweight": 20},
+        "landscape": {"name": "L-GEN", "color": 92, "linetype": "CONTINUOUS", "lineweight": 18},
+        "proxy": {"name": "A-GEN", "color": 8, "linetype": "CONTINUOUS", "lineweight": 18},
         "room_label": {"name": "A-ANNO-TEXT", "color": 2, "linetype": "CONTINUOUS", "lineweight": 18},
         "dimension": {"name": "A-ANNO-DIMS", "color": 6, "linetype": "CONTINUOUS", "lineweight": 18},
+        "title_block": {"name": "G-ANNO-TTLB", "color": 7, "linetype": "CONTINUOUS", "lineweight": 25},
+        "viewport": {"name": "G-ANNO-VPORT", "color": 8, "linetype": "CONTINUOUS", "lineweight": 13},
     },
     "hatches": {
         "IfcColumn": {"pattern": "SOLID", "scale": 1.0, "color": 8},
@@ -49,6 +98,57 @@ DEFAULT_DXF_STYLE: Dict[str, Any] = {
         "IfcWindow": "WIN_1200",
     },
 }
+
+DEFAULT_SHEET_METADATA: Dict[str, str] = {
+    "PROJECT_NAME": "",
+    "PROJECT_ID": "",
+    "SHEET_NO": "",
+    "SHEET_TITLE": "",
+    "DISCIPLINE": "",
+    "SCALE": "",
+    "PAPER_SIZE": "",
+    "REVISION": "R0",
+    "DATE": _dt.date.today().isoformat(),
+    "DRAWN_BY": "",
+    "CHECKED_BY": "",
+    "APPROVED_BY": "",
+    "ARCHITECT": "",
+    "ENGINEER": "",
+    "OWNER": "",
+}
+
+
+def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _deep_merge(base[k], v)
+        else:
+            base[k] = v
+    return base
+
+
+def _parse_scale_denominator(value: Any, default: int = 100) -> float:
+    if value is None:
+        return float(default)
+    if isinstance(value, (int, float)) and value > 0:
+        return float(value)
+    s = str(value).strip()
+    if ":" in s:
+        parts = s.split(":", 1)
+        try:
+            num = float(parts[0])
+            den = float(parts[1])
+            if num > 0 and den > 0:
+                return den / num
+        except ValueError:
+            pass
+    try:
+        v = float(s)
+        if v > 0:
+            return v
+    except ValueError:
+        pass
+    return float(default)
 
 
 def load_dxf_style(style: Optional[Union[str, Path, Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -62,12 +162,34 @@ def load_dxf_style(style: Optional[Union[str, Path, Dict[str, Any]]] = None) -> 
         user = yaml.safe_load(p.read_text(encoding="utf-8")) if p.is_file() else yaml.safe_load(str(style))
     if not isinstance(user, dict):
         return merged
-    for k, v in user.items():
-        if isinstance(v, dict) and isinstance(merged.get(k), dict):
-            merged[k].update(v)
-        else:
-            merged[k] = v
+    _deep_merge(merged, user)
+    # Normalize plot_style.layers (v2 style) into layers if supplied
+    plot_layers = (merged.get("plot_style") or {}).get("layers")
+    if isinstance(plot_layers, dict):
+        for lname, lprops in plot_layers.items():
+            if not isinstance(lprops, dict):
+                continue
+            lw = lprops.get("lineweight", lprops.get("lineweight_mm"))
+            if "lineweight_mm" in lprops and "lineweight" not in lprops:
+                lw = int(round(float(lprops["lineweight_mm"]) * 100.0))
+            merged["layers"][f"custom_{lname}"] = {
+                "name": lname,
+                "color": int(lprops.get("color", 7)),
+                "linetype": str(lprops.get("linetype", "CONTINUOUS")),
+                "lineweight": int(lw if lw is not None else 25),
+            }
     return merged
+
+
+def load_sheet_matrix(path: Optional[PathLike] = None) -> Dict[str, Dict[str, Any]]:
+    target = Path(path) if path else SHEET_MATRIX_PATH
+    if not target.is_file():
+        return {}
+    data = yaml.safe_load(target.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return {}
+    sheets = data.get("sheets")
+    return sheets if isinstance(sheets, dict) else data
 
 
 def _ensure_linetypes(doc: ezdxf.document.Drawing) -> None:
@@ -75,6 +197,25 @@ def _ensure_linetypes(doc: ezdxf.document.Drawing) -> None:
         doc.linetypes.add("DASHED", pattern=[0.6, 0.4, -0.2], description="Dashed __ __ __")
     if "CENTER" not in doc.linetypes:
         doc.linetypes.add("CENTER", pattern=[1.2, 0.8, -0.15, 0.1, -0.15], description="Center ____ _ ____")
+
+
+def _ensure_appid(doc: ezdxf.document.Drawing, appid: str = DEBIM_APPID) -> None:
+    if appid not in doc.appids:
+        doc.appids.add(appid)
+
+
+def _attach_xdata(entity: Any, tag: Optional[str], ifc_class: Optional[str] = None) -> None:
+    if not tag and not ifc_class:
+        return
+    pairs: List[Tuple[int, str]] = []
+    if tag:
+        pairs.append((1000, f"tag={tag}"))
+    if ifc_class:
+        pairs.append((1000, f"class={ifc_class}"))
+    try:
+        entity.set_xdata(DEBIM_APPID, pairs)
+    except Exception:
+        pass
 
 
 def _rotated_rect(cx: float, cy: float, w: float, d: float, deg: float) -> List[Tuple[float, float]]:
@@ -105,21 +246,432 @@ def _polygon_centroid(pts: List[Tuple[float, float]]) -> Tuple[float, float]:
     return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
 
 
+def _update_bbox(
+    bbox: Optional[Tuple[float, float, float, float]],
+    pts: Iterable[Tuple[float, float]],
+) -> Optional[Tuple[float, float, float, float]]:
+    min_x, min_y, max_x, max_y = bbox if bbox else (math.inf, math.inf, -math.inf, -math.inf)
+    found = bbox is not None
+    for x, y in pts:
+        if math.isfinite(x) and math.isfinite(y):
+            found = True
+            if x < min_x:
+                min_x = x
+            if y < min_y:
+                min_y = y
+            if x > max_x:
+                max_x = x
+            if y > max_y:
+                max_y = y
+    return (min_x, min_y, max_x, max_y) if found else None
+
+
+def _layer_role_for_class(ifc_class: str) -> str:
+    c = (ifc_class or "").lower()
+    if "column" in c:
+        return "column_cut"
+    if "beam" in c:
+        return "beam_above"
+    if "wall" in c:
+        return "curtain_wall" if "curtain" in c else "wall_cut"
+    if "slab" in c or "covering" in c:
+        return "slab_outline"
+    if "roof" in c:
+        return "roof"
+    if "footing" in c or "pile" in c:
+        return "footing"
+    if "stair" in c or "ramp" in c:
+        return "stair"
+    if "railing" in c:
+        return "railing"
+    if "door" in c or "window" in c:
+        return "opening"
+    if "member" in c or "plate" in c:
+        return "member"
+    if "furniture" in c:
+        return "furniture"
+    if "sanitary" in c or "waste" in c or "tank" in c:
+        return "sanitary"
+    if any(k in c for k in ("pipe", "valve", "pump")):
+        return "mep_pipe"
+    if any(k in c for k in ("duct", "fan", "air", "chiller", "coil", "damper", "diffuser")):
+        return "hvac"
+    if any(k in c for k in ("light", "lamp", "switch", "outlet", "cable", "electric", "alarm", "sensor", "panel")):
+        return "electrical"
+    if any(k in c for k in ("tree", "plant", "landscape", "shrub")):
+        return "landscape"
+    return "proxy"
+
+
+def _get_paper_dims(paper_cfg: Dict[str, Any]) -> Tuple[str, float, float]:
+    size_name = str(paper_cfg.get("size", "A3")).upper()
+    w, h = PAPER_SIZES_MM.get(size_name, PAPER_SIZES_MM["A3"])
+    orient = str(paper_cfg.get("orientation", "landscape")).lower()
+    if orient == "portrait" and w > h:
+        w, h = h, w
+    elif orient == "landscape" and h > w:
+        w, h = h, w
+    return size_name, w, h
+
+
+def _replace_placeholders(text: str, meta: Dict[str, str]) -> str:
+    out = text
+    for k, v in meta.items():
+        if f"{{{{{k}}}}}" in out:
+            out = out.replace(f"{{{{{k}}}}}", str(v))
+        elif out.strip() == k:
+            out = str(v)
+    return out
+
+
+def _apply_title_block(
+    doc: ezdxf.document.Drawing,
+    layout: Any,
+    paper_size: str,
+    paper_w: float,
+    paper_h: float,
+    margins: Sequence[float],
+    tb_height: float,
+    title_block_cfg: Dict[str, Any],
+    metadata: Dict[str, str],
+    tb_layer: str,
+    ts_name: str,
+) -> None:
+    ml, mt, mr, mb = (float(margins[0]), float(margins[1]), float(margins[2]), float(margins[3]))
+    # Check for external BYO DXF Title Block
+    ext_file = None
+    if isinstance(title_block_cfg, dict):
+        ext_file = title_block_cfg.get(paper_size) or title_block_cfg.get(paper_size.lower()) or title_block_cfg.get("file")
+
+    if ext_file and Path(str(ext_file)).is_file():
+        tb_doc = ezdxf.readfile(str(ext_file))
+        importer = Importer(tb_doc, doc)
+        tb_name = f"DEBIM_TTLB_{paper_size}"
+        # If source has a matching named block, import blocks; otherwise import modelspace into a block
+        src_msp = tb_doc.modelspace()
+        if tb_name in doc.blocks:
+            tb_block = doc.blocks.get(tb_name)
+        else:
+            tb_block = doc.blocks.new(name=tb_name)
+            importer.import_blocks(tb_doc.blocks.block_names())
+            importer.import_entities(src_msp, target_layout=tb_block)
+            importer.finalize()
+
+        att_values: Dict[str, str] = {}
+        for ent in tb_block:
+            etype = ent.dxftype()
+            if etype == "ATTDEF":
+                tag = ent.dxf.tag.strip()
+                if tag in metadata:
+                    att_values[tag] = str(metadata[tag])
+            elif etype == "TEXT":
+                ent.dxf.text = _replace_placeholders(ent.dxf.text, metadata)
+            elif etype == "MTEXT":
+                ent.text = _replace_placeholders(ent.text, metadata)
+
+        ref = layout.add_blockref(tb_name, (0.0, 0.0), dxfattribs={"layer": tb_layer})
+        if att_values:
+            ref.add_auto_attribs(att_values)
+        return
+
+    # Built-in minimal default border & title block
+    x0, y0 = ml, mb
+    x1, y1 = paper_w - mr, paper_h - mt
+    layout.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=True, dxfattribs={"layer": tb_layer})
+    if tb_height > 0:
+        layout.add_line((x0, y0 + tb_height), (x1, y0 + tb_height), dxfattribs={"layer": tb_layer})
+        mid_x = x0 + (x1 - x0) * 0.55
+        right_x = x0 + (x1 - x0) * 0.80
+        layout.add_line((mid_x, y0), (mid_x, y0 + tb_height), dxfattribs={"layer": tb_layer})
+        layout.add_line((right_x, y0), (right_x, y0 + tb_height), dxfattribs={"layer": tb_layer})
+
+        proj_txt = f"{metadata.get('PROJECT_NAME', '')}".strip() or "deBIM Project"
+        sheet_txt = f"{metadata.get('SHEET_NO', '')}  {metadata.get('SHEET_TITLE', '')}".strip()
+        info_txt = f"SCALE {metadata.get('SCALE', '')} | {metadata.get('REVISION', 'R0')} | {metadata.get('DATE', '')}"
+
+        layout.add_text(
+            proj_txt,
+            dxfattribs={"layer": tb_layer, "style": ts_name, "height": 4.0, "insert": (x0 + 4.0, y0 + tb_height * 0.58)},
+        )
+        layout.add_text(
+            sheet_txt,
+            dxfattribs={"layer": tb_layer, "style": ts_name, "height": 3.5, "insert": (mid_x + 4.0, y0 + tb_height * 0.55)},
+        )
+        layout.add_text(
+            info_txt,
+            dxfattribs={"layer": tb_layer, "style": ts_name, "height": 2.8, "insert": (right_x + 3.0, y0 + tb_height * 0.45)},
+        )
+
+
+def _resolve_viewport_center(
+    vp_cfg: Dict[str, Any],
+    content_bbox: Optional[Tuple[float, float, float, float]],
+    axes_x: Dict[str, float],
+    axes_y: Dict[str, float],
+    tag_bboxes: Dict[str, Tuple[float, float, float, float]],
+    space_bboxes: Dict[str, Tuple[float, float, float, float]],
+    unit_scale: float,
+) -> Tuple[Tuple[float, float], str, Optional[Tuple[float, float, float, float]]]:
+    crop_box_raw = vp_cfg.get("crop_box")
+    crop_box: Optional[Tuple[float, float, float, float]] = None
+    if isinstance(crop_box_raw, (list, tuple)) and len(crop_box_raw) == 4:
+        crop_box = (
+            float(crop_box_raw[0]) * unit_scale,
+            float(crop_box_raw[1]) * unit_scale,
+            float(crop_box_raw[2]) * unit_scale,
+            float(crop_box_raw[3]) * unit_scale,
+        )
+        return ((crop_box[0] + crop_box[2]) / 2.0, (crop_box[1] + crop_box[3]) / 2.0), "crop_box", crop_box
+
+    center = vp_cfg.get("center", "auto")
+    if isinstance(center, dict):
+        if "grid" in center and isinstance(center["grid"], (list, tuple)) and len(center["grid"]) >= 2:
+            gx_key, gy_key = str(center["grid"][0]), str(center["grid"][1])
+            if gx_key in axes_x and gy_key in axes_y:
+                return (float(axes_x[gx_key]) * unit_scale, float(axes_y[gy_key]) * unit_scale), f'grid ["{gx_key}", "{gy_key}"]', None
+        if "space" in center:
+            sk = str(center["space"])
+            if sk in space_bboxes:
+                b = space_bboxes[sk]
+                return ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0), f'space "{sk}"', None
+        if "tag" in center:
+            tk = str(center["tag"])
+            if tk in tag_bboxes:
+                b = tag_bboxes[tk]
+                return ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0), f'tag "{tk}"', None
+        if "point" in center and isinstance(center["point"], (list, tuple)) and len(center["point"]) >= 2:
+            return (float(center["point"][0]) * unit_scale, float(center["point"][1]) * unit_scale), f"point {center['point']}", None
+
+    if content_bbox is not None:
+        return ((content_bbox[0] + content_bbox[2]) / 2.0, (content_bbox[1] + content_bbox[3]) / 2.0), "auto", None
+    return (0.0, 0.0), "origin", None
+
+
+def _suggest_scale(content_w_mm: float, content_h_mm: float, print_w_mm: float, print_h_mm: float) -> int:
+    if print_w_mm <= 0 or print_h_mm <= 0:
+        return STANDARD_SCALES[-1]
+    need_scale = max(content_w_mm / print_w_mm, content_h_mm / print_h_mm)
+    for sc in STANDARD_SCALES:
+        if sc >= need_scale - 1e-6:
+            return sc
+    return int(math.ceil(need_scale / 100.0) * 100)
+
+
+def _setup_paper_viewport(
+    doc: ezdxf.document.Drawing,
+    sheet_id: str,
+    sheet_title: str,
+    discipline: str,
+    cfg: Dict[str, Any],
+    ir: Dict[str, Any],
+    unit_scale: float,
+    content_bbox: Optional[Tuple[float, float, float, float]],
+    axes_x: Dict[str, float],
+    axes_y: Dict[str, float],
+    tag_bboxes: Dict[str, Tuple[float, float, float, float]],
+    space_bboxes: Dict[str, Tuple[float, float, float, float]],
+    layer_map: Dict[str, str],
+    ts_name: str,
+) -> Optional[Dict[str, Any]]:
+    paper_cfg = dict(cfg.get("paper") or {})
+    sheet_override = (cfg.get("sheets") or {}).get(sheet_id) or {}
+    if isinstance(sheet_override.get("paper"), dict):
+        paper_cfg.update(sheet_override["paper"])
+
+    paper_size, paper_w, paper_h = _get_paper_dims(paper_cfg)
+    raw_margins = paper_cfg.get("margin_mm", [15.0, 10.0, 10.0, 10.0])
+    margins = list(raw_margins) if isinstance(raw_margins, (list, tuple)) and len(raw_margins) == 4 else [15.0, 10.0, 10.0, 10.0]
+    tb_height = float(paper_cfg.get("title_block_height_mm", 22.0))
+
+    ml, mt, mr, mb = (float(margins[0]), float(margins[1]), float(margins[2]), float(margins[3]))
+    print_w = max(10.0, paper_w - ml - mr)
+    print_h = max(10.0, paper_h - mb - mt - tb_height)
+
+    scale_raw = sheet_override.get("scale", cfg.get("scale", 100))
+    scale_den = _parse_scale_denominator(scale_raw, 100)
+    overflow_policy = str(sheet_override.get("overflow", cfg.get("overflow", "warn_clip"))).lower()
+
+    vp_cfg = dict(cfg.get("viewport") or {})
+    if isinstance(sheet_override.get("viewport"), dict):
+        vp_cfg.update(sheet_override["viewport"])
+
+    (center_x, center_y), anchor_label, crop_box = _resolve_viewport_center(
+        vp_cfg, content_bbox, axes_x, axes_y, tag_bboxes, space_bboxes, unit_scale
+    )
+
+    offset_mm = vp_cfg.get("offset_mm", [0.0, 0.0])
+    ox_mm = float(offset_mm[0]) if isinstance(offset_mm, (list, tuple)) and len(offset_mm) >= 1 else 0.0
+    oy_mm = float(offset_mm[1]) if isinstance(offset_mm, (list, tuple)) and len(offset_mm) >= 2 else 0.0
+
+    # Convert model dimensions to mm for overflow check
+    mm_factor = 1.0 if unit_scale == 1000.0 else 1000.0
+    overflow_info: Optional[Dict[str, Any]] = None
+
+    effective_bbox = crop_box or content_bbox
+    if effective_bbox is not None:
+        content_w_mm = (effective_bbox[2] - effective_bbox[0]) * mm_factor
+        content_h_mm = (effective_bbox[3] - effective_bbox[1]) * mm_factor
+        drawn_w_mm = content_w_mm / scale_den
+        drawn_h_mm = content_h_mm / scale_den
+        over_x = max(0.0, drawn_w_mm - print_w)
+        over_y = max(0.0, drawn_h_mm - print_h)
+
+        if over_x > 0.1 or over_y > 0.1:
+            suggested_scale = _suggest_scale(content_w_mm, content_h_mm, print_w, print_h)
+            if overflow_policy == "auto_fit":
+                scale_den = float(suggested_scale)
+                logger.info(
+                    "INFO [I_SHEET_AUTOFIT] Sheet %s (%s): auto-fitted scale to 1:%d (anchor: %s)",
+                    sheet_id, paper_size, suggested_scale, anchor_label,
+                )
+            else:
+                half_w_model = (print_w * scale_den / 2.0) / mm_factor
+                half_h_model = (print_h * scale_den / 2.0) / mm_factor
+                vx0, vx1 = center_x - half_w_model, center_x + half_w_model
+                vy0, vy1 = center_y - half_h_model, center_y + half_h_model
+                clipped_tags = sorted(
+                    t for t, b in tag_bboxes.items()
+                    if b[2] < vx0 or b[0] > vx1 or b[3] < vy0 or b[1] > vy1
+                )
+                msg = (
+                    f"WARN [W_SHEET_OVERFLOW] Sheet {sheet_id} ({paper_size} @ 1:{int(round(scale_den))}): "
+                    f"Printable area {print_w:.1f}x{print_h:.1f} mm, Content {drawn_w_mm:.1f}x{drawn_h_mm:.1f} mm "
+                    f"(overflow X:+{over_x:.1f}mm, Y:+{over_y:.1f}mm), Anchor: {anchor_label}, "
+                    f"Clipped tags: {len(clipped_tags)} {clipped_tags[:8]}. "
+                    f"Hint: Use scale 1:{suggested_scale} or larger paper."
+                )
+                overflow_info = {
+                    "code": "W_SHEET_OVERFLOW",
+                    "sheet": sheet_id,
+                    "paper_size": paper_size,
+                    "scale": f"1:{int(round(scale_den))}",
+                    "suggested_scale": f"1:{suggested_scale}",
+                    "overflow_x_mm": round(over_x, 2),
+                    "overflow_y_mm": round(over_y, 2),
+                    "clipped_tags": clipped_tags,
+                    "message": msg,
+                }
+                if overflow_policy == "error":
+                    raise ValueError(msg)
+                logger.warning(msg)
+
+    # Create or reuse Paper Space layout
+    layout_name = sheet_id if sheet_id else "Sheet"
+    if layout_name in doc.layouts:
+        layout = doc.layouts.get(layout_name)
+    else:
+        layout = doc.layouts.new(layout_name)
+
+    vp_center_paper = (ml + print_w / 2.0 + ox_mm, mb + tb_height + print_h / 2.0 + oy_mm)
+    view_height_model = (print_h * scale_den) / mm_factor
+    vp_layer = layer_map.get("viewport", "G-ANNO-VPORT")
+    layout.add_viewport(
+        center=vp_center_paper,
+        size=(print_w, print_h),
+        view_center_point=(center_x, center_y),
+        view_height=view_height_model,
+        dxfattribs={"layer": vp_layer},
+    )
+
+    project_info = ir.get("project") or {}
+    metadata = dict(DEFAULT_SHEET_METADATA)
+    metadata.update({
+        "PROJECT_NAME": str(project_info.get("name", "")),
+        "PROJECT_ID": str(project_info.get("id", "")),
+        "SHEET_NO": sheet_id,
+        "SHEET_TITLE": sheet_title,
+        "DISCIPLINE": discipline,
+        "SCALE": f"1:{int(round(scale_den))}",
+        "PAPER_SIZE": paper_size,
+    })
+    _apply_title_block(
+        doc=doc,
+        layout=layout,
+        paper_size=paper_size,
+        paper_w=paper_w,
+        paper_h=paper_h,
+        margins=margins,
+        tb_height=tb_height,
+        title_block_cfg=cfg.get("title_block") or {},
+        metadata=metadata,
+        tb_layer=layer_map.get("title_block", "G-ANNO-TTLB"),
+        ts_name=ts_name,
+    )
+    return overflow_info
+
+
+def _run_custom_script(
+    script_path: PathLike,
+    doc: ezdxf.document.Drawing,
+    ir: Dict[str, Any],
+    cfg: Dict[str, Any],
+    sheet_id: Optional[str],
+) -> None:
+    p = Path(script_path)
+    if not p.is_file():
+        raise FileNotFoundError(f"Custom DXF plot script not found: {p}")
+    spec = importlib.util.spec_from_file_location("debim_custom_dxf_plot", str(p))
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load custom plot script: {p}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    fn: Optional[Callable[..., Any]] = getattr(module, "plot", None) or getattr(module, "main", None)
+    if callable(fn):
+        fn(doc=doc, ir=ir, style=cfg, sheet=sheet_id)
+
+
+def _should_include_class(
+    ifc_class: str,
+    include_classes: Optional[Set[str]],
+    exclude_classes: Optional[Set[str]],
+) -> bool:
+    if exclude_classes and ifc_class in exclude_classes:
+        return False
+    if include_classes is not None:
+        return ifc_class in include_classes
+    return True
+
+
 def export_ir_to_styled_dxf(
     ir: Dict[str, Any],
     output_path: PathLike,
     style: Optional[Union[str, Path, Dict[str, Any]]] = None,
     storey: Optional[str] = None,
+    sheet: Optional[str] = None,
+    sheet_matrix: Optional[Union[str, Path, Dict[str, Any]]] = None,
+    script: Optional[PathLike] = None,
 ) -> Path:
     """
-    Export a resolved deBIM JSON IR dictionary directly to a styled 2D DXF floor plan.
+    Export a resolved deBIM JSON IR dictionary directly to a styled 2D DXF drawing.
+
+    Supports:
+    - DEBIM XDATA tag tracking on all emitted element entities
+    - Per-element `dxf_block` INSERT + external `blocks.library_dxf`
+    - Paper Space `VIEWPORT` + overflow checking (`warn_clip` | `auto_fit` | `error`)
+    - Bring-Your-Own DXF Title Block with ATTDEF/Text placeholder injection
+    - Sheet-matrix class filtering via `sheet="A-101"`
+    - Custom user plot script hook via `script="scripts/my_plot.py"`
     """
     cfg = load_dxf_style(style)
     unit_scale = 1000.0 if str(cfg.get("units", "mm")).lower() == "mm" else 1.0
 
+    matrix = sheet_matrix if isinstance(sheet_matrix, dict) else load_sheet_matrix(sheet_matrix)
+    sheet_spec: Dict[str, Any] = {}
+    include_classes: Optional[Set[str]] = None
+    exclude_classes: Optional[Set[str]] = None
+    if sheet:
+        sheet_spec = matrix.get(sheet, {}) if isinstance(matrix, dict) else {}
+        inc = sheet_spec.get("include_classes")
+        exc = sheet_spec.get("exclude_classes")
+        if isinstance(inc, list) and inc:
+            include_classes = {str(c) for c in inc}
+        if isinstance(exc, list) and exc:
+            exclude_classes = {str(c) for c in exc}
+
     doc = ezdxf.new("R2010", setup=True)
     doc.header["$INSUNITS"] = 4 if unit_scale == 1000.0 else 6  # 4=mm, 6=m
     _ensure_linetypes(doc)
+    _ensure_appid(doc, DEBIM_APPID)
 
     # Configure Thai/Unicode Text Style
     ts_cfg = cfg["text_style"]
@@ -158,7 +710,44 @@ def export_ir_to_styled_dxf(
     target_storey = storey or (storeys[0]["id"] if storeys else None)
 
     def _match_storey(el: Dict[str, Any]) -> bool:
-        return target_storey is None or el.get("storey") == target_storey
+        return target_storey is None or el.get("storey") is None or el.get("storey") == target_storey
+
+    content_bbox: Optional[Tuple[float, float, float, float]] = None
+    tag_bboxes: Dict[str, Tuple[float, float, float, float]] = {}
+    space_bboxes: Dict[str, Tuple[float, float, float, float]] = {}
+
+    def _record_pts(tag: Optional[str], pts: Iterable[Tuple[float, float]], is_space: bool = False) -> None:
+        nonlocal content_bbox
+        pts_list = list(pts)
+        if not pts_list:
+            return
+        content_bbox = _update_bbox(content_bbox, pts_list)
+        if tag:
+            tag_bboxes[tag] = _update_bbox(tag_bboxes.get(tag), pts_list)  # type: ignore[assignment]
+            if is_space:
+                space_bboxes[tag] = _update_bbox(space_bboxes.get(tag), pts_list)  # type: ignore[assignment]
+
+    def _emit_block_or_rect(
+        el: Dict[str, Any],
+        cx: float,
+        cy: float,
+        w: float,
+        d: float,
+        rot: float,
+        layer: str,
+        ifc_class: str,
+    ) -> None:
+        tag = el.get("tag")
+        blk_name = el.get("dxf_block") or blocks_cfg.get(ifc_class)
+        if blk_name and blk_name in doc.blocks:
+            ent = msp.add_blockref(blk_name, (cx, cy), dxfattribs={"layer": layer, "rotation": rot})
+            _attach_xdata(ent, tag, ifc_class)
+            _record_pts(tag, _rotated_rect(cx, cy, max(w, 0.2 * unit_scale), max(d, 0.2 * unit_scale), rot))
+        else:
+            rect = _rotated_rect(cx, cy, max(w, 0.1 * unit_scale), max(d, 0.1 * unit_scale), rot)
+            ent = msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": layer})
+            _attach_xdata(ent, tag, ifc_class)
+            _record_pts(tag, rect)
 
     # 1. Grids (Cartesian + Radial)
     grids = resolved.get("grids", {})
@@ -168,14 +757,14 @@ def export_ir_to_styled_dxf(
     bubble_h = float(ts_cfg.get("grid_bubble_height", 300.0)) * (1.0 if unit_scale == 1000.0 else 0.001)
 
     if axes_x and axes_y:
-        xs = sorted(axes_x.values())
-        ys = sorted(axes_y.values())
+        xs = sorted(float(v) for v in axes_x.values())
+        ys = sorted(float(v) for v in axes_y.values())
         ext = 1.5 * unit_scale
         min_x, max_x = xs[0] * unit_scale, xs[-1] * unit_scale
         min_y, max_y = ys[0] * unit_scale, ys[-1] * unit_scale
 
         for label, xv in axes_x.items():
-            x = xv * unit_scale
+            x = float(xv) * unit_scale
             msp.add_line((x, min_y - ext), (x, max_y + ext), dxfattribs={"layer": grid_layer})
             msp.add_circle((x, max_y + ext + bubble_h * 1.2), bubble_h * 1.2, dxfattribs={"layer": grid_layer})
             msp.add_text(
@@ -184,7 +773,7 @@ def export_ir_to_styled_dxf(
             )
 
         for label, yv in axes_y.items():
-            y = yv * unit_scale
+            y = float(yv) * unit_scale
             msp.add_line((min_x - ext, y), (max_x + ext, y), dxfattribs={"layer": grid_layer})
             msp.add_circle((min_x - ext - bubble_h * 1.2, y), bubble_h * 1.2, dxfattribs={"layer": grid_layer})
             msp.add_text(
@@ -192,7 +781,6 @@ def export_ir_to_styled_dxf(
                 dxfattribs={"layer": grid_layer, "style": ts_name, "height": bubble_h, "insert": (min_x - ext - bubble_h * 1.2, y)},
             )
 
-        # Overall grid dimensions
         dim_layer = layer_map["dimension"]
         if len(xs) >= 2:
             msp.add_linear_dim(
@@ -210,11 +798,10 @@ def export_ir_to_styled_dxf(
                 dxfattribs={"layer": dim_layer},
             ).render()
 
-    # Radial grid lines (circles + spokes)
     radial = grids.get("radial")
     if isinstance(radial, dict):
         ox, oy = radial.get("origin", [0.0, 0.0])
-        ox, oy = ox * unit_scale, oy * unit_scale
+        ox, oy = float(ox) * unit_scale, float(oy) * unit_scale
         axes_r = radial.get("axes_r", {}) or {}
         axes_t = radial.get("axes_theta", {}) or {}
         max_r = max((float(v) for v in axes_r.values()), default=0.0) * unit_scale
@@ -231,103 +818,246 @@ def export_ir_to_styled_dxf(
 
     # 2. Slabs
     slab_layer = layer_map["slab_outline"]
-    for slab in resolved.get("slabs", []):
-        if not _match_storey(slab):
-            continue
-        pts = [(p[0] * unit_scale, p[1] * unit_scale) for p in slab.get("boundary", [])]
-        if len(pts) >= 3:
-            msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": slab_layer})
+    if _should_include_class("IfcSlab", include_classes, exclude_classes):
+        for slab in resolved.get("slabs", []):
+            if not _match_storey(slab):
+                continue
+            pts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in slab.get("boundary", [])]
+            if len(pts) >= 3:
+                ent = msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": slab_layer})
+                _attach_xdata(ent, slab.get("tag"), "IfcSlab")
+                _record_pts(slab.get("tag"), pts)
 
-    # 3. Beams (overhead dashed)
+    # 3. Roofs
+    roof_layer = layer_map["roof"]
+    if _should_include_class("IfcRoof", include_classes, exclude_classes):
+        for roof in resolved.get("roofs", []):
+            if not _match_storey(roof):
+                continue
+            pts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in roof.get("boundary", [])]
+            if len(pts) >= 3:
+                ent = msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": roof_layer})
+                _attach_xdata(ent, roof.get("tag"), "IfcRoof")
+                _record_pts(roof.get("tag"), pts)
+
+    # 4. Footings
+    footing_layer = layer_map["footing"]
+    if _should_include_class("IfcFooting", include_classes, exclude_classes):
+        for ft in resolved.get("footings", []):
+            if not _match_storey(ft):
+                continue
+            pts_raw = ft.get("boundary")
+            if isinstance(pts_raw, list) and len(pts_raw) >= 3:
+                pts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in pts_raw]
+                ent = msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": footing_layer})
+                _attach_xdata(ent, ft.get("tag"), "IfcFooting")
+                _record_pts(ft.get("tag"), pts)
+            elif "x" in ft and "y" in ft:
+                cx, cy = float(ft["x"]) * unit_scale, float(ft["y"]) * unit_scale
+                w = float(ft.get("width", 1.0)) * unit_scale
+                d = float(ft.get("depth", 1.0)) * unit_scale
+                rect = _rotated_rect(cx, cy, w, d, float(ft.get("rotation_deg", 0.0)))
+                ent = msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": footing_layer})
+                _attach_xdata(ent, ft.get("tag"), "IfcFooting")
+                _record_pts(ft.get("tag"), rect)
+
+    # 5. Beams (overhead dashed)
     beam_layer = layer_map["beam_above"]
-    for beam in resolved.get("beams", []):
-        if not _match_storey(beam):
-            continue
-        s = beam["start"]
-        e = beam["end"]
-        p1 = (s[0] * unit_scale, s[1] * unit_scale)
-        p2 = (e[0] * unit_scale, e[1] * unit_scale)
-        msp.add_line(p1, p2, dxfattribs={"layer": beam_layer})
+    if _should_include_class("IfcBeam", include_classes, exclude_classes):
+        for beam in resolved.get("beams", []):
+            if not _match_storey(beam):
+                continue
+            s, e = beam["start"], beam["end"]
+            p1 = (float(s[0]) * unit_scale, float(s[1]) * unit_scale)
+            p2 = (float(e[0]) * unit_scale, float(e[1]) * unit_scale)
+            ent = msp.add_line(p1, p2, dxfattribs={"layer": beam_layer})
+            _attach_xdata(ent, beam.get("tag"), "IfcBeam")
+            _record_pts(beam.get("tag"), [p1, p2])
 
-    # 4. Walls (cut polygon + optional hatch)
+    # 6. Walls (cut polygon + curved arc support + optional hatch)
     wall_layer = layer_map["wall_cut"]
     wall_hatch_cfg = cfg.get("hatches", {}).get("IfcWall")
     wall_midpoints: Dict[str, Tuple[float, float, float]] = {}
-    for wall in resolved.get("walls", []):
-        if not _match_storey(wall):
-            continue
-        s = wall["start"]
-        e = wall["end"]
-        p1 = (s[0] * unit_scale, s[1] * unit_scale)
-        p2 = (e[0] * unit_scale, e[1] * unit_scale)
-        thick = float(wall.get("thickness", 0.15)) * unit_scale
-        quad = _wall_quad(p1, p2, thick)
-        if quad:
-            msp.add_lwpolyline(quad, close=True, dxfattribs={"layer": wall_layer})
-            if wall_hatch_cfg:
-                h = msp.add_hatch(color=int(wall_hatch_cfg.get("color", 8)), dxfattribs={"layer": wall_layer})
-                pat = str(wall_hatch_cfg.get("pattern", "ANSI31"))
+    if _should_include_class("IfcWall", include_classes, exclude_classes):
+        for wall in resolved.get("walls", []):
+            if not _match_storey(wall):
+                continue
+            tag = wall.get("tag")
+            s, e = wall["start"], wall["end"]
+            p1 = (float(s[0]) * unit_scale, float(s[1]) * unit_scale)
+            p2 = (float(e[0]) * unit_scale, float(e[1]) * unit_scale)
+            thick = float(wall.get("thickness", 0.15)) * unit_scale
+            arc_pts = wall.get("arc_points") or wall.get("points")
+            if isinstance(arc_pts, list) and len(arc_pts) >= 3:
+                cpts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in arc_pts]
+                ent = msp.add_lwpolyline(cpts, close=False, dxfattribs={"layer": wall_layer})
+                _attach_xdata(ent, tag, "IfcWall")
+                _record_pts(tag, cpts)
+                mid = cpts[len(cpts) // 2]
+                nxt = cpts[min(len(cpts) - 1, len(cpts) // 2 + 1)]
+                wall_midpoints[tag] = (mid[0], mid[1], math.degrees(math.atan2(nxt[1] - mid[1], nxt[0] - mid[0])))
+                continue
+
+            quad = _wall_quad(p1, p2, thick)
+            if quad:
+                ent = msp.add_lwpolyline(quad, close=True, dxfattribs={"layer": wall_layer})
+                _attach_xdata(ent, tag, "IfcWall")
+                _record_pts(tag, quad)
+                if wall_hatch_cfg:
+                    h = msp.add_hatch(color=int(wall_hatch_cfg.get("color", 8)), dxfattribs={"layer": wall_layer})
+                    pat = str(wall_hatch_cfg.get("pattern", "ANSI31"))
+                    if pat.upper() == "SOLID":
+                        h.set_solid_fill()
+                    else:
+                        h.set_pattern_fill(pat, scale=float(wall_hatch_cfg.get("scale", 20.0)))
+                    h.paths.add_polyline_path(quad, is_closed=True)
+                    _attach_xdata(h, tag, "IfcWall")
+                ang = math.degrees(math.atan2(p2[1] - p1[1], p2[0] - p1[0]))
+                if tag:
+                    wall_midpoints[tag] = ((p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0, ang)
+
+    # 7. Columns (rotated cut polygon + optional hatch)
+    col_layer = layer_map["column_cut"]
+    col_hatch_cfg = cfg.get("hatches", {}).get("IfcColumn")
+    if _should_include_class("IfcColumn", include_classes, exclude_classes):
+        for col in resolved.get("columns", []):
+            if not _match_storey(col):
+                continue
+            tag = col.get("tag")
+            cx, cy = float(col["x"]) * unit_scale, float(col["y"]) * unit_scale
+            w, d = float(col["width"]) * unit_scale, float(col["depth"]) * unit_scale
+            rot = float(col.get("rotation_deg", 0.0))
+            rect = _rotated_rect(cx, cy, w, d, rot)
+            ent = msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": col_layer})
+            _attach_xdata(ent, tag, "IfcColumn")
+            _record_pts(tag, rect)
+            if col_hatch_cfg:
+                h = msp.add_hatch(color=int(col_hatch_cfg.get("color", 8)), dxfattribs={"layer": col_layer})
+                pat = str(col_hatch_cfg.get("pattern", "SOLID"))
                 if pat.upper() == "SOLID":
                     h.set_solid_fill()
                 else:
-                    h.set_pattern_fill(pat, scale=float(wall_hatch_cfg.get("scale", 20.0)))
-                h.paths.add_polyline_path(quad, is_closed=True)
-            ang = math.degrees(math.atan2(p2[1] - p1[1], p2[0] - p1[0]))
-            wall_midpoints[wall["tag"]] = ((p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0, ang)
+                    h.set_pattern_fill(pat, scale=float(col_hatch_cfg.get("scale", 1.0)))
+                h.paths.add_polyline_path(rect, is_closed=True)
+                _attach_xdata(h, tag, "IfcColumn")
 
-    # 5. Columns (rotated cut polygon + optional hatch)
-    col_layer = layer_map["column_cut"]
-    col_hatch_cfg = cfg.get("hatches", {}).get("IfcColumn")
-    for col in resolved.get("columns", []):
-        if not _match_storey(col):
-            continue
-        cx, cy = col["x"] * unit_scale, col["y"] * unit_scale
-        w, d = col["width"] * unit_scale, col["depth"] * unit_scale
-        rot = float(col.get("rotation_deg", 0.0))
-        rect = _rotated_rect(cx, cy, w, d, rot)
-        msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": col_layer})
-        if col_hatch_cfg:
-            h = msp.add_hatch(color=int(col_hatch_cfg.get("color", 8)), dxfattribs={"layer": col_layer})
-            pat = str(col_hatch_cfg.get("pattern", "SOLID"))
-            if pat.upper() == "SOLID":
-                h.set_solid_fill()
-            else:
-                h.set_pattern_fill(pat, scale=float(col_hatch_cfg.get("scale", 1.0)))
-            h.paths.add_polyline_path(rect, is_closed=True)
+    # 8. Stairs
+    stair_layer = layer_map["stair"]
+    if _should_include_class("IfcStair", include_classes, exclude_classes):
+        for st in resolved.get("stairs", []):
+            if not _match_storey(st):
+                continue
+            tag = st.get("tag")
+            pts_raw = st.get("boundary")
+            if isinstance(pts_raw, list) and len(pts_raw) >= 3:
+                pts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in pts_raw]
+                ent = msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": stair_layer})
+                _attach_xdata(ent, tag, "IfcStair")
+                _record_pts(tag, pts)
+            elif "start" in st and "end" in st:
+                p1 = (float(st["start"][0]) * unit_scale, float(st["start"][1]) * unit_scale)
+                p2 = (float(st["end"][0]) * unit_scale, float(st["end"][1]) * unit_scale)
+                w = float(st.get("width", 1.0)) * unit_scale
+                quad = _wall_quad(p1, p2, w)
+                if quad:
+                    ent = msp.add_lwpolyline(quad, close=True, dxfattribs={"layer": stair_layer})
+                    _attach_xdata(ent, tag, "IfcStair")
+                    _record_pts(tag, quad)
 
-    # 6. Openings (IfcDoor / IfcWindow via custom block or schematic symbol)
+    # 9. Openings (IfcDoor / IfcWindow via per-element dxf_block, class block, or schematic symbol)
     opening_layer = layer_map["opening"]
     for op in resolved.get("openings", []):
         if not _match_storey(op):
             continue
+        ifc_cls = str(op.get("class", "IfcDoor"))
+        if not _should_include_class(ifc_cls, include_classes, exclude_classes):
+            continue
         host = op.get("host_wall")
-        if host and host in wall_midpoints:
+        if "x" in op and "y" in op:
+            mx, my = float(op["x"]) * unit_scale, float(op["y"]) * unit_scale
+            ang = float(op.get("rotation_deg", 0.0))
+        elif host and host in wall_midpoints:
             mx, my, ang = wall_midpoints[host]
         else:
             mx, my, ang = 0.0, 0.0, 0.0
-        blk_name = blocks_cfg.get(op["class"])
-        if blk_name and blk_name in doc.blocks:
-            msp.add_blockref(blk_name, (mx, my), dxfattribs={"layer": opening_layer, "rotation": ang})
-        else:
-            ow = float(op.get("width", 0.9)) * unit_scale
-            rect = _rotated_rect(mx, my, ow, 0.15 * unit_scale, ang)
-            msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": opening_layer})
+        ow = float(op.get("width", 0.9)) * unit_scale
+        _emit_block_or_rect(op, mx, my, ow, 0.15 * unit_scale, ang, opening_layer, ifc_cls)
 
-    # 7. Room Labels (Spaces)
+    # 10. Generic / Additional Archetypes (IfcMember, IfcRailing, IfcCurtainWall, IfcFurniture, MEP, Proxy)
+    for key in ("members", "railings", "curtain_walls", "coverings", "ramps", "furniture", "sanitary", "mep", "proxies", "generic"):
+        items = resolved.get(key, [])
+        if not isinstance(items, list):
+            continue
+        for el in items:
+            if not isinstance(el, dict) or not _match_storey(el):
+                continue
+            ifc_cls = str(el.get("class", "IfcBuildingElementProxy"))
+            if not _should_include_class(ifc_cls, include_classes, exclude_classes):
+                continue
+            role = _layer_role_for_class(ifc_cls)
+            lyr = layer_map.get(role, layer_map["proxy"])
+            if isinstance(el.get("boundary"), list) and len(el["boundary"]) >= 3:
+                pts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in el["boundary"]]
+                ent = msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": lyr})
+                _attach_xdata(ent, el.get("tag"), ifc_cls)
+                _record_pts(el.get("tag"), pts)
+            elif "start" in el and "end" in el:
+                p1 = (float(el["start"][0]) * unit_scale, float(el["start"][1]) * unit_scale)
+                p2 = (float(el["end"][0]) * unit_scale, float(el["end"][1]) * unit_scale)
+                ent = msp.add_line(p1, p2, dxfattribs={"layer": lyr})
+                _attach_xdata(ent, el.get("tag"), ifc_cls)
+                _record_pts(el.get("tag"), [p1, p2])
+            elif "x" in el and "y" in el:
+                cx, cy = float(el["x"]) * unit_scale, float(el["y"]) * unit_scale
+                w = float(el.get("width", 0.5)) * unit_scale
+                d = float(el.get("depth", 0.5)) * unit_scale
+                rot = float(el.get("rotation_deg", 0.0))
+                _emit_block_or_rect(el, cx, cy, w, d, rot, lyr, ifc_cls)
+
+    # 11. Room Labels (Spaces)
     label_layer = layer_map["room_label"]
     label_h = float(ts_cfg.get("room_label_height", 250.0)) * (1.0 if unit_scale == 1000.0 else 0.001)
     tpl = str(ts_cfg.get("room_label_template", "{name}\n{area:.1f} m²")).replace("\n", "\\P")
-    for sp in resolved.get("spaces", []):
-        if not _match_storey(sp):
-            continue
-        pts = [(p[0] * unit_scale, p[1] * unit_scale) for p in sp.get("boundary", [])]
-        cx, cy = _polygon_centroid(pts)
-        text = tpl.format(name=sp.get("name", sp.get("tag", "Room")), area=float(sp.get("area", 0.0)))
-        mt = msp.add_mtext(
-            text,
-            dxfattribs={"layer": label_layer, "style": ts_name, "char_height": label_h},
+    if _should_include_class("IfcSpace", include_classes, exclude_classes):
+        for sp in resolved.get("spaces", []):
+            if not _match_storey(sp):
+                continue
+            pts = [(float(p[0]) * unit_scale, float(p[1]) * unit_scale) for p in sp.get("boundary", [])]
+            cx, cy = _polygon_centroid(pts)
+            text = tpl.format(name=sp.get("name", sp.get("tag", "Room")), area=float(sp.get("area", 0.0)))
+            mt = msp.add_mtext(
+                text,
+                dxfattribs={"layer": label_layer, "style": ts_name, "char_height": label_h},
+            )
+            mt.set_location((cx, cy), attachment_point=5)  # MIDDLE_CENTER
+            _attach_xdata(mt, sp.get("tag"), "IfcSpace")
+            _record_pts(sp.get("tag"), pts or [(cx, cy)], is_space=True)
+
+    # 12. Paper Space VIEWPORT + Title Block + Overflow check (when sheet is specified or paper layout configured)
+    if sheet or (cfg.get("paper") and (style is not None)):
+        sheet_id = sheet or str(target_storey or "Sheet-1")
+        sheet_title = str(sheet_spec.get("title_th") or sheet_spec.get("title_en") or f"Storey {target_storey or ''}").strip()
+        discipline = str(sheet_spec.get("discipline", ""))
+        _setup_paper_viewport(
+            doc=doc,
+            sheet_id=sheet_id,
+            sheet_title=sheet_title,
+            discipline=discipline,
+            cfg=cfg,
+            ir=ir,
+            unit_scale=unit_scale,
+            content_bbox=content_bbox,
+            axes_x=axes_x,
+            axes_y=axes_y,
+            tag_bboxes=tag_bboxes,
+            space_bboxes=space_bboxes,
+            layer_map=layer_map,
+            ts_name=ts_name,
         )
-        mt.set_location((cx, cy), attachment_point=5)  # MIDDLE_CENTER
+
+    # 13. Optional user custom plot script hook
+    if script:
+        _run_custom_script(script, doc, ir, cfg, sheet)
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)

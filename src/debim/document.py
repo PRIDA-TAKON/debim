@@ -504,11 +504,22 @@ class Document:
         output_path: PathLike,
         style: Optional[Union[str, Path, Dict[str, Any]]] = None,
         storey: Optional[str] = None,
+        sheet: Optional[str] = None,
+        sheet_matrix: Optional[Union[str, Path, Dict[str, Any]]] = None,
+        script: Optional[PathLike] = None,
     ) -> Path:
         """Export resolved 2D floor plan directly to styled DXF using dxf_style.yaml."""
         from debim.draw.styled_dxf import export_ir_to_styled_dxf
 
-        return export_ir_to_styled_dxf(self.ir(), output_path, style=style, storey=storey)
+        return export_ir_to_styled_dxf(
+            self.ir(),
+            output_path,
+            style=style,
+            storey=storey,
+            sheet=sheet,
+            sheet_matrix=sheet_matrix,
+            script=script,
+        )
 
     def export_html_3d(self, output_path: PathLike) -> Path:
         """Export lightweight standalone IR-based HTML/Three.js 3D viewer."""

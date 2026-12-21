@@ -1,0 +1,62 @@
+# debim v2.3.0 Minimal Production DXF Style & Viewport Configuration
+# Reference: docs/STANDARD_DRAWING_SHEETS.md (Section 10) & docs/DXF_VERIFICATION_PLAN.md (Section 3)
+#
+# Note: This v2 reference config does not replace legacy dxf_style.yaml.
+# Use with: debim draw dxf -m project.debim --sheet A-101 --config dxf_style_v2.yaml
+
+paper:
+  size: "A3"                  # A4 | A3 | A2 | A1 | A0
+  orientation: "landscape"    # landscape | portrait
+
+scale: "1:100"                # Default Paper Space viewport scale (override per sheet)
+overflow: "warn_clip"         # warn_clip | auto_fit | error (no silent rescaling by default)
+
+plot_style:
+  mode: "CTB"                 # CTB | STB
+  file: "thai_std.ctb"        # Optional plot style table name/path
+  layers:
+    A-WALL: { color: 7, lineweight_mm: 0.35, linetype: "CONTINUOUS" }
+    A-DOOR: { color: 4, lineweight_mm: 0.25, linetype: "CONTINUOUS" }
+    A-WIN:  { color: 4, lineweight_mm: 0.25, linetype: "CONTINUOUS" }
+    S-GRID: { color: 8, lineweight_mm: 0.18, linetype: "CENTER" }
+    S-COLS: { color: 1, lineweight_mm: 0.40, linetype: "CONTINUOUS" }
+    S-BEAM: { color: 3, lineweight_mm: 0.25, linetype: "DASHED" }
+    E-LIGHT: { color: 3, lineweight_mm: 0.18, linetype: "CONTINUOUS" }
+    AC-DUCT: { color: 5, lineweight_mm: 0.25, linetype: "CONTINUOUS" }
+    SN-SUPPLY: { color: 4, lineweight_mm: 0.25, linetype: "CONTINUOUS" }
+    SN-DRAIN: { color: 6, lineweight_mm: 0.25, linetype: "DASHED" }
+    FP-SPRK: { color: 1, lineweight_mm: 0.25, linetype: "CONTINUOUS" }
+    L-PLANT: { color: 3, lineweight_mm: 0.18, linetype: "CONTINUOUS" }
+    ID-FURN: { color: 2, lineweight_mm: 0.18, linetype: "CONTINUOUS" }
+
+title_block:                  # Optional: Bring Your Own DXF Title Block (ATTDEF placeholders)
+  A3: "templates/company_title_A3.dxf"
+  A1: "templates/company_title_A1.dxf"
+
+viewport:
+  center: "auto"              # Default: auto | { grid: [...] } | { space: "..." } | { tag: "..." } | { point: [x, y] }
+  offset_mm: [0.0, 0.0]
+  clip: true
+
+# Per-sheet overrides for scale, overflow policy, and viewport framing
+sheets:
+  A-101:
+    scale: "1:100"
+    overflow: "warn_clip"
+    viewport:
+      center:
+        grid: ["X5", "Y8"]
+      offset_mm: [0.0, 0.0]
+      clip: true
+
+  A-401:
+    scale: "1:25"
+    viewport:
+      center:
+        space: "BATHROOM_1"
+      clip: true
+
+  S-101:
+    scale: "1:100"
+    viewport:
+      crop_box: [0.0, 0.0, 12.0, 10.0]   # Zone A crop window in meters

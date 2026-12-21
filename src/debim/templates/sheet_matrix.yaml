@@ -1,0 +1,961 @@
+# debim v2.3.0 Standard Drawing Sheet-to-Class Visibility Matrix
+# Reference: docs/STANDARD_DRAWING_SHEETS.md & docs/DXF_VERIFICATION_PLAN.md (Stage 2)
+#
+# Disciplines: S (Structural), A (Architectural), E (Electrical & Telecom),
+#              AC (HVAC / Mechanical), SN (Sanitary), FP (Fire Protection),
+#              L (Landscape), ID (Interior Design)
+
+version: "2.3.0"
+
+sheets:
+  # ============================================================================
+  # 1. Structural (S)
+  # ============================================================================
+  S-001:
+    title_th: "ปกและสารบัญแบบโครงสร้าง"
+    title_en: "Cover & Drawing Index"
+    discipline: "S"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: []
+    exclude_classes: []
+    layers: ["S-ANNO", "G-TTLB"]
+
+  S-002:
+    title_th: "รายการประกอบแบบและข้อกำหนดทั่วไปโครงสร้าง"
+    title_en: "Structural General Notes & Legend"
+    discipline: "S"
+    default_scale: "NTS"
+    view_type: "detail"
+    include_classes: []
+    exclude_classes: []
+    layers: ["S-ANNO"]
+
+  S-003:
+    title_th: "มาตรฐานการต่อเหล็ก ระยะทาบ ระยะหุ้ม และข้อกำหนดวัสดุ"
+    title_en: "Standard Rebar & Concrete Specifications"
+    discipline: "S"
+    default_scale: "NTS"
+    view_type: "detail"
+    include_classes: ["IfcReinforcingBar"]
+    exclude_classes: []
+    layers: ["S-REBR", "S-ANNO"]
+
+  S-101:
+    title_th: "แปลนฐานรากและเสาเข็ม"
+    title_en: "Pile & Foundation Plan"
+    discipline: "S"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: -0.50
+    include_classes: ["IfcFooting", "IfcPile", "IfcSlab"]
+    exclude_classes: ["IfcFurniture", "IfcCovering", "IfcDoor", "IfcWindow"]
+    layers: ["S-GRID", "S-FNDN", "S-PILE", "S-ANNO-DIMS"]
+
+  S-102:
+    title_th: "แปลนคานคอดินและเสาตอม่อ"
+    title_en: "Ground Beam & Stub Column Plan"
+    discipline: "S"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 0.00
+    include_classes: ["IfcBeam", "IfcColumn", "IfcSlab", "IfcFooting"]
+    exclude_classes: ["IfcFurniture", "IfcCovering", "IfcDoor", "IfcWindow"]
+    layers: ["S-GRID", "S-COLS", "S-BEAM", "S-SLAB", "S-ANNO-DIMS"]
+
+  S-103:
+    title_th: "แปลนโครงสร้างพื้นและคานแต่ละชั้น"
+    title_en: "Structural Framing & Slab Plan"
+    discipline: "S"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 0.00
+    sheet_pattern: "S-103..10x"
+    include_classes: ["IfcBeam", "IfcSlab", "IfcColumn", "IfcStair", "IfcStairFlight"]
+    exclude_classes: ["IfcFurniture", "IfcCovering", "IfcDoor", "IfcWindow", "IfcWall"]
+    layers: ["S-GRID", "S-COLS", "S-BEAM", "S-SLAB", "S-STRS", "S-ANNO-DIMS"]
+
+  S-110:
+    title_th: "แปลนโครงสร้างหลังคา"
+    title_en: "Roof Framing Plan"
+    discipline: "S"
+    default_scale: "1:100"
+    view_type: "roof_plan"
+    include_classes: ["IfcMember", "IfcBeam", "IfcRoof", "IfcColumn"]
+    exclude_classes: ["IfcFurniture", "IfcDoor", "IfcWindow", "IfcSpace"]
+    layers: ["S-GRID", "S-ROOF", "S-TRUSS", "S-BEAM", "S-ANNO-DIMS"]
+
+  S-301:
+    title_th: "รูปตัดโครงสร้างหลัก"
+    title_en: "Key Structural Sections"
+    discipline: "S"
+    default_scale: "1:50"
+    view_type: "section"
+    include_classes: ["IfcFooting", "IfcPile", "IfcColumn", "IfcBeam", "IfcSlab", "IfcMember", "IfcStair", "IfcRoof"]
+    exclude_classes: ["IfcFurniture", "IfcLightFixture", "IfcSanitaryTerminal"]
+    layers: ["S-GRID", "S-FNDN", "S-COLS", "S-BEAM", "S-SLAB", "S-ROOF", "S-ANNO-DIMS"]
+
+  S-501:
+    title_th: "แบบขยายฐานรากและเสาตอม่อ"
+    title_en: "Footing & Pile Cap Details"
+    discipline: "S"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcFooting", "IfcPile", "IfcColumn", "IfcReinforcingBar"]
+    exclude_classes: []
+    layers: ["S-FNDN", "S-PILE", "S-REBR", "S-ANNO-DIMS"]
+
+  S-502:
+    title_th: "แบบขยายเสา"
+    title_en: "Column Details & Schedule"
+    discipline: "S"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcColumn", "IfcReinforcingBar"]
+    exclude_classes: []
+    layers: ["S-COLS", "S-REBR", "S-ANNO-DIMS"]
+
+  S-503:
+    title_th: "แบบขยายคาน"
+    title_en: "Beam Details & Schedule"
+    discipline: "S"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcBeam", "IfcReinforcingBar"]
+    exclude_classes: []
+    layers: ["S-BEAM", "S-REBR", "S-ANNO-DIMS"]
+
+  S-504:
+    title_th: "แบบขยายพื้นและช่องเปิด"
+    title_en: "Slab Details & Openings"
+    discipline: "S"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcSlab", "IfcOpeningElement", "IfcReinforcingBar"]
+    exclude_classes: []
+    layers: ["S-SLAB", "S-REBR", "S-ANNO-DIMS"]
+
+  S-505:
+    title_th: "แบบขยายบันไดโครงสร้าง"
+    title_en: "Structural Stair Details"
+    discipline: "S"
+    default_scale: "1:25"
+    view_type: "detail"
+    include_classes: ["IfcStair", "IfcStairFlight", "IfcSlab", "IfcReinforcingBar"]
+    exclude_classes: []
+    layers: ["S-STRS", "S-REBR", "S-ANNO-DIMS"]
+
+  S-506:
+    title_th: "แบบขยายโครงสร้างหลังคาและจุดต่อเหล็ก"
+    title_en: "Roof Truss / Steel Connection Details"
+    discipline: "S"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcMember", "IfcBeam", "IfcPlate", "IfcFastener"]
+    exclude_classes: []
+    layers: ["S-TRUSS", "S-ROOF", "S-ANNO-DIMS"]
+
+  S-507:
+    title_th: "แบบขยายโครงสร้างอื่นๆ (บ่อน้ำ, ถังเก็บน้ำ, รั้ว, กำแพงกันดิน)"
+    title_en: "Misc. Structural Details (Water Tank, Fence, Retaining Wall)"
+    discipline: "S"
+    default_scale: "1:25"
+    view_type: "detail"
+    include_classes: ["IfcWall", "IfcSlab", "IfcFooting", "IfcReinforcingBar"]
+    exclude_classes: []
+    layers: ["S-MISC", "S-REBR", "S-ANNO-DIMS"]
+
+  # ============================================================================
+  # 2. Architectural (A)
+  # ============================================================================
+  A-001:
+    title_th: "ปกและสารบัญแบบสถาปัตยกรรม"
+    title_en: "Cover & Drawing Index"
+    discipline: "A"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: []
+    exclude_classes: []
+    layers: ["A-ANNO", "G-TTLB"]
+
+  A-002:
+    title_th: "สัญลักษณ์ คำย่อ และรายการประกอบแบบสถาปัตยกรรม"
+    title_en: "Legend, Abbreviations & General Notes"
+    discipline: "A"
+    default_scale: "NTS"
+    view_type: "detail"
+    include_classes: []
+    exclude_classes: []
+    layers: ["A-ANNO"]
+
+  A-003:
+    title_th: "ผังบริเวณและระยะร่นตามกฎหมาย"
+    title_en: "Site Plan, Setbacks & Area Summary"
+    discipline: "A"
+    default_scale: "1:200"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    include_classes: ["IfcSite", "IfcBuilding", "IfcRoof", "IfcSlab", "IfcWall"]
+    exclude_classes: ["IfcFurniture", "IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment"]
+    layers: ["A-SITE", "A-GRID", "A-ROOF", "A-ANNO-DIMS"]
+
+  A-101:
+    title_th: "แปลนพื้นสถาปัตยกรรมแต่ละชั้น"
+    title_en: "Architectural Floor Plans"
+    discipline: "A"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    sheet_pattern: "A-101..10x"
+    include_classes:
+      - "IfcWall"
+      - "IfcWallStandardCase"
+      - "IfcColumn"
+      - "IfcDoor"
+      - "IfcWindow"
+      - "IfcSlab"
+      - "IfcStair"
+      - "IfcStairFlight"
+      - "IfcRailing"
+      - "IfcSpace"
+      - "IfcSanitaryTerminal"
+    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment", "IfcFooting", "IfcPile"]
+    layers: ["A-GRID", "A-WALL", "A-DOOR", "A-WIN", "A-STRS", "A-ROOM", "A-ANNO-TEXT", "A-ANNO-DIMS"]
+
+  A-110:
+    title_th: "แปลนหลังคาและทางระบายน้ำฝน"
+    title_en: "Roof Plan"
+    discipline: "A"
+    default_scale: "1:100"
+    view_type: "roof_plan"
+    include_classes: ["IfcRoof", "IfcSlab", "IfcWall", "IfcPipeSegment"]
+    exclude_classes: ["IfcFurniture", "IfcDoor", "IfcSpace", "IfcFooting"]
+    layers: ["A-GRID", "A-ROOF", "A-GUTTER", "A-ANNO-DIMS"]
+
+  A-121:
+    title_th: "แปลนฝ้าเพดาน (RCP) แต่ละชั้น"
+    title_en: "Reflected Ceiling Plans"
+    discipline: "A"
+    default_scale: "1:100"
+    view_type: "ceiling_plan"
+    cut_plane_z: 2.60
+    sheet_pattern: "A-121..12x"
+    include_classes: ["IfcCovering", "IfcWall", "IfcColumn", "IfcLightFixture", "IfcAirTerminal", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcFooting", "IfcPile"]
+    layers: ["A-GRID", "A-CLNG", "A-WALL", "E-LIGHT", "A-ANNO-TEXT"]
+
+  A-131:
+    title_th: "แปลนวัสดุปูพื้นแต่ละชั้น"
+    title_en: "Floor Finish Plans"
+    discipline: "A"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 0.50
+    sheet_pattern: "A-131..13x"
+    include_classes: ["IfcSpace", "IfcSlab", "IfcCovering", "IfcWall", "IfcDoor", "IfcStair"]
+    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment"]
+    layers: ["A-GRID", "A-FLOR", "A-WALL", "A-DOOR", "A-ANNO-TEXT"]
+
+  A-201:
+    title_th: "รูปด้านอาคาร 4 ด้าน (หน้า, หลัง, ซ้าย, ขวา)"
+    title_en: "Building Elevations (North/South/East/West)"
+    discipline: "A"
+    default_scale: "1:100"
+    view_type: "elevation"
+    sheet_pattern: "A-201..204"
+    include_classes: ["IfcWall", "IfcRoof", "IfcDoor", "IfcWindow", "IfcSlab", "IfcRailing", "IfcColumn", "IfcCurtainWall"]
+    exclude_classes: ["IfcFurniture", "IfcPipeSegment", "IfcDuctSegment", "IfcFooting", "IfcPile"]
+    layers: ["A-GRID", "A-ELEV", "A-WALL", "A-DOOR", "A-WIN", "A-ROOF", "A-ANNO-DIMS"]
+
+  A-301:
+    title_th: "รูปตัดอาคาร (A-A, B-B และตัดผ่านบันได/ห้องน้ำ)"
+    title_en: "Building Sections"
+    discipline: "A"
+    default_scale: "1:100"
+    view_type: "section"
+    sheet_pattern: "A-301..302"
+    include_classes:
+      - "IfcWall"
+      - "IfcSlab"
+      - "IfcRoof"
+      - "IfcColumn"
+      - "IfcBeam"
+      - "IfcDoor"
+      - "IfcWindow"
+      - "IfcStair"
+      - "IfcStairFlight"
+      - "IfcRailing"
+      - "IfcCovering"
+      - "IfcFooting"
+    exclude_classes: ["IfcPipeSegment", "IfcCableCarrierSegment"]
+    layers: ["A-GRID", "A-SECT", "A-WALL", "S-SLAB", "S-BEAM", "A-ROOF", "A-ANNO-DIMS"]
+
+  A-401:
+    title_th: "แบบขยายห้องน้ำ (แปลนและรูปด้านในทุกด้าน)"
+    title_en: "Enlarged Toilet / Bathroom Plans & Elevations"
+    discipline: "A"
+    default_scale: "1:25"
+    view_type: "enlarged_plan"
+    cut_plane_z: 1.20
+    include_classes: ["IfcWall", "IfcDoor", "IfcWindow", "IfcSanitaryTerminal", "IfcCovering", "IfcSpace"]
+    exclude_classes: ["IfcRoof", "IfcFooting", "IfcPile"]
+    layers: ["A-WALL", "A-DOOR", "A-WIN", "A-FIXT", "A-FLOR", "A-ANNO-DIMS"]
+
+  A-402:
+    title_th: "แบบขยายบันได ราวกันตก และทางลาด"
+    title_en: "Enlarged Stair, Railing & Ramp Details"
+    discipline: "A"
+    default_scale: "1:25"
+    view_type: "enlarged_plan"
+    cut_plane_z: 1.20
+    include_classes: ["IfcStair", "IfcStairFlight", "IfcRailing", "IfcRamp", "IfcWall", "IfcSlab"]
+    exclude_classes: ["IfcFurniture", "IfcFooting", "IfcPile"]
+    layers: ["A-STRS", "A-WALL", "A-ANNO-DIMS"]
+
+  A-403:
+    title_th: "แบบขยายผนังกันเปื้อน เคาน์เตอร์ครัว และช่องชาร์ป"
+    title_en: "Enlarged Kitchen & Shaft Details"
+    discipline: "A"
+    default_scale: "1:25"
+    view_type: "enlarged_plan"
+    cut_plane_z: 1.20
+    include_classes: ["IfcWall", "IfcFurnishingElement", "IfcFurniture", "IfcSanitaryTerminal", "IfcSpace"]
+    exclude_classes: ["IfcRoof", "IfcFooting", "IfcPile"]
+    layers: ["A-WALL", "A-CASE", "A-FIXT", "A-ANNO-DIMS"]
+
+  A-501:
+    title_th: "แบบขยายรายละเอียดผนัง (Wall Section & Partition Types)"
+    title_en: "Wall Types & Construction Details"
+    discipline: "A"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcWall", "IfcWallStandardCase", "IfcCovering", "IfcSlab"]
+    exclude_classes: []
+    layers: ["A-WALL", "A-DETL", "A-ANNO-DIMS"]
+
+  A-502:
+    title_th: "แบบขยายชายคา รางน้ำ ฝ้าภายนอก และกันซึม"
+    title_en: "Eaves, Gutter, Waterproofing & Roof Edge Details"
+    discipline: "A"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcRoof", "IfcCovering", "IfcWall", "IfcMember", "IfcPipeSegment"]
+    exclude_classes: []
+    layers: ["A-ROOF", "A-DETL", "A-ANNO-DIMS"]
+
+  A-503:
+    title_th: "แบบขยายรั้ว ประตูรั้ว ป้าย และงานภายนอกอาคาร"
+    title_en: "Fence, Gate & Exterior Details"
+    discipline: "A"
+    default_scale: "1:25"
+    view_type: "detail"
+    include_classes: ["IfcWall", "IfcDoor", "IfcRailing", "IfcFooting"]
+    exclude_classes: []
+    layers: ["A-SITE", "A-DETL", "A-ANNO-DIMS"]
+
+  A-601:
+    title_th: "ตารางและแบบขยายประตู-หน้าต่าง (Door & Window Schedule)"
+    title_en: "Door & Window Types & Schedule"
+    discipline: "A"
+    default_scale: "1:25"
+    view_type: "schedule"
+    include_classes: ["IfcDoor", "IfcWindow"]
+    exclude_classes: []
+    layers: ["A-DOOR", "A-WIN", "A-ANNO-TEXT"]
+
+  A-602:
+    title_th: "ตารางรายการวัสดุผิว (พื้น ผนัง ฝ้า)"
+    title_en: "Room Finish Schedule"
+    discipline: "A"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: ["IfcSpace", "IfcCovering"]
+    exclude_classes: []
+    layers: ["A-ROOM", "A-ANNO-TEXT"]
+
+  # ============================================================================
+  # 3. Electrical & Communication (E)
+  # ============================================================================
+  E-001:
+    title_th: "ปกและสารบัญแบบไฟฟ้าและสื่อสาร"
+    title_en: "Cover & Drawing Index"
+    discipline: "E"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: []
+    exclude_classes: []
+    layers: ["E-ANNO", "G-TTLB"]
+
+  E-002:
+    title_th: "สัญลักษณ์ไฟฟ้า คำย่อ และข้อกำหนดทั่วไป"
+    title_en: "Electrical Symbols, Legend & Notes"
+    discipline: "E"
+    default_scale: "NTS"
+    view_type: "detail"
+    include_classes: []
+    exclude_classes: []
+    layers: ["E-ANNO"]
+
+  E-101:
+    title_th: "แปลนไฟฟ้าแสงสว่างแต่ละชั้น"
+    title_en: "Lighting Plans"
+    discipline: "E"
+    default_scale: "1:100"
+    view_type: "ceiling_plan"
+    cut_plane_z: 2.60
+    sheet_pattern: "E-101..10x"
+    include_classes: ["IfcLightFixture", "IfcSwitchingDevice", "IfcCableCarrierSegment", "IfcWall", "IfcDoor", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcPipeSegment", "IfcDuctSegment", "IfcFooting"]
+    layers: ["A-GRID", "A-WALL", "E-LIGHT", "E-WIRE", "E-ANNO-TEXT"]
+
+  E-111:
+    title_th: "แปลนปลั๊กไฟและไฟฟ้ากำลังแต่ละชั้น"
+    title_en: "Power & Receptacle Plans"
+    discipline: "E"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    sheet_pattern: "E-111..11x"
+    include_classes: ["IfcOutlet", "IfcElectricDistributionBoard", "IfcCableCarrierSegment", "IfcWall", "IfcDoor", "IfcSpace"]
+    exclude_classes: ["IfcLightFixture", "IfcPipeSegment", "IfcDuctSegment", "IfcFooting"]
+    layers: ["A-GRID", "A-WALL", "E-POWER", "E-WIRE", "E-PANEL", "E-ANNO-TEXT"]
+
+  E-121:
+    title_th: "แปลนระบบสื่อสาร (LAN, โทรศัพท์, TV/MATV, CCTV, Access Control)"
+    title_en: "Telecom, Data & Security Plans"
+    discipline: "E"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    sheet_pattern: "E-121..12x"
+    include_classes: ["IfcCommunicationsAppliance", "IfcOutlet", "IfcCableCarrierSegment", "IfcWall", "IfcDoor", "IfcSpace"]
+    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcFooting"]
+    layers: ["A-GRID", "A-WALL", "E-COMM", "E-DATA", "E-ANNO-TEXT"]
+
+  E-131:
+    title_th: "แปลนระบบแจ้งเหตุเพลิงไหม้ (Fire Alarm)"
+    title_en: "Fire Alarm System Plans"
+    discipline: "E"
+    default_scale: "1:100"
+    view_type: "ceiling_plan"
+    cut_plane_z: 2.60
+    sheet_pattern: "E-131..13x"
+    include_classes: ["IfcAlarm", "IfcSensor", "IfcWall", "IfcDoor", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcPipeSegment", "IfcDuctSegment", "IfcFooting"]
+    layers: ["A-GRID", "A-WALL", "E-FIRE", "E-ANNO-TEXT"]
+
+  E-141:
+    title_th: "แปลนระบบสายล่อฟ้าและระบบต่อลงดิน"
+    title_en: "Lightning Protection & Grounding Plan"
+    discipline: "E"
+    default_scale: "1:100"
+    view_type: "roof_plan"
+    include_classes: ["IfcRoof", "IfcCableCarrierSegment", "IfcElectricFlowStorageDevice"]
+    exclude_classes: ["IfcFurniture", "IfcDoor", "IfcWindow"]
+    layers: ["A-GRID", "A-ROOF", "E-LTNG", "E-GRND", "E-ANNO-TEXT"]
+
+  E-151:
+    title_th: "แปลนเมนไฟฟ้าภายนอกอาคาร (มิเตอร์/หม้อแปลง/เสาไฟฟ้า/บ่อพัก)"
+    title_en: "Site Electrical & Feeder Routing Plan"
+    discipline: "E"
+    default_scale: "1:200"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    include_classes: ["IfcSite", "IfcBuilding", "IfcCableCarrierSegment", "IfcTransformer", "IfcElectricDistributionBoard"]
+    exclude_classes: ["IfcFurniture", "IfcDoor", "IfcWindow"]
+    layers: ["A-SITE", "E-SITE", "E-FEED", "E-ANNO-TEXT"]
+
+  E-501:
+    title_th: "แบบขยายการติดตั้ง (ความสูงสวิตช์/ปลั๊ก, บ่อดิน, รางสาย, ช่องชาร์ป)"
+    title_en: "Typical Electrical Installation Details"
+    discipline: "E"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcOutlet", "IfcSwitchingDevice", "IfcCableCarrierSegment", "IfcElectricDistributionBoard"]
+    exclude_classes: []
+    layers: ["E-DETL", "E-ANNO-DIMS"]
+
+  E-601:
+    title_th: "ผังเส้นเดียวไฟฟ้า (Single-Line Diagram — MDB / DB / SDB)"
+    title_en: "Electrical Single-Line Diagram"
+    discipline: "E"
+    default_scale: "NTS"
+    view_type: "diagram"
+    include_classes: ["IfcElectricDistributionBoard", "IfcProtectiveDevice", "IfcTransformer"]
+    exclude_classes: []
+    layers: ["E-DIAG", "E-ANNO-TEXT"]
+
+  E-602:
+    title_th: "ตารางโหลดไฟฟ้า (Load Schedule)"
+    title_en: "Panel Load Schedules"
+    discipline: "E"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: ["IfcElectricDistributionBoard", "IfcLightFixture", "IfcOutlet"]
+    exclude_classes: []
+    layers: ["E-ANNO-TEXT"]
+
+  E-603:
+    title_th: "ผังระบบสื่อสารและระบบแจ้งเหตุเพลิงไหม้ (Riser Diagram)"
+    title_en: "Telecom / CCTV / Fire Alarm Riser Diagrams"
+    discipline: "E"
+    default_scale: "NTS"
+    view_type: "diagram"
+    include_classes: ["IfcCommunicationsAppliance", "IfcAlarm", "IfcSensor"]
+    exclude_classes: []
+    layers: ["E-DIAG", "E-COMM", "E-FIRE", "E-ANNO-TEXT"]
+
+  # ============================================================================
+  # 4. HVAC / Mechanical (AC)
+  # ============================================================================
+  AC-001:
+    title_th: "ปกและสารบัญแบบปรับอากาศและระบายอากาศ"
+    title_en: "Cover & Drawing Index"
+    discipline: "AC"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: []
+    exclude_classes: []
+    layers: ["AC-ANNO", "G-TTLB"]
+
+  AC-002:
+    title_th: "สัญลักษณ์ คำย่อ และข้อกำหนดทั่วไปงานเครื่องกล/แอร์"
+    title_en: "HVAC Symbols, Legend & General Notes"
+    discipline: "AC"
+    default_scale: "NTS"
+    view_type: "detail"
+    include_classes: []
+    exclude_classes: []
+    layers: ["AC-ANNO"]
+
+  AC-101:
+    title_th: "แปลนระบบปรับอากาศและท่อลมแต่ละชั้น (FCU, ท่อลม, หัวจ่ายลม)"
+    title_en: "Air-Conditioning & Ducting Plans"
+    discipline: "AC"
+    default_scale: "1:100"
+    view_type: "ceiling_plan"
+    cut_plane_z: 2.60
+    sheet_pattern: "AC-101..10x"
+    include_classes: ["IfcUnitaryEquipment", "IfcDuctSegment", "IfcDuctFitting", "IfcAirTerminal", "IfcWall", "IfcDoor", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcFooting", "IfcPile"]
+    layers: ["A-GRID", "A-WALL", "AC-EQUIP", "AC-DUCT", "AC-DIFF", "AC-ANNO-TEXT"]
+
+  AC-111:
+    title_th: "แปลนท่อน้ำยา ท่อน้ำเย็น และท่อน้ำทิ้งแอร์แต่ละชั้น"
+    title_en: "Refrigerant / Chilled Water & Condensate Piping Plans"
+    discipline: "AC"
+    default_scale: "1:100"
+    view_type: "ceiling_plan"
+    cut_plane_z: 2.60
+    sheet_pattern: "AC-111..11x"
+    include_classes: ["IfcUnitaryEquipment", "IfcPipeSegment", "IfcPipeFitting", "IfcWall", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcFooting", "IfcPile"]
+    layers: ["A-GRID", "A-WALL", "AC-PIPE", "AC-EQUIP", "AC-ANNO-TEXT"]
+
+  AC-121:
+    title_th: "แปลนระบบระบายอากาศและเติมอากาศบริสุทธิ์ (Exhaust / Fresh Air)"
+    title_en: "Ventilation & Exhaust Plans"
+    discipline: "AC"
+    default_scale: "1:100"
+    view_type: "ceiling_plan"
+    cut_plane_z: 2.60
+    sheet_pattern: "AC-121..12x"
+    include_classes: ["IfcFan", "IfcDuctSegment", "IfcDuctFitting", "IfcAirTerminal", "IfcWall", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcFooting", "IfcPile"]
+    layers: ["A-GRID", "A-WALL", "AC-VENT", "AC-DUCT", "AC-ANNO-TEXT"]
+
+  AC-131:
+    title_th: "แปลนตำแหน่งคอยล์ร้อน/เครื่องจักรบนดาดฟ้าหรือภายนอก"
+    title_en: "Condensing Unit / Rooftop Equipment Plan"
+    discipline: "AC"
+    default_scale: "1:100"
+    view_type: "roof_plan"
+    include_classes: ["IfcUnitaryEquipment", "IfcChiller", "IfcCoolingTower", "IfcRoof", "IfcSlab"]
+    exclude_classes: ["IfcFurniture", "IfcDoor", "IfcWindow"]
+    layers: ["A-GRID", "A-ROOF", "AC-EQUIP", "AC-ANNO-DIMS"]
+
+  AC-301:
+    title_th: "รูปตัดแนวท่อลมและระยะความสูงใต้ฝ้า (Coordination Section)"
+    title_en: "Key Ductwork & Clearance Sections"
+    discipline: "AC"
+    default_scale: "1:50"
+    view_type: "section"
+    include_classes: ["IfcDuctSegment", "IfcAirTerminal", "IfcUnitaryEquipment", "IfcBeam", "IfcSlab", "IfcCovering", "IfcWall"]
+    exclude_classes: ["IfcFurniture"]
+    layers: ["A-GRID", "S-BEAM", "A-CLNG", "AC-DUCT", "AC-EQUIP", "AC-ANNO-DIMS"]
+
+  AC-501:
+    title_th: "แบบขยายการติดตั้งแอร์, แท่นเครื่อง, ขายึดท่อ, หุ้มฉนวน และกับดักน้ำทิ้ง"
+    title_en: "Typical HVAC Installation Details"
+    discipline: "AC"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcUnitaryEquipment", "IfcDuctSegment", "IfcPipeSegment"]
+    exclude_classes: []
+    layers: ["AC-DETL", "AC-ANNO-DIMS"]
+
+  AC-601:
+    title_th: "ตารางรายการเครื่องจักรปรับอากาศและพัดลม (Equipment Schedule)"
+    title_en: "AC & Ventilation Equipment Schedule"
+    discipline: "AC"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: ["IfcUnitaryEquipment", "IfcFan", "IfcAirTerminal"]
+    exclude_classes: []
+    layers: ["AC-ANNO-TEXT"]
+
+  AC-602:
+    title_th: "ผังการไหลระบบปรับอากาศ/ระบายอากาศ (Schematic / Riser Diagram)"
+    title_en: "Refrigerant / Drain / Airflow Riser Diagrams"
+    discipline: "AC"
+    default_scale: "NTS"
+    view_type: "diagram"
+    include_classes: ["IfcUnitaryEquipment", "IfcPipeSegment", "IfcDuctSegment"]
+    exclude_classes: []
+    layers: ["AC-DIAG", "AC-ANNO-TEXT"]
+
+  # ============================================================================
+  # 5. Sanitary (SN)
+  # ============================================================================
+  SN-001:
+    title_th: "ปกและสารบัญแบบสุขาภิบาล"
+    title_en: "Cover & Drawing Index"
+    discipline: "SN"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: []
+    exclude_classes: []
+    layers: ["SN-ANNO", "G-TTLB"]
+
+  SN-002:
+    title_th: "สัญลักษณ์ คำย่อ และข้อกำหนดทั่วไปงานสุขาภิบาล"
+    title_en: "Sanitary Symbols, Legend & Notes"
+    discipline: "SN"
+    default_scale: "NTS"
+    view_type: "detail"
+    include_classes: []
+    exclude_classes: []
+    layers: ["SN-ANNO"]
+
+  SN-101:
+    title_th: "ผังระบบสุขาภิบาลภายนอกอาคาร (มิเตอร์น้ำ, ถังเก็บน้ำ, บำบัด, บ่อพัก, รางระบาย)"
+    title_en: "Site Water Supply, Wastewater & Storm Drain Plan"
+    discipline: "SN"
+    default_scale: "1:200"
+    view_type: "floor_plan"
+    cut_plane_z: 0.00
+    include_classes: ["IfcSite", "IfcBuilding", "IfcPipeSegment", "IfcTank", "IfcPump", "IfcInterceptor"]
+    exclude_classes: ["IfcFurniture", "IfcLightFixture", "IfcDuctSegment"]
+    layers: ["A-SITE", "SN-SUPPLY", "SN-DRAIN", "SN-STORM", "SN-ANNO-TEXT"]
+
+  SN-111:
+    title_th: "แปลนท่อน้ำดีแต่ละชั้น (น้ำเย็น/น้ำร้อน)"
+    title_en: "Cold & Hot Water Supply Plans"
+    discipline: "SN"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    sheet_pattern: "SN-111..11x"
+    include_classes: ["IfcPipeSegment", "IfcPipeFitting", "IfcValve", "IfcSanitaryTerminal", "IfcWall", "IfcDoor", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcLightFixture", "IfcDuctSegment", "IfcFooting"]
+    layers: ["A-GRID", "A-WALL", "SN-SUPPLY", "SN-FIXT", "SN-ANNO-TEXT"]
+
+  SN-121:
+    title_th: "แปลนท่อน้ำทิ้ง น้ำเสีย และท่ออากาศแต่ละชั้น"
+    title_en: "Soil, Waste & Vent Piping Plans"
+    discipline: "SN"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 0.00
+    sheet_pattern: "SN-121..12x"
+    include_classes: ["IfcPipeSegment", "IfcPipeFitting", "IfcSanitaryTerminal", "IfcWall", "IfcDoor", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcLightFixture", "IfcDuctSegment", "IfcFooting"]
+    layers: ["A-GRID", "A-WALL", "SN-DRAIN", "SN-VENT", "SN-FIXT", "SN-ANNO-TEXT"]
+
+  SN-131:
+    title_th: "แปลนระบายน้ำฝนหลังคาและระเบียง"
+    title_en: "Roof & Storm Drainage Plan"
+    discipline: "SN"
+    default_scale: "1:100"
+    view_type: "roof_plan"
+    include_classes: ["IfcRoof", "IfcSlab", "IfcPipeSegment", "IfcPipeFitting"]
+    exclude_classes: ["IfcFurniture", "IfcDoor", "IfcWindow"]
+    layers: ["A-GRID", "A-ROOF", "SN-STORM", "SN-ANNO-TEXT"]
+
+  SN-401:
+    title_th: "แบบขยายท่อห้องน้ำ (Enlarged Toilet Piping Plan)"
+    title_en: "Enlarged Restroom Piping Plans"
+    discipline: "SN"
+    default_scale: "1:25"
+    view_type: "enlarged_plan"
+    cut_plane_z: 1.20
+    include_classes: ["IfcPipeSegment", "IfcPipeFitting", "IfcValve", "IfcSanitaryTerminal", "IfcWall", "IfcDoor"]
+    exclude_classes: ["IfcFurniture", "IfcRoof", "IfcFooting"]
+    layers: ["A-WALL", "SN-SUPPLY", "SN-DRAIN", "SN-FIXT", "SN-ANNO-DIMS"]
+
+  SN-501:
+    title_th: "แบบขยายถังเก็บน้ำ, ปั๊มน้ำ, บ่อบำบัด, บ่อดักไขมัน และบ่อพัก"
+    title_en: "Tank, Pump, Septic, Grease Trap & Manhole Details"
+    discipline: "SN"
+    default_scale: "1:25"
+    view_type: "detail"
+    include_classes: ["IfcTank", "IfcPump", "IfcInterceptor", "IfcPipeSegment", "IfcValve"]
+    exclude_classes: []
+    layers: ["SN-DETL", "SN-ANNO-DIMS"]
+
+  SN-601:
+    title_th: "ไดอะแกรมแนวดิ่งท่อน้ำดีและท่อระบาย (Riser & Isometric Diagrams)"
+    title_en: "Water Supply & Drainage Riser Diagrams"
+    discipline: "SN"
+    default_scale: "NTS"
+    view_type: "diagram"
+    include_classes: ["IfcPipeSegment", "IfcSanitaryTerminal", "IfcTank", "IfcPump"]
+    exclude_classes: []
+    layers: ["SN-DIAG", "SN-SUPPLY", "SN-DRAIN", "SN-ANNO-TEXT"]
+
+  SN-602:
+    title_th: "ตารางรายการสุขภัณฑ์และปั๊มน้ำ (Fixture & Pump Schedule)"
+    title_en: "Sanitary Fixture & Pump Schedule"
+    discipline: "SN"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: ["IfcSanitaryTerminal", "IfcPump", "IfcTank"]
+    exclude_classes: []
+    layers: ["SN-ANNO-TEXT"]
+
+  # ============================================================================
+  # 6. Fire Protection (FP)
+  # ============================================================================
+  FP-001:
+    title_th: "สัญลักษณ์ คำย่อ และข้อกำหนดระบบดับเพลิง"
+    title_en: "Fire Protection Legend & Notes"
+    discipline: "FP"
+    default_scale: "NTS"
+    view_type: "detail"
+    include_classes: []
+    exclude_classes: []
+    layers: ["FP-ANNO"]
+
+  FP-101:
+    title_th: "แปลนท่อดับเพลิง ตู้สายฉีดน้ำ (FHC) หัวสปริงเกลอร์ และถังดับเพลิง"
+    title_en: "Fire Protection / Sprinkler & Extinguisher Plans"
+    discipline: "FP"
+    default_scale: "1:100"
+    view_type: "ceiling_plan"
+    cut_plane_z: 2.60
+    sheet_pattern: "FP-101..10x"
+    include_classes: ["IfcFireSuppressionTerminal", "IfcPipeSegment", "IfcPipeFitting", "IfcValve", "IfcWall", "IfcDoor", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcLightFixture", "IfcFooting"]
+    layers: ["A-GRID", "A-WALL", "FP-SPRK", "FP-PIPE", "FP-EQUP", "FP-ANNO-TEXT"]
+
+  FP-501:
+    title_th: "แบบขยายห้องปั๊มดับเพลิง, วาล์ว, หัวรับน้ำดับเพลิง"
+    title_en: "Fire Pump & Typical Installation Details"
+    discipline: "FP"
+    default_scale: "1:25"
+    view_type: "detail"
+    include_classes: ["IfcPump", "IfcValve", "IfcPipeSegment", "IfcFireSuppressionTerminal"]
+    exclude_classes: []
+    layers: ["FP-DETL", "FP-ANNO-DIMS"]
+
+  FP-601:
+    title_th: "ไดอะแกรมระบบดับเพลิงและตารางรายการอุปกรณ์"
+    title_en: "Fire Protection Riser Diagram & Schedule"
+    discipline: "FP"
+    default_scale: "NTS"
+    view_type: "diagram"
+    include_classes: ["IfcFireSuppressionTerminal", "IfcPump", "IfcPipeSegment", "IfcValve"]
+    exclude_classes: []
+    layers: ["FP-DIAG", "FP-ANNO-TEXT"]
+
+  # ============================================================================
+  # 7. Landscape (L)
+  # ============================================================================
+  L-001:
+    title_th: "ปก สารบัญ และข้อกำหนดทั่วไปงานภูมิทัศน์"
+    title_en: "Cover, Index & Landscape General Notes"
+    discipline: "L"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: []
+    exclude_classes: []
+    layers: ["L-ANNO", "G-TTLB"]
+
+  L-101:
+    title_th: "ผังรวมภูมิทัศน์ (Master Landscape Plan)"
+    title_en: "Master Landscape Plan"
+    discipline: "L"
+    default_scale: "1:200"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    include_classes: ["IfcSite", "IfcBuilding", "IfcSlab", "IfcGeographicElement", "IfcWall"]
+    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment"]
+    layers: ["L-SITE", "L-HARD", "L-PLANT", "L-ANNO-TEXT"]
+
+  L-102:
+    title_th: "ผังกำหนดตำแหน่งและระดับ (Setting-Out & Grading Plan)"
+    title_en: "Setting-Out, Levels & Surface Drainage Plan"
+    discipline: "L"
+    default_scale: "1:200"
+    view_type: "floor_plan"
+    cut_plane_z: 0.50
+    include_classes: ["IfcSite", "IfcSlab", "IfcBuilding"]
+    exclude_classes: ["IfcFurniture", "IfcLightFixture", "IfcDuctSegment"]
+    layers: ["L-SITE", "L-GRAD", "L-ANNO-DIMS"]
+
+  L-103:
+    title_th: "ผังงานดาดแข็ง (Hardscape Plan — ทางเดิน, ลานจอด, ขอบคันหิน, ศาลา)"
+    title_en: "Hardscape & Paving Plan"
+    discipline: "L"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 0.50
+    include_classes: ["IfcSlab", "IfcCovering", "IfcWall", "IfcRailing", "IfcStair"]
+    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment"]
+    layers: ["L-HARD", "L-ANNO-DIMS"]
+
+  L-104:
+    title_th: "ผังงานปลูกต้นไม้และพืชคลุมดิน (Softscape / Planting Plan)"
+    title_en: "Planting Plan"
+    discipline: "L"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    include_classes: ["IfcSite", "IfcGeographicElement", "IfcSlab"]
+    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment"]
+    layers: ["L-PLANT", "L-ANNO-TEXT"]
+
+  L-105:
+    title_th: "ผังระบบไฟส่องสว่างภายนอกและระบบรดน้ำอัตโนมัติ"
+    title_en: "Landscape Lighting & Irrigation Plan"
+    discipline: "L"
+    default_scale: "1:100"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    include_classes: ["IfcLightFixture", "IfcPipeSegment", "IfcGeographicElement", "IfcSite", "IfcSlab"]
+    exclude_classes: ["IfcFurniture", "IfcDuctSegment"]
+    layers: ["L-LIGHT", "L-IRRG", "L-PLANT", "L-ANNO-TEXT"]
+
+  L-501:
+    title_th: "แบบขยายพื้นทางเดิน บ่อน้ำ สระว่ายน้ำ ม้านั่ง และรายละเอียดปลูกต้นไม้"
+    title_en: "Hardscape, Water Feature & Planting Details"
+    discipline: "L"
+    default_scale: "1:20"
+    view_type: "detail"
+    include_classes: ["IfcSlab", "IfcWall", "IfcGeographicElement", "IfcFurniture"]
+    exclude_classes: []
+    layers: ["L-DETL", "L-ANNO-DIMS"]
+
+  L-601:
+    title_th: "ตารางรายการพันธุ์ไม้และวัสดุปูพื้นภายนอก"
+    title_en: "Plant & Exterior Material Schedule"
+    discipline: "L"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: ["IfcGeographicElement", "IfcCovering"]
+    exclude_classes: []
+    layers: ["L-ANNO-TEXT"]
+
+  # ============================================================================
+  # 8. Interior Design (ID)
+  # ============================================================================
+  ID-001:
+    title_th: "ปก สารบัญ สัญลักษณ์ และข้อกำหนดงานตกแต่งภายใน"
+    title_en: "Cover, Index, Legend & General Notes"
+    discipline: "ID"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: []
+    exclude_classes: []
+    layers: ["ID-ANNO", "G-TTLB"]
+
+  ID-101:
+    title_th: "แปลนจัดวางเฟอร์นิเจอร์แต่ละชั้น (Furniture Layout Plan)"
+    title_en: "Furniture Layout Plans"
+    discipline: "ID"
+    default_scale: "1:50"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    sheet_pattern: "ID-101..10x"
+    include_classes: ["IfcFurniture", "IfcFurnishingElement", "IfcWall", "IfcDoor", "IfcWindow", "IfcSpace", "IfcSanitaryTerminal"]
+    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment", "IfcFooting", "IfcPile"]
+    layers: ["A-GRID", "A-WALL", "ID-FURN", "A-DOOR", "A-WIN", "ID-ANNO-TEXT"]
+
+  ID-111:
+    title_th: "แปลนฝ้าตกแต่งและซ่อนไฟแต่ละชั้น"
+    title_en: "Interior Reflected Ceiling Plans"
+    discipline: "ID"
+    default_scale: "1:50"
+    view_type: "ceiling_plan"
+    cut_plane_z: 2.60
+    sheet_pattern: "ID-111..11x"
+    include_classes: ["IfcCovering", "IfcLightFixture", "IfcWall", "IfcAirTerminal", "IfcSpace"]
+    exclude_classes: ["IfcFurniture", "IfcFooting", "IfcPile"]
+    layers: ["A-GRID", "A-WALL", "ID-CLNG", "E-LIGHT", "ID-ANNO-TEXT"]
+
+  ID-121:
+    title_th: "แปลนลายวัสดุปูพื้นตกแต่งแต่ละชั้น"
+    title_en: "Interior Floor Pattern & Finish Plans"
+    discipline: "ID"
+    default_scale: "1:50"
+    view_type: "floor_plan"
+    cut_plane_z: 0.50
+    sheet_pattern: "ID-121..12x"
+    include_classes: ["IfcSpace", "IfcCovering", "IfcSlab", "IfcWall", "IfcDoor", "IfcFurniture"]
+    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment", "IfcFooting"]
+    layers: ["A-GRID", "A-WALL", "ID-FLOR", "ID-ANNO-TEXT"]
+
+  ID-131:
+    title_th: "แปลนตำแหน่งสวิตช์ ปลั๊ก และจุดไฟตกแต่ง (ประสานงาน EE)"
+    title_en: "Interior Electrical Coordination Plans"
+    discipline: "ID"
+    default_scale: "1:50"
+    view_type: "floor_plan"
+    cut_plane_z: 1.20
+    sheet_pattern: "ID-131..13x"
+    include_classes: ["IfcOutlet", "IfcSwitchingDevice", "IfcLightFixture", "IfcFurniture", "IfcWall", "IfcDoor", "IfcSpace"]
+    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcFooting"]
+    layers: ["A-GRID", "A-WALL", "ID-FURN", "E-POWER", "E-LIGHT", "ID-ANNO-DIMS"]
+
+  ID-201:
+    title_th: "รูปด้านภายในแต่ละห้อง (Interior Elevations — A/B/C/D)"
+    title_en: "Interior Room Elevations"
+    discipline: "ID"
+    default_scale: "1:25"
+    view_type: "elevation"
+    sheet_pattern: "ID-201..20x"
+    include_classes: ["IfcWall", "IfcDoor", "IfcWindow", "IfcFurniture", "IfcFurnishingElement", "IfcCovering", "IfcLightFixture", "IfcOutlet"]
+    exclude_classes: ["IfcFooting", "IfcPile", "IfcRoof"]
+    layers: ["ID-ELEV", "ID-FURN", "ID-MILL", "ID-ANNO-DIMS"]
+
+  ID-401:
+    title_th: "แบบขยายเฟอร์นิเจอร์บิวท์อิน (ตู้เสื้อผ้า, เคาน์เตอร์, ครัว, ชั้นทีวี)"
+    title_en: "Built-in Millwork & Joinery Details"
+    discipline: "ID"
+    default_scale: "1:20"
+    view_type: "enlarged_plan"
+    cut_plane_z: 1.20
+    sheet_pattern: "ID-401..40x"
+    include_classes: ["IfcFurniture", "IfcFurnishingElement", "IfcWall", "IfcCovering"]
+    exclude_classes: ["IfcFooting", "IfcPile", "IfcRoof"]
+    layers: ["ID-MILL", "ID-FURN", "ID-ANNO-DIMS"]
+
+  ID-501:
+    title_th: "แบบขยายบัวพื้น บัวฝ้า คิ้วสเตนเลส และรอยต่อวัสดุ"
+    title_en: "Trim, Molding & Material Transition Details"
+    discipline: "ID"
+    default_scale: "1:10"
+    view_type: "detail"
+    include_classes: ["IfcCovering", "IfcWall", "IfcSlab"]
+    exclude_classes: []
+    layers: ["ID-DETL", "ID-ANNO-DIMS"]
+
+  ID-601:
+    title_th: "ตารางรายการเฟอร์นิเจอร์ลอยตัว โคมไฟ และวัสดุตกแต่ง (FF&E Schedule)"
+    title_en: "FF&E & Finish Schedule"
+    discipline: "ID"
+    default_scale: "NTS"
+    view_type: "schedule"
+    include_classes: ["IfcFurniture", "IfcFurnishingElement", "IfcLightFixture", "IfcCovering"]
+    exclude_classes: []
+    layers: ["ID-ANNO-TEXT"]
