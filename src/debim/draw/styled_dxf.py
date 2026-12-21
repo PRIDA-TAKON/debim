@@ -1189,9 +1189,10 @@ def export_ir_to_styled_dxf(
                 if tag:
                     wall_midpoints[tag] = ((p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0, ang)
 
-    # 7. Columns (rotated cut polygon + optional hatch)
+    # 7. Columns (reusable DXF block with WIPEOUT mask so walls never show through, + optional hatch)
     col_layer = layer_map["column_cut"]
     col_hatch_cfg = cfg.get("hatches", {}).get("IfcColumn")
+    use_col_wipeout = bool(blocks_cfg.get("columns_wipeout", blocks_cfg.get("openings_wipeout", True)))
     if _should_include_class("IfcColumn", include_classes, exclude_classes):
         for col in resolved.get("columns", []):
             if not _match_storey(col):
@@ -1201,10 +1202,12 @@ def export_ir_to_styled_dxf(
             w, d = float(col["width"]) * unit_scale, float(col["depth"]) * unit_scale
             rot = float(col.get("rotation_deg", 0.0))
             rect = _rotated_rect(cx, cy, w, d, rot)
-            ent = msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": col_layer})
-            _attach_xdata(ent, tag, "IfcColumn")
-            _record_pts(tag, rect)
+
+            # Explicit hatch mode (legacy/opt-in) draws direct LWPOLYLINE + HATCH;
+            # default clean mode wraps each column size into a reusable block with WIPEOUT
             if col_hatch_cfg:
+                ent = msp.add_lwpolyline(rect, close=True, dxfattribs={"layer": col_layer})
+                _attach_xdata(ent, tag, "IfcColumn")
                 h = msp.add_hatch(color=int(col_hatch_cfg.get("color", 8)), dxfattribs={"layer": col_layer})
                 pat = str(col_hatch_cfg.get("pattern", "SOLID"))
                 if pat.upper() == "SOLID":
@@ -1213,6 +1216,23 @@ def export_ir_to_styled_dxf(
                     h.set_pattern_fill(pat, scale=float(col_hatch_cfg.get("scale", 1.0)))
                 h.paths.add_polyline_path(rect, is_closed=True)
                 _attach_xdata(h, tag, "IfcColumn")
+            else:
+                w_mm = int(round(float(col["width"]) * 1000.0))
+                d_mm = int(round(float(col["depth"]) * 1000.0))
+                col_blk_name = col.get("dxf_block") or f"DEBIM_COL_{w_mm}x{d_mm}"
+                if col_blk_name not in doc.blocks:
+                    cb = doc.blocks.new(name=col_blk_name)
+                    hw, hd = w / 2.0, d / 2.0
+                    local_rect = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+                    if use_col_wipeout:
+                        try:
+                            cb.add_wipeout(local_rect, dxfattribs={"layer": col_layer})
+                        except Exception:
+                            pass
+                    cb.add_lwpolyline(local_rect, close=True, dxfattribs={"layer": col_layer})
+                ref = msp.add_blockref(col_blk_name, (cx, cy), dxfattribs={"layer": col_layer, "rotation": rot})
+                _attach_xdata(ref, tag, "IfcColumn")
+            _record_pts(tag, rect)
 
     # 8. Stairs
     stair_layer = layer_map["stair"]
