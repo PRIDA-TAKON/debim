@@ -1292,7 +1292,7 @@ elements:
       path:
         - { grid: ["X6", "Y11_65"], offset_x: 1.05, offset_y: -0.125 }
         - { grid: ["X6", "Y11_65"], offset_x: 0.05, offset_y: -0.125 }
-        - { grid: ["X6", "Y14_5"], offset_x: 0.05 }
+        - { grid: ["X6", "Y14_5"], offset_x: 0.05, offset_y: -0.05 }
 
   - class: IfcWall
     tag: W-FL2-INT-Y14_5
@@ -5881,10 +5881,10 @@ elements:
     placement:
       storey: FL2
       path:
-        - { grid: ["X0", "Y0"], offset_x: 2.00, offset_y: 8.05, offset_z: 0.05 }
+        - { grid: ["X0", "Y0"], offset_x: 1.925, offset_y: 8.05, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 1.05, offset_y: 8.05, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 1.05, offset_y: 10.95, offset_z: 0.05 }
-        - { grid: ["X0", "Y0"], offset_x: 2.00, offset_y: 10.95, offset_z: 0.05 }
+        - { grid: ["X0", "Y0"], offset_x: 1.925, offset_y: 10.95, offset_z: 0.05 }
 
   - class: IfcRailing
     tag: RL-FL2-BALC2
@@ -5897,10 +5897,10 @@ elements:
     placement:
       storey: FL2
       path:
-        - { grid: ["X0", "Y0"], offset_x: 8.00, offset_y: 8.05, offset_z: 0.05 }
+        - { grid: ["X0", "Y0"], offset_x: 8.075, offset_y: 8.05, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 8.05, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 10.95, offset_z: 0.05 }
-        - { grid: ["X0", "Y0"], offset_x: 8.00, offset_y: 10.95, offset_z: 0.05 }
+        - { grid: ["X0", "Y0"], offset_x: 8.075, offset_y: 10.95, offset_z: 0.05 }
 
   - class: IfcRailing
     tag: RL-FL2-BALC3
@@ -5913,10 +5913,10 @@ elements:
     placement:
       storey: FL2
       path:
-        - { grid: ["X0", "Y0"], offset_x: 2.00, offset_y: 14.55, offset_z: 0.05 }
+        - { grid: ["X0", "Y0"], offset_x: 1.925, offset_y: 14.55, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 1.05, offset_y: 14.55, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 1.05, offset_y: 17.45, offset_z: 0.05 }
-        - { grid: ["X0", "Y0"], offset_x: 2.00, offset_y: 17.45, offset_z: 0.05 }
+        - { grid: ["X0", "Y0"], offset_x: 1.925, offset_y: 17.45, offset_z: 0.05 }
 
   - class: IfcRailing
     tag: RL-FL2-BALC4
@@ -5929,10 +5929,10 @@ elements:
     placement:
       storey: FL2
       path:
-        - { grid: ["X0", "Y0"], offset_x: 8.00, offset_y: 14.55, offset_z: 0.05 }
+        - { grid: ["X0", "Y0"], offset_x: 8.075, offset_y: 14.55, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 14.55, offset_z: 0.05 }
         - { grid: ["X0", "Y0"], offset_x: 8.95, offset_y: 17.45, offset_z: 0.05 }
-        - { grid: ["X0", "Y0"], offset_x: 8.00, offset_y: 17.45, offset_z: 0.05 }
+        - { grid: ["X0", "Y0"], offset_x: 8.075, offset_y: 17.45, offset_z: 0.05 }
 
   # ============================================================================
   # 31. PERIMETER CONCRETE BLOCK FENCE (STRICTLY INSIDE 10x20m LOT) & 1.00m SLIDING GATE
