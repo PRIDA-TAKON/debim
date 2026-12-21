@@ -820,8 +820,8 @@ elements:
       boundary:
         - ["X2", "Y2_7"]
         - ["X8", "Y2_7"]
-        - ["X8", "Y7_32"]
-        - ["X2", "Y7_32"]
+        - ["X8", "Y8 - 0.90"]
+        - ["X2", "Y8 - 0.90"]
     covering:
       tile_type: CONCRETE_TILE
       pitch: 25.0
