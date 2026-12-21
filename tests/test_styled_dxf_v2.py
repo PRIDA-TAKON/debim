@@ -169,3 +169,31 @@ def test_sheet_matrix_filter_and_custom_script_hook(tmp_path: Path):
     assert "IfcColumn" in classes or "IfcSlab" in classes
     assert "IfcSpace" not in classes
     assert any(t.dxf.text == "HOOK_OK" for t in dwg.modelspace().query("TEXT"))
+
+
+@pytest.mark.parametrize(
+    "unit,expected_insunits,expected_dimdec,expected_span",
+    [
+        ("mm", 4, 0, 10000.0),
+        ("cm", 5, 1, 1000.0),
+        ("m", 6, 2, 10.0),
+        ("in", 1, 2, 10.0 / 0.0254),
+        ("ft", 2, 2, 10.0 / 0.3048),
+    ],
+)
+def test_supported_drawing_units_and_dim_format(
+    tmp_path: Path, unit: str, expected_insunits: int, expected_dimdec: int, expected_span: float
+):
+    out = export_ir_to_styled_dxf(
+        _sample_ir(),
+        tmp_path / f"plan_{unit}.dxf",
+        style={"units": unit},
+        storey="L1",
+    )
+    dwg = ezdxf.readfile(str(out))
+    assert dwg.header["$INSUNITS"] == expected_insunits
+    dims = list(dwg.modelspace().query("DIMENSION"))
+    assert len(dims) >= 1
+    x_dim = dims[0]
+    assert pytest.approx(x_dim.get_measurement(), rel=1e-4) == expected_span
+    assert x_dim.override().get("dimdec") == expected_dimdec
