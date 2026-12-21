@@ -213,13 +213,12 @@ sheets:
       - "IfcColumn"
       - "IfcDoor"
       - "IfcWindow"
-      - "IfcSlab"
       - "IfcStair"
       - "IfcStairFlight"
       - "IfcRailing"
       - "IfcSpace"
       - "IfcSanitaryTerminal"
-    exclude_classes: ["IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment", "IfcFooting", "IfcPile"]
+    exclude_classes: ["IfcSlab", "IfcBeam", "IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment", "IfcFooting", "IfcPile"]
     layers: ["A-GRID", "A-WALL", "A-DOOR", "A-WIN", "A-STRS", "A-ROOM", "A-ANNO-TEXT", "A-ANNO-DIMS"]
 
   A-110:

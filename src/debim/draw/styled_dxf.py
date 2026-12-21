@@ -485,6 +485,24 @@ def _run_custom_script(
         fn(doc=doc, ir=ir, style=cfg, sheet=sheet_id)
 
 
+def _lookup_sheet_spec(matrix: Dict[str, Any], sheet_id: str) -> Dict[str, Any]:
+    if not isinstance(matrix, dict) or not sheet_id:
+        return {}
+    if sheet_id in matrix and isinstance(matrix[sheet_id], dict):
+        return matrix[sheet_id]
+    # Fallback: match multi-storey sheet series like A-102 -> A-101 ("A-101..10x")
+    m = __import__("re").match(r"^([A-Z]+-\d{2})\d$", sheet_id.upper())
+    if m:
+        prefix = m.group(1)
+        for key, spec in matrix.items():
+            if not isinstance(spec, dict):
+                continue
+            pat = str(spec.get("sheet_pattern", "")).upper()
+            if pat.startswith(prefix) or str(key).upper() == f"{prefix}1":
+                return spec
+    return {}
+
+
 def export_ir_to_styled_dxf(
     ir: Dict[str, Any],
     output_path: PathLike,
@@ -503,7 +521,7 @@ def export_ir_to_styled_dxf(
     include_classes: Optional[Set[str]] = None
     exclude_classes: Optional[Set[str]] = None
     if sheet:
-        sheet_spec = matrix.get(sheet, {}) if isinstance(matrix, dict) else {}
+        sheet_spec = _lookup_sheet_spec(matrix, sheet)
         if isinstance(sheet_spec.get("include_classes"), list) and sheet_spec["include_classes"]:
             include_classes = {str(c) for c in sheet_spec["include_classes"]}
         if isinstance(sheet_spec.get("exclude_classes"), list) and sheet_spec["exclude_classes"]:
