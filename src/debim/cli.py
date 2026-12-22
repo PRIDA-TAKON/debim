@@ -4445,16 +4445,61 @@ def build_parser() -> argparse.ArgumentParser:
                 )
                 console.print(f"[bold green]✓ {sid} -> {sheet_out}[/bold green]")
 
-    p_draw_styled_dxf = draw_subparsers.add_parser("dxf", help="Direct .debim -> styled 2D DXF using dxf_style.yaml")
+    p_draw_styled_dxf = draw_subparsers.add_parser(
+        "dxf",
+        help="Direct .debim -> Production 2D DXF v2.3.0 (42 sheets, ISO lineweights, Paper Space)",
+        description=(
+            "Compile .debim manifests directly to ISO-layered 2D DXF sheets driven by dxf_style_v2.yaml.\n"
+            "Use `debim draw sheets` to list all 42 supported sheet IDs by discipline.\n"
+            "Supports title_block.mode (auto | builtin | byo), annotative scale (paper_mm * scale_den * mm_to_model),\n"
+            "and self-healing warnings (W_SHEET_OVERFLOW, W_NO_BATHROOM_FOUND, W_NO_STAIR_FOUND, W_NO_OPENING_FOUND)."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  debim draw sheets --discipline A,S\n"
+            "  debim draw dxf -m project.debim --sheet A-101 --style src/debim/templates/dxf_style_v2.yaml -o A-101.dxf\n"
+            "  debim draw dxf -m project.debim --sheets A-001,A-101,A-401,A-402,A-601,S-505 -o dist/dxf/\n"
+            "  python scripts/verify_dxf.py --dir dist/dxf/ --strict-layers"
+        ),
+    )
     _add_manifest_args(p_draw_styled_dxf, "Path to .debim manifest", suppress_defaults=True)
-    p_draw_styled_dxf.add_argument("--style", help="Path to dxf_style.yaml")
-    p_draw_styled_dxf.add_argument("-s", "--storey", help="Target storey ID")
-    p_draw_styled_dxf.add_argument("--sheet", help="Single standard sheet ID (e.g. A-101)")
-    p_draw_styled_dxf.add_argument("--sheets", help="Comma-separated sheet IDs (e.g. A-101,S-101)")
-    p_draw_styled_dxf.add_argument("--discipline", help="Comma-separated disciplines (e.g. A,S,E,AC,SN,FP,L,ID)")
+    p_draw_styled_dxf.add_argument("--style", help="Path to dxf_style_v2.yaml (units, paper, scale, title_block.mode, bathroom/stair/rebar/opening specs)")
+    p_draw_styled_dxf.add_argument("-s", "--storey", help="Target storey ID (optional; auto-resolved per sheet)")
+    p_draw_styled_dxf.add_argument("--sheet", help="Single standard sheet ID (see `debim draw sheets`)")
+    p_draw_styled_dxf.add_argument("--sheets", help="Comma-separated sheet IDs (e.g. A-101,S-101,A-401)")
+    p_draw_styled_dxf.add_argument("--discipline", help="Comma-separated disciplines (A,S,E,SN,AC)")
     p_draw_styled_dxf.add_argument("--script", help="Path to custom Python plot script hook")
     p_draw_styled_dxf.add_argument("-o", "--output", default=argparse.SUPPRESS, help="Output DXF file or directory path")
     p_draw_styled_dxf.set_defaults(func=_cmd_draw_styled_dxf)
+
+    def _cmd_draw_sheets(args):
+        import json as _json
+        from debim.draw.dxf_renderers.drawing_index import DISCIPLINE_ORDER, load_index_entries
+
+        disc_raw = getattr(args, "discipline", None)
+        disc_filter = [d.strip().upper() for d in str(disc_raw).split(",") if d.strip()] if disc_raw else list(DISCIPLINE_ORDER)
+        grouped = load_index_entries(disc_filter, supported_only=True)
+        if getattr(args, "format", "text") == "json":
+            print(_json.dumps(grouped, ensure_ascii=False, indent=2))
+            return
+        total = 0
+        for d_key, rows in grouped.items():
+            if not rows:
+                continue
+            print(f"\n[{d_key}] ({len(rows)} sheets)")
+            for r in rows:
+                total += 1
+                print(f"  {r['sheet_no']:<7} {r['scale']:<6} {r['title_en']} | {r['title_th']}")
+        print(f"\nTotal supported sheets: {total}")
+
+    p_draw_sheets = draw_subparsers.add_parser(
+        "sheets",
+        help="List all 42 supported Production 2D DXF Compiler v2.3.0 sheets",
+    )
+    p_draw_sheets.add_argument("--discipline", help="Filter disciplines (comma-separated, e.g. A,S,E,SN,AC)")
+    p_draw_sheets.add_argument("--format", choices=("text", "json"), default="text", help="Output format (text | json)")
+    p_draw_sheets.set_defaults(func=_cmd_draw_sheets)
 
     p_draw_vqa = draw_subparsers.add_parser("generate-vqa", help="Generate 2D Construction Blueprint VQA MCQ Dataset")
     _add_manifest_args(p_draw_vqa, suppress_defaults=True)

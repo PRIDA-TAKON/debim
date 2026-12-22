@@ -349,7 +349,9 @@ def apply_title_block(
             return "byo"
         if mode == "byo":
             raise FileNotFoundError(
-                f"title_block.mode is 'byo' but no DXF template was found for {paper_size} ({orientation})."
+                f"ERROR [E_TITLE_BLOCK_MISSING] title_block.mode is 'byo' but no DXF template was found "
+                f"for {paper_size} ({orientation}). Hint: Set title_block.{paper_size}: <path/to/template.dxf> "
+                f"in dxf_style_v2.yaml or switch title_block.mode to 'auto' / 'builtin'."
             )
 
     apply_parametric_title_block(

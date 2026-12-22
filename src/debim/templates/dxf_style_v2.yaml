@@ -46,6 +46,70 @@ metadata:                     # Optional default title block metadata fields
   APPROVED_BY: ""
   REVISION: "R0"
 
+# Configurable domain defaults (eliminates hardcodes for non-standard projects)
+ceiling_plan:
+  standard_label: "ยิปซั่มฉาบเรียบ 9mm"
+  wet_label: "ยิปซั่มกันชื้น 9mm"
+  exterior_label: "ฝ้าภายนอก/ระแนงกันน้ำ"
+  wet_grid_m: 0.60
+  exterior_slat_m: 0.30
+
+bathroom_details:
+  default_width_m: 1.80
+  default_depth_m: 2.40
+  ceiling_height_m: 2.40
+  max_ceiling_height_m: 2.60
+  floor_drop_m: -0.05
+  floor_tile_m: 0.30
+  wall_tile_w_m: 0.60
+  wall_tile_h_m: 0.30
+  wall_tile_top_m: 2.40
+
+stair_details:
+  default_rise_m: 3.00
+  default_width_m: 1.00
+  default_riser_m: 0.175
+  default_tread_m: 0.28
+  default_waist_m: 0.15
+  default_landing_m: 1.00
+  default_railing_h_m: 0.90
+  split_landing_min_risers: 12
+  main_bar: "DB12 @0.15m"
+  dist_bar: "RB9 @0.20m"
+  step_bar: "RB9 @0.20m"
+  landing_bar: "DB12 @0.15m (บน/ล่าง)"
+  support_beam_label: "0.25x0.45m (4-DB12, RB6@0.15)"
+
+rebar_specs:
+  footing_cover_m: 0.05
+  col_cover_m: 0.025
+  beam_cover_m: 0.025
+  lean_conc_m: 0.05
+  sand_m: 0.10
+  soil_m: 0.20
+  pile_embed_m: 0.10
+  footing_bar: "DB12 @0.15m (บน/ล่าง)"
+  dowel_bar: "4-DB12 (งอฉาก 0.30m)"
+  col_main_bar: "4-DB12"
+  col_stirrup: "RB6 @0.15m"
+  beam_top_bar: "2-DB12"
+  beam_bot_bar: "3-DB12"
+  beam_stirrup: "RB6 @0.15m"
+
+opening_specs:
+  door_frame: "วงกบไม้เนื้อแข็ง/PVC"
+  door_panel: "บานไม้/UPVC ทึบ"
+  door_hardware: "ลูกบิด+บานพับ 3 ตัว"
+  sliding_door_frame: "อลูมิเนียมอบขาว 1.5mm"
+  sliding_door_glass: "กระจกเขียวตัดแสง 6mm"
+  sliding_door_hardware: "ล้อเลื่อน+มือจับ+ล็อค"
+  window_frame: "อลูมิเนียมอบขาว 1.2mm"
+  window_glass: "กระจกเขียวตัดแสง 5mm"
+  window_hardware: "มือจับล็อค+มุ้งลวด"
+  fan_frame: "กรอบ ABS / PVC สีขาว"
+  fan_screen: "ตะแกรงกันแมลงในตัว"
+  fan_hardware: "พัดลมดูดอากาศ 8\" 220V"
+
 viewport:
   center: "auto"              # Default: auto | { grid: [...] } | { space: "..." } | { tag: "..." } | { point: [x, y] }
   offset_mm: [0.0, 0.0]

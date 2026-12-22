@@ -568,3 +568,17 @@ debim compile -m asoke.debim -o asoke.ifc
 * **`schemas/debim.schema.json`:** Official offline JSON Schema (Draft 2020-12).
 * **`scripts/debim_zero.py`:** Standalone Python standard library engine for air-gapped VMs.
 * **`references/coordinate_and_bounding_rules.md`:** Formal specification of coordinate systems, winding rules, and vector formulas.
+
+---
+
+## 📐 Production 2D DXF Compiler (v2.3.0)
+
+Generate ISO-layered 2D DXF drawings (42 sheets across `A/S/E/SN/AC`) directly from any `.debim` / `.ifc` model:
+
+```bash
+debim draw sheets --discipline A,S,E,SN,AC
+debim draw dxf -m project.debim --style src/debim/templates/dxf_style_v2.yaml --sheets A-001,A-101,A-401,A-402,A-601,S-505 -o _verify_dxf/
+python scripts/verify_dxf.py --dir _verify_dxf/ --strict-layers
+```
+
+* See **`docs/DXF_AI_GUIDE.md`** for full sheet selection, `title_block.mode` (`auto|builtin|byo`), `dxf_style_v2.yaml` overrides (`ceiling_plan`, `bathroom_details`, `stair_details`, `rebar_specs`, `opening_specs`), Annotative Scale Engine (`paper_mm × scale_den × mm_to_model`), `cadcraft-cli.exe` visual checks, and self-healing diagnostics (`W_SHEET_OVERFLOW`, `W_NO_BATHROOM_FOUND`, `W_NO_STAIR_FOUND`, `W_NO_OPENING_FOUND`, `E_TITLE_BLOCK_MISSING`).

@@ -86,7 +86,7 @@ def _collect_elec_circuits(ctx: DxfRenderContext) -> Tuple[str, List[Dict[str, A
     """Build real branch circuits for the main distribution board from IR."""
     proxies = [p for p in (ctx.resolved.get("proxies", []) or []) if isinstance(p, dict)]
     dbs = [p for p in proxies if p.get("class") == "IfcDistributionBoard"]
-    db_tag = str(dbs[0].get("tag", "DB-FL1-MAIN")) if dbs else "DB-FL1-MAIN"
+    db_tag = str(dbs[0].get("tag", "DB-MAIN")) if dbs else "DB-MAIN"
 
     lights_by_st: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     outlets_by_st: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
@@ -95,7 +95,7 @@ def _collect_elec_circuits(ctx: DxfRenderContext) -> Tuple[str, List[Dict[str, A
 
     for p in proxies:
         cls = str(p.get("class", ""))
-        st = str(p.get("storey", "FL1"))
+        st = str(p.get("storey") or ctx.first_floor_storey_id or "L1")
         tag = str(p.get("tag", ""))
         if cls == "IfcLightFixture":
             lights_by_st[st].append(p)
@@ -441,7 +441,7 @@ def draw_sanitary_riser(ctx: DxfRenderContext) -> None:
 
     storeys = sorted(ctx.resolved.get("storeys", []) or [], key=lambda s: float(s.get("elevation", 0.0) or 0.0))
     if not storeys:
-        storeys = [{"id": "Ground", "elevation": 0.0}, {"id": "FL1", "elevation": 0.5}, {"id": "FL2", "elevation": 3.5}]
+        storeys = [{"id": "L1", "elevation": 0.0}]
 
     # Map real storey elevations to clean diagram Y coordinates
     y_levels: Dict[str, float] = {}
@@ -471,7 +471,7 @@ def draw_sanitary_riser(ctx: DxfRenderContext) -> None:
     san_by_st: Dict[str, List[str]] = defaultdict(list)
     for p in proxies:
         if p.get("class") == "IfcSanitaryTerminal":
-            san_by_st[str(p.get("storey", "FL1"))].append(str(p.get("tag", "")))
+            san_by_st[str(p.get("storey") or ctx.first_floor_storey_id or "L1")].append(str(p.get("tag", "")))
 
     # --- LEFT SIDE: COLD WATER SUPPLY RISER ---
     x_cw = 6.2 * u
@@ -787,7 +787,7 @@ def draw_ac_riser_diagram(ctx: DxfRenderContext) -> None:
     pairs = _pair_ac_units(ctx)
     storeys = sorted(ctx.resolved.get("storeys", []) or [], key=lambda s: float(s.get("elevation", 0.0) or 0.0))
     if not storeys:
-        storeys = [{"id": "FL1", "elevation": 0.5}, {"id": "FL2", "elevation": 3.5}]
+        storeys = [{"id": "L1", "elevation": 0.0}]
 
     col_w = 3.8 * u
     total_w = max(12.0 * u, len(pairs) * col_w + 1.0 * u)
@@ -812,7 +812,7 @@ def draw_ac_riser_diagram(ctx: DxfRenderContext) -> None:
     for i, rec in enumerate(pairs):
         cx = (i + 0.5) * col_w + 0.5 * u
         in_u = rec["in"] or {}
-        st = str(in_u.get("storey", "FL1"))
+        st = str(in_u.get("storey") or ctx.first_floor_storey_id or "L1")
         btu = _parse_btu(str(in_u.get("name", "")))
         y_fcu = y_levels.get(st, 0.0) + 1.8 * u
         y_cdu = y_levels.get(st, 0.0) + 0.55 * u

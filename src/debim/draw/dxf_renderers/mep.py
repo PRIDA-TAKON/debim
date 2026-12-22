@@ -1005,6 +1005,8 @@ def draw_mep_plan_elements(
             elif sys_t == "MAIN_FEEDER":
                 _draw_pipe_run(ctx, pipe, layer=e_panel, riser_label=None, text_layer=e_text)
 
+        db_tags = [str(p.get("tag", "")) for p in proxies if "DB" in str(p.get("tag", "")).upper() and str(p.get("class", "")) in ("IfcElectricDistributionBoard", "IfcElectricDistributionPoint", "IfcSwitchingDevice", "IfcBuildingElementProxy")]
+        db_lbl = db_tags[0] if db_tags else "DB"
         _draw_mep_legend(
             ctx, axes_x, axes_y, ext, uniform_br,
             title=f"LIGHTING LEGEND ({st or ''})",
@@ -1012,7 +1014,7 @@ def draw_mep_plan_elements(
                 f"⊕  LED Downlight ({l_count} จุด)",
                 f"\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0สวิตช์ไฟฟ้า ({sw_count} จุด)",
                 "---  ท่อร้อยสาย PVC Ø16-20mm",
-                "DB  ตู้ไฟหลัก DB-FL1-MAIN",
+                f"DB  ตู้ไฟหลัก {db_lbl}",
             ],
             layer=e_text,
         )
@@ -1034,13 +1036,18 @@ def draw_mep_plan_elements(
         return
 
     # 3. Sanitary Cold Water Supply Plan (SN-111 / SN-112)
+    is_first_habitable = (st == ctx.first_floor_storey_id)
+    sub_storeys = {s for s in ctx.ground_beam_storeys if s != ctx.first_floor_storey_id}
+    def _is_ground_sub(pst_val: str) -> bool:
+        return is_first_habitable and (pst_val in sub_storeys or pst_val.lower() in ("ground", "gnd", "subgrade", "foundation"))
+
     if ctx.is_sn_supply_plan:
         cw_count = 0
         equip_count = 0
         for p in proxies:
             tag_u = str(p.get("tag", "")).upper()
             pst = str(p.get("storey", ""))
-            if not (ctx.match_storey(p) or (st == "FL1" and pst == "Ground")):
+            if not (ctx.match_storey(p) or _is_ground_sub(pst)):
                 continue
             if "TANK" in tag_u and "WATER" in tag_u:
                 _draw_water_tank(ctx, p, sn_supply, sn_text)
@@ -1061,7 +1068,7 @@ def draw_mep_plan_elements(
             pst = str(pipe.get("storey", ""))
             if sys_t != "COLD_WATER":
                 continue
-            if ctx.match_storey(pipe) or (st == "FL1" and pst == "Ground"):
+            if ctx.match_storey(pipe) or _is_ground_sub(pst):
                 dn_mm = int(round(float(pipe.get("nominal_diameter", 0.02)) * 1000))
                 _draw_pipe_run(
                     ctx, pipe, layer=sn_supply, linetype="CONTINUOUS",
@@ -1094,7 +1101,7 @@ def draw_mep_plan_elements(
         for p in proxies:
             tag_u = str(p.get("tag", "")).upper()
             pst = str(p.get("storey", ""))
-            if not (ctx.match_storey(p) or (st == "FL1" and pst == "Ground")):
+            if not (ctx.match_storey(p) or _is_ground_sub(pst)):
                 continue
             if "SEPTIC" in tag_u or "-SAT" in tag_u:
                 _draw_septic_tank(ctx, p, sn_drain, sn_text)
@@ -1111,11 +1118,11 @@ def draw_mep_plan_elements(
             sys_t = str(pipe.get("system_type", "")).upper()
             tag = str(pipe.get("tag", "")).upper()
             pst = str(pipe.get("storey", ""))
-            is_pub_drain = st == "FL1" and pst == "Ground" and tag.startswith("DRAIN-PUB")
-            is_rw_storm = st == "FL1" and pst == "Ground" and (tag.startswith("RW-DRAIN-") or (tag.startswith("RW-DS-") and not tag.endswith("-ELBOW45")))
+            is_pub_drain = _is_ground_sub(pst) and tag.startswith("DRAIN-PUB")
+            is_rw_storm = _is_ground_sub(pst) and (tag.startswith("RW-DRAIN-") or (tag.startswith("RW-DS-") and not tag.endswith("-ELBOW45")))
             if sys_t not in ("SOIL", "WASTE", "VENT") and not is_pub_drain and not is_rw_storm:
                 continue
-            if ctx.match_storey(pipe) or (st == "FL1" and pst == "Ground"):
+            if ctx.match_storey(pipe) or _is_ground_sub(pst):
                 dn_mm = int(round(float(pipe.get("nominal_diameter", 0.05)) * 1000))
                 if is_rw_storm:
                     _draw_pipe_run(

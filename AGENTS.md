@@ -181,10 +181,26 @@ The CLI tool exposes the binary command `debim`:
 | `debim spec ...` | Material specification management & auditing |
 | `debim compile -m <file> -o model.ifc` | Zero-defect native Rust IFC4 STEP compiler (~2–4 ms) |
 | `debim view -m <file> [-e viewer.html \| --screenshot out.png] [--camera x,y,z] [--target x,y,z] [--view iso\|top\|front\|side] [--no-browser]` | 3D HTML viewer & headless PNG screenshot with camera controls |
-| `debim draw ...` | 2D Architectural Blueprint & CAD export commands |
+| `debim draw dxf -m <file> [--style dxf_style_v2.yaml] [--sheet ID \| --sheets A-101,S-101] [--discipline A,S,E,SN,AC] -o <out>` | Production 2D DXF Compiler v2.3.0 (42 ISO-layered sheets, Paper Space, Annotative Scale) |
+| `debim draw sheets [--discipline A,S,E,SN,AC] [--format text\|json]` | List all 42 supported Production DXF sheets |
 | `debim diff <v1.debim> <v2.debim>` | Git-native element + QTO + BOQ cost diff |
 | `debim import <model.ifc> -o <project.debim>` | Convert incoming IFC4/IFC2X3 into declarative `.debim` |
 | `debim mcp` | Launch Model Context Protocol (MCP) server for AI coding agents |
+
+---
+
+## 📐 Production 2D DXF Compiler (v2.3.0)
+
+- **Guide:** See [docs/DXF_AI_GUIDE.md](docs/DXF_AI_GUIDE.md) and run `debim draw sheets` / `debim draw dxf --help`.
+- **42 Supported Sheets:**
+  - **A (15):** `A-001`, `A-101/102`, `A-110`, `A-121/122` (RCP), `A-201..204`, `A-301/302`, `A-401` (Bathroom 1:25), `A-402` (Stair 1:25), `A-601` (Door/Window Schedule)
+  - **S (9):** `S-001`, `S-101`, `S-102`, `S-103`, `S-110`, `S-501`, `S-502`, `S-503`, `S-505` (Stair Rebar)
+  - **E (7):** `E-001`, `E-101/102`, `E-111/112`, `E-601`, `E-602`
+  - **SN (6):** `SN-001`, `SN-111/112`, `SN-121/122`, `SN-601`
+  - **AC (5):** `AC-001`, `AC-101/102`, `AC-601`, `AC-602`
+- **Config (`src/debim/templates/dxf_style_v2.yaml`):** Controls `units`, `paper` (`A4..A0`), `scale`, `overflow` (`warn_clip|auto_fit|error`), `title_block.mode` (`auto|builtin|byo`), `plot_style`, and generic domain defaults (`ceiling_plan`, `bathroom_details`, `stair_details`, `rebar_specs`, `opening_specs`).
+- **Annotative Scale Engine (`annotative.py`):** `model_size = paper_mm × scale_den × mm_to_model` keeps text/dims/bubbles/symbols consistent across scales while enforcing ISO lineweights and **0 entities/WIPEOUT on layer `"0"`** (`python scripts/verify_dxf.py --strict-layers`).
+- **Self-Healing Diagnostics:** Structured codes with `Hint:` (`W_SHEET_OVERFLOW`, `W_NO_BATHROOM_FOUND`, `W_NO_STAIR_FOUND`, `W_NO_OPENING_FOUND`, `E_TITLE_BLOCK_MISSING`).
 
 
 

@@ -10,6 +10,7 @@ Groups all IfcDoor, IfcWindow, and wall-mounted exhaust fan openings using
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from typing import Any, Dict, List, Tuple
 
@@ -30,35 +31,47 @@ from debim.draw.dxf_renderers.opening_symbols import (
     normalize_opening_kind,
 )
 
+logger = logging.getLogger("debim.dxf")
 
-def _infer_spec_row(cls: str, kind: str, is_fan: bool, op: Dict[str, Any]) -> Tuple[str, str, str]:
+
+def _infer_spec_row(
+    cls: str,
+    kind: str,
+    is_fan: bool,
+    op: Dict[str, Any],
+    spec_cfg: Dict[str, Any] | None = None,
+) -> Tuple[str, str, str]:
     """Derive clean Thai architectural frame/glass/hardware specs when not explicit in IR."""
+    ocfg = spec_cfg if isinstance(spec_cfg, dict) else {}
     frame = str(op.get("frame_material") or "").strip()
     glass = str(op.get("glass_material") or "").strip()
     hw = str(op.get("hardware") or "").strip()
     if is_fan:
         return (
-            frame or "กรอบ ABS / PVC สีขาว",
-            glass or "ตะแกรงกันแมลงในตัว",
-            hw or "พัดลมดูดอากาศ 8\" 220V",
+            frame or str(ocfg.get("fan_frame", "กรอบ ABS / PVC สีขาว")),
+            glass or str(ocfg.get("fan_screen", "ตะแกรงกันแมลงในตัว")),
+            hw or str(ocfg.get("fan_hardware", "พัดลมดูดอากาศ 8\" 220V")),
         )
     if cls == "IfcDoor":
         if kind in ("SLIDING", "SLIDING_BYPASS", "BIFOLD", "PIVOT"):
-            frame = frame or "อลูมิเนียมอบขาว 1.5mm"
-            glass = glass or "กระจกเขียวตัดแสง 6mm"
-            hw = hw or "ล้อเลื่อน+มือจับ+ล็อค"
+            frame = frame or str(ocfg.get("sliding_door_frame", "อลูมิเนียมอบขาว 1.5mm"))
+            glass = glass or str(ocfg.get("sliding_door_glass", "กระจกเขียวตัดแสง 6mm"))
+            hw = hw or str(ocfg.get("sliding_door_hardware", "ล้อเลื่อน+มือจับ+ล็อค"))
         else:
-            frame = frame or "วงกบไม้เนื้อแข็ง/PVC"
-            glass = glass or "บานไม้/UPVC ทึบ"
-            hw = hw or "ลูกบิด+บานพับ 3 ตัว"
+            frame = frame or str(ocfg.get("door_frame", "วงกบไม้เนื้อแข็ง/PVC"))
+            glass = glass or str(ocfg.get("door_panel", "บานไม้/UPVC ทึบ"))
+            hw = hw or str(ocfg.get("door_hardware", "ลูกบิด+บานพับ 3 ตัว"))
     else:
-        frame = frame or "อลูมิเนียมอบขาว 1.2mm"
-        glass = glass or "กระจกเขียวตัดแสง 5mm"
-        hw = hw or "มือจับล็อค+มุ้งลวด"
+        frame = frame or str(ocfg.get("window_frame", "อลูมิเนียมอบขาว 1.2mm"))
+        glass = glass or str(ocfg.get("window_glass", "กระจกเขียวตัดแสง 5mm"))
+        hw = hw or str(ocfg.get("window_hardware", "มือจับล็อค+มุ้งลวด"))
     return frame, glass, hw
 
 
-def _group_openings(openings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _group_openings(
+    openings: List[Dict[str, Any]],
+    spec_cfg: Dict[str, Any] | None = None,
+) -> List[Dict[str, Any]]:
     """Group openings by compact code map (D1.., W1.., EF1..)."""
     code_map = build_opening_code_map(openings)
     buckets: Dict[str, Dict[str, Any]] = {}
@@ -79,7 +92,7 @@ def _group_openings(openings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             w = float(op.get("width", 0.9) or 0.9)
             h = float(op.get("height", 2.0) or 2.0)
             sill = float(op.get("sill_height", 0.0 if cls == "IfcDoor" else 0.9) or (0.0 if cls == "IfcDoor" else 0.9))
-            frame, glass, hw = _infer_spec_row(cls, kind, is_fan, op)
+            frame, glass, hw = _infer_spec_row(cls, kind, is_fan, op, spec_cfg=spec_cfg)
             buckets[code] = {
                 "code": code,
                 "class": cls,
@@ -132,7 +145,7 @@ def draw_door_window_schedule(ctx: DxfRenderContext) -> None:
             ctx.doc.layers.add(lyr, color=color, lineweight=lw)
 
     openings = list(ctx.resolved.get("openings", []) or [])
-    items = _group_openings(openings)
+    items = _group_openings(openings, spec_cfg=ctx.cfg.get("opening_specs"))
 
     h_title = spec.text_height("title", 4.0)
     h_hdr = spec.text_height("header", 2.4)
@@ -148,6 +161,11 @@ def draw_door_window_schedule(ctx: DxfRenderContext) -> None:
     t_title.set_placement((0.0, 4.6 * u), align=TextEntityAlignment.BOTTOM_LEFT)
 
     if not items:
+        logger.warning(
+            "WARN [W_NO_OPENING_FOUND] Sheet %s: No IfcDoor/IfcWindow openings found in model. "
+            "Hint: Add IfcDoor/IfcWindow elements to populate the schedule.",
+            ctx.sheet or "A-601",
+        )
         t_empty = msp.add_text(
             "ไม่พบรายการประตู-หน้าต่างในโมเดล",
             dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": h_hdr},

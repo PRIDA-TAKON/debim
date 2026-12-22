@@ -9,6 +9,7 @@ Scale 1:25 architectural detail sheet that reuses:
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Tuple
 
@@ -30,33 +31,48 @@ from debim.draw.dxf_renderers.helpers import (
 )
 from debim.draw.dxf_renderers.opening_symbols import draw_opening_plan_symbol
 
+logger = logging.getLogger("debim.dxf")
+
 
 def _extract_bathroom(ctx: DxfRenderContext) -> Dict[str, Any]:
     """Select the primary bathroom space from IR and compute local width/depth/height."""
+    bcfg = ctx.cfg.get("bathroom_details") if isinstance(ctx.cfg.get("bathroom_details"), dict) else {}
     spaces = [s for s in (ctx.resolved.get("spaces", []) or []) if isinstance(s, dict)]
     baths = [s for s in spaces if space_category(f"{s.get('name', '')} {s.get('tag', '')}") == "bath"]
+    if not baths:
+        logger.warning(
+            "WARN [W_NO_BATHROOM_FOUND] Sheet %s: No bathroom IfcSpace matched name/tag; "
+            "falling back to generic %.1fx%.1fm template. Hint: Add an IfcSpace named/tagged 'bath'/'toilet'/'ห้องน้ำ' "
+            "or override bathroom_details.default_width_m / default_depth_m in dxf_style_v2.yaml.",
+            ctx.sheet or "A-401",
+            float(bcfg.get("default_width_m", 1.8)),
+            float(bcfg.get("default_depth_m", 2.4)),
+        )
     sp = baths[0] if baths else (spaces[0] if spaces else {})
 
-    boundary = sp.get("boundary") or []
+    boundary = sp.get("boundary") or sp.get("boundary_points") or []
     if len(boundary) >= 3:
         xs = [float(p[0]) for p in boundary]
         ys = [float(p[1]) for p in boundary]
         w = max(1.2, max(xs) - min(xs))
         d = max(1.5, max(ys) - min(ys))
     else:
-        w = float(sp.get("width") or 1.8)
-        d = float(sp.get("depth") or 2.4)
+        w = float(sp.get("width") or bcfg.get("default_width_m", 1.8))
+        d = float(sp.get("depth") or bcfg.get("default_depth_m", 2.4))
 
     # Clamp overly large fallback spaces when no bathroom is defined in synthetic tests
     if not baths and (w > 4.0 or d > 4.0):
-        w, d = 2.0, 2.5
+        w = float(bcfg.get("default_width_m", 2.0))
+        d = float(bcfg.get("default_depth_m", 2.5))
 
-    st_id = str(sp.get("storey") or ctx.target_storey or "FL1")
-    ceil_h = 2.40
-    for s_info in (ctx.resolved.get("storeys", []) or []):
-        if isinstance(s_info, dict) and str(s_info.get("id")) == st_id:
+    storeys = [s for s in (ctx.resolved.get("storeys", []) or []) if isinstance(s, dict)]
+    fallback_st = str(storeys[0].get("id")) if storeys and storeys[0].get("id") else "L1"
+    st_id = str(sp.get("storey") or ctx.target_storey or ctx.first_floor_storey_id or fallback_st)
+    ceil_h = float(bcfg.get("ceiling_height_m", 2.40))
+    for s_info in storeys:
+        if str(s_info.get("id")) == st_id:
             sh = float(s_info.get("height") or 2.8)
-            ceil_h = min(2.60, max(2.20, sh - 0.40))
+            ceil_h = min(float(bcfg.get("max_ceiling_height_m", 2.60)), max(2.20, sh - 0.40))
             break
 
     return {
@@ -66,7 +82,11 @@ def _extract_bathroom(ctx: DxfRenderContext) -> Dict[str, Any]:
         "width": round(w, 3),
         "depth": round(d, 3),
         "ceil_h": round(ceil_h, 3),
-        "drop_m": -0.05,
+        "drop_m": float(bcfg.get("floor_drop_m", -0.05)),
+        "floor_tile_m": float(bcfg.get("floor_tile_m", 0.30)),
+        "wall_tile_w_m": float(bcfg.get("wall_tile_w_m", 0.60)),
+        "wall_tile_h_m": float(bcfg.get("wall_tile_h_m", 0.30)),
+        "wall_tile_top_m": float(bcfg.get("wall_tile_top_m", 2.40)),
     }
 
 
@@ -168,8 +188,11 @@ def draw_bathroom_details(ctx: DxfRenderContext) -> None:
     attach_xdata(pl_sp, bath["tag"], "IfcSpace")
     msp.add_lwpolyline(inner, close=True, dxfattribs={"layer": wall_layer})
 
-    # Floor tile grid (default 30x30cm non-slip ceramic, drawn behind fixtures)
-    floor_tile = 0.30 * u
+    # Floor tile grid (configurable via bathroom_details.floor_tile_m, default 30x30cm)
+    ft_cm = int(round(bath["floor_tile_m"] * 100))
+    wt_w_cm = int(round(bath["wall_tile_w_m"] * 100))
+    wt_h_cm = int(round(bath["wall_tile_h_m"] * 100))
+    floor_tile = bath["floor_tile_m"] * u
     fx = px0 + floor_tile
     while fx < px0 + w - 0.04 * u:
         msp.add_line((fx, py0), (fx, py0 + d), dxfattribs={"layer": fine_layer})
@@ -221,7 +244,7 @@ def draw_bathroom_details(ctx: DxfRenderContext) -> None:
         t_k.set_placement((kx + dx * kr * 1.9, ky + dy * kr * 1.9), align=TextEntityAlignment.MIDDLE_CENTER)
 
     # Dropped floor, tile size & ceiling level tag
-    t_fin = msp.add_text(f"F3  FL {bath['drop_m']:.2f}m  (กระเบื้อง 30x30cm)", dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": h_txt * 0.72})
+    t_fin = msp.add_text(f"F3  FL {bath['drop_m']:.2f}m  (กระเบื้อง {ft_cm}x{ft_cm}cm)", dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": h_txt * 0.72})
     t_fin.set_placement((px0 + w * 0.5, py0 + d * 0.14), align=TextEntityAlignment.MIDDLE_CENTER)
     t_cl = msp.add_text(f"ฝ้าเพดาน +{bath['ceil_h']:.2f}m (C2 กันชื้น)", dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": h_txt * 0.68})
     t_cl.set_placement((px0 + w * 0.5, py0 + d * 0.07), align=TextEntityAlignment.MIDDLE_CENTER)
@@ -254,14 +277,14 @@ def draw_bathroom_details(ctx: DxfRenderContext) -> None:
         oy = (1 - row) * row_step
         min_y = min(min_y, oy - 0.65 * u)
 
-        # Interior wall rectangle + wall tile grid (30x60cm up to tile_top_h) + ceiling datum line
-        tile_top_h = min(ch, 2.40 * u)
+        # Interior wall rectangle + wall tile grid (configurable via bathroom_details.*) + ceiling datum line
+        tile_top_h = min(ch, bath["wall_tile_top_m"] * u)
         msp.add_lwpolyline(rect_pts(ox, oy, ox + span, oy + ch), close=True, dxfattribs={"layer": wall_layer})
         msp.add_line((ox, oy), (ox + span, oy), dxfattribs={"layer": wall_layer})
 
-        # Wall tile joints (vertical 0.30m, horizontal 0.60m -> standard 30x60cm wall tile)
-        tw_step = 0.60 * u
-        th_step = 0.30 * u
+        # Wall tile joints (vertical wall_tile_w_m, horizontal wall_tile_h_m)
+        tw_step = bath["wall_tile_w_m"] * u
+        th_step = bath["wall_tile_h_m"] * u
         tx = ox + tw_step
         while tx < ox + span - 0.04 * u:
             msp.add_line((tx, oy), (tx, oy + tile_top_h), dxfattribs={"layer": fine_layer})
@@ -274,7 +297,7 @@ def draw_bathroom_details(ctx: DxfRenderContext) -> None:
         msp.add_line((ox, oy + tile_top_h), (ox + span, oy + tile_top_h), dxfattribs={"layer": wall_layer})
         msp.add_line((ox - 0.18 * u, oy + ch), (ox + span + 0.18 * u, oy + ch), dxfattribs={"layer": fine_layer, "linetype": "DASHED"})
         t_ceil = msp.add_text(
-            f"ฝ้า +{bath['ceil_h']:.2f}m | กระเบื้องผนัง 30x60cm ถึง +{tile_top_h / u:.2f}m",
+            f"ฝ้า +{bath['ceil_h']:.2f}m | กระเบื้องผนัง {wt_h_cm}x{wt_w_cm}cm ถึง +{tile_top_h / u:.2f}m",
             dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": h_txt * 0.66},
         )
         t_ceil.set_placement((ox + span * 0.5, oy + ch + 0.08 * u), align=TextEntityAlignment.BOTTOM_CENTER)

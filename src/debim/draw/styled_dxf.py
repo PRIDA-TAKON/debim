@@ -617,11 +617,11 @@ def export_ir_to_styled_dxf(
         target_storey = min(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))["id"]
     elif storeys and sheet_upper in ("A-121", "E-101", "E-111", "SN-111", "SN-121", "AC-101"):
         sorted_st = sorted(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))
-        non_gnd = [s for s in sorted_st if str(s.get("id", "")).lower() != "ground"]
+        non_gnd = [s for s in sorted_st if str(s.get("id", "")).lower() not in ("ground", "gnd", "subgrade", "foundation", "l0", "s0")]
         target_storey = non_gnd[0]["id"] if non_gnd else sorted_st[0]["id"]
     elif storeys and sheet_upper in ("A-122", "E-102", "E-112", "SN-112", "SN-122", "AC-102"):
         sorted_st = sorted(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))
-        non_gnd = [s for s in sorted_st if str(s.get("id", "")).lower() != "ground"]
+        non_gnd = [s for s in sorted_st if str(s.get("id", "")).lower() not in ("ground", "gnd", "subgrade", "foundation", "l0", "s0")]
         target_storey = non_gnd[1]["id"] if len(non_gnd) >= 2 else (non_gnd[0]["id"] if non_gnd else sorted_st[-1]["id"])
     else:
         target_storey = storeys[0]["id"] if storeys else None

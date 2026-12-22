@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Tuple
 
@@ -24,19 +25,28 @@ from debim.draw.dxf_renderers.elevation_components import (
 )
 from debim.draw.dxf_renderers.helpers import DxfRenderContext, attach_xdata
 
+logger = logging.getLogger("debim.dxf")
+
 
 def _extract_stair_spec(ctx: DxfRenderContext) -> Dict[str, Any]:
-    """Derive generic parametric stair geometry from IR stairs/storeys/railings."""
+    """Derive generic parametric stair geometry from IR stairs/storeys/railings and style config."""
+    scfg = ctx.cfg.get("stair_details") if isinstance(ctx.cfg.get("stair_details"), dict) else {}
     stairs = list(ctx.resolved.get("stairs", []) or [])
+    if not stairs:
+        logger.warning(
+            "WARN [W_NO_STAIR_FOUND] Sheet %s: No IfcStair found in model; using default stair template. "
+            "Hint: Add an IfcStair element or customize stair_details.* in dxf_style_v2.yaml.",
+            ctx.sheet or "A-402",
+        )
     storeys = sorted(
         (s for s in (ctx.resolved.get("storeys", []) or []) if isinstance(s, dict)),
         key=lambda s: float(s.get("elevation", 0.0) or 0.0),
     )
     railings = list(ctx.resolved.get("railings", []) or [])
 
-    default_rise = 3.0
+    default_rise = float(scfg.get("default_rise_m", 3.0))
     if len(storeys) >= 2:
-        non_gnd = [s for s in storeys if str(s.get("id", "")).lower() not in ("ground", "subgrade", "foundation")]
+        non_gnd = [s for s in storeys if str(s.get("id", "")).lower() not in ("ground", "gnd", "subgrade", "foundation")]
         if len(non_gnd) >= 2:
             delta = float(non_gnd[1].get("elevation", 3.0) or 3.0) - float(non_gnd[0].get("elevation", 0.0) or 0.0)
             if delta > 1.5:
@@ -46,23 +56,24 @@ def _extract_stair_spec(ctx: DxfRenderContext) -> Dict[str, Any]:
 
     st = stairs[0] if stairs else {}
     tag = str(st.get("tag") or "ST-1")
-    width = float(st.get("width") or 1.0)
+    width = float(st.get("width") or scfg.get("default_width_m", 1.0))
     rise_total = float(st.get("height") or st.get("rise") or default_rise)
     if rise_total < 1.2:
         rise_total = default_rise
 
-    n_risers = int(st.get("risers") or st.get("steps") or st.get("n_risers") or round(rise_total / 0.175))
+    target_riser = float(scfg.get("default_riser_m", 0.175))
+    n_risers = int(st.get("risers") or st.get("steps") or st.get("n_risers") or round(rise_total / max(0.10, target_riser)))
     n_risers = max(6, n_risers)
     riser_h = rise_total / n_risers
-    tread_d = float(st.get("tread") or st.get("tread_depth") or 0.28)
-    waist_t = float(st.get("waist_thickness") or 0.15)
-    landing_d = float(st.get("landing_depth") or max(width, 1.0))
+    tread_d = float(st.get("tread") or st.get("tread_depth") or scfg.get("default_tread_m", 0.28))
+    waist_t = float(st.get("waist_thickness") or scfg.get("default_waist_m", 0.15))
+    landing_d = float(st.get("landing_depth") or max(width, float(scfg.get("default_landing_m", 1.0))))
 
-    rail_h = 0.90
+    rail_h = float(scfg.get("default_railing_h_m", 0.90))
     if railings:
-        rail_h = float(railings[0].get("height") or 0.90)
+        rail_h = float(railings[0].get("height") or rail_h)
 
-    split_landing = n_risers >= 12
+    split_landing = n_risers >= int(scfg.get("split_landing_min_risers", 12))
     n_f1 = n_risers // 2 if split_landing else n_risers
     n_f2 = n_risers - n_f1 if split_landing else 0
 
@@ -79,6 +90,11 @@ def _extract_stair_spec(ctx: DxfRenderContext) -> Dict[str, Any]:
         "landing_d": landing_d,
         "railing_h": rail_h,
         "split_landing": split_landing,
+        "main_bar": str(scfg.get("main_bar", "DB12 @0.15m")),
+        "dist_bar": str(scfg.get("dist_bar", "RB9 @0.20m")),
+        "step_bar": str(scfg.get("step_bar", "RB9 @0.20m")),
+        "landing_bar": str(scfg.get("landing_bar", "DB12 @0.15m (บน/ล่าง)")),
+        "support_beam_label": str(scfg.get("support_beam_label", "0.25x0.45m (4-DB12, RB6@0.15)")),
     }
 
 
@@ -435,7 +451,7 @@ def draw_stair_struct_details(ctx: DxfRenderContext) -> None:
         (run * 0.50, rise * 0.50 - wt + cover),
         (run * 0.50 + 0.45 * u, rise * 0.50 - 0.45 * u),
         (run + ld + 1.15 * u, rise * 0.50 - 0.45 * u),
-        f"เหล็กหลัก DB12 @0.15m\\Pความหนาเอวบันได t = {st['waist_t']:.2f} m",
+        f"เหล็กหลัก {st['main_bar']}\\Pความหนาเอวบันได t = {st['waist_t']:.2f} m",
         lyr["text"], h_txt, width_m=2.8,
     )
     _add_leader(
@@ -443,7 +459,7 @@ def draw_stair_struct_details(ctx: DxfRenderContext) -> None:
         (run * 0.32, rise * 0.32 - wt * 0.5),
         (run * 0.32 - 0.35 * u, rise * 0.32 + 1.15 * u),
         (run * 0.32 - 1.05 * u, rise * 0.32 + 1.15 * u),
-        "เหล็กกันร้าว/กระจายแรง\\PRB9 @0.20m",
+        f"เหล็กกันร้าว/กระจายแรง\\P{st['dist_bar']}",
         lyr["text"], h_txt, align_right=True, width_m=2.6,
     )
     _add_leader(
@@ -451,7 +467,7 @@ def draw_stair_struct_details(ctx: DxfRenderContext) -> None:
         (td * 2.0 + cover, rh * 3.0 - cover),
         (td * 2.0 - 0.35 * u, rh * 3.0 + 0.32 * u),
         (td * 2.0 - 1.15 * u, rh * 3.0 + 0.32 * u),
-        "เหล็กเสริมลูกขั้น/จมูกบันได\\PRB9 @0.20m",
+        f"เหล็กเสริมลูกขั้น/จมูกบันได\\P{st['step_bar']}",
         lyr["text"], h_txt, align_right=True, width_m=2.6,
     )
     _add_leader(
@@ -459,7 +475,7 @@ def draw_stair_struct_details(ctx: DxfRenderContext) -> None:
         (run + ld * 0.55, land_top_z),
         (run + ld * 0.55 + 0.25 * u, rise + 0.55 * u),
         (run + ld + 1.15 * u, rise + 0.55 * u),
-        "เหล็กเสริมชานพัก\\PDB12 @0.15m (บน/ล่าง)",
+        f"เหล็กเสริมชานพัก\\P{st['landing_bar']}",
         lyr["text"], h_txt, width_m=2.8,
     )
     _add_leader(
@@ -467,7 +483,7 @@ def draw_stair_struct_details(ctx: DxfRenderContext) -> None:
         (-bw * 0.5, -bd * 0.5),
         (-0.55 * u, -bd * 0.35),
         (-1.15 * u, -bd * 0.35),
-        "คานหัว-ท้ายบันได\\P0.25x0.45m (4-DB12, RB6@0.15)",
+        f"คานหัว-ท้ายบันได\\P{st['support_beam_label']}",
         lyr["text"], h_txt, align_right=True, width_m=2.8,
     )
 

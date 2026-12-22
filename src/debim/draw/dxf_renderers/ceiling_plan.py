@@ -27,17 +27,22 @@ from debim.draw.dxf_renderers.helpers import (
 from debim.draw.dxf_renderers.annotations import draw_grids_and_dims
 
 
-def _ceiling_spec_for_space(sp: Dict[str, Any], storey_h: float) -> Tuple[str, str, float]:
+def _ceiling_spec_for_space(
+    sp: Dict[str, Any],
+    storey_h: float,
+    ceiling_cfg: Dict[str, Any] | None = None,
+) -> Tuple[str, str, float]:
     """Return `(code, thai_label, clear_height_m)` for a space."""
+    ccfg = ceiling_cfg if isinstance(ceiling_cfg, dict) else {}
     explicit_code = sp.get("ceiling_finish") or sp.get("ceiling_code")
     cat = space_category(f"{sp.get('name', '')} {sp.get('tag', '')}")
     std_h = max(2.40, round(min(2.80, storey_h - 0.35), 2))
     bath_h = max(2.20, round(min(2.40, std_h - 0.20), 2))
     if cat == "bath":
-        return (str(explicit_code or "C2"), "ยิปซั่มกันชื้น 9mm", bath_h)
+        return (str(explicit_code or "C2"), str(ccfg.get("wet_label", "ยิปซั่มกันชื้น 9mm")), bath_h)
     if cat in ("parking", "exterior"):
-        return (str(explicit_code or "C3"), "ฝ้าภายนอก/ระแนงกันน้ำ", std_h)
-    return (str(explicit_code or "C1"), "ยิปซั่มฉาบเรียบ 9mm", std_h)
+        return (str(explicit_code or "C3"), str(ccfg.get("exterior_label", "ฝ้าภายนอก/ระแนงกันน้ำ")), std_h)
+    return (str(explicit_code or "C1"), str(ccfg.get("standard_label", "ยิปซั่มฉาบเรียบ 9mm")), std_h)
 
 
 def draw_ceiling_plan(ctx: DxfRenderContext) -> None:
@@ -85,12 +90,16 @@ def draw_ceiling_plan(ctx: DxfRenderContext) -> None:
     ]
     used_codes: Dict[str, Tuple[str, float]] = {}
 
+    ccfg = ctx.cfg.get("ceiling_plan") if isinstance(ctx.cfg.get("ceiling_plan"), dict) else {}
+    wet_grid_m = float(ccfg.get("wet_grid_m", 0.60))
+    ext_slat_m = float(ccfg.get("exterior_slat_m", 0.30))
+
     for sp in spaces:
         raw_pts = sp.get("boundary") or sp.get("boundary_points") or []
         if len(raw_pts) < 3:
             continue
         pts = [(float(p[0]) * u, float(p[1]) * u) for p in raw_pts]
-        code, desc, ch_m = _ceiling_spec_for_space(sp, storey_h)
+        code, desc, ch_m = _ceiling_spec_for_space(sp, storey_h, ceiling_cfg=ccfg)
         used_codes[code] = (desc, ch_m)
 
         pl = msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": clng_layer})
@@ -101,9 +110,9 @@ def draw_ceiling_plan(ctx: DxfRenderContext) -> None:
         x0, x1 = min(xs), max(xs)
         y0, y1 = min(ys), max(ys)
 
-        # Draw T-bar / wet-zone ceiling pattern (60x60cm grid for C2/service rooms, subtle cove border for C1)
+        # Draw T-bar / wet-zone ceiling pattern (configurable via ceiling_plan.*)
         if code == "C2":
-            step = 0.60 * u
+            step = wet_grid_m * u
             gx = x0 + step
             while gx < x1 - 0.05 * u:
                 msp.add_line((gx, y0), (gx, y1), dxfattribs={"layer": fine_layer, "linetype": "DASHED"})
@@ -120,7 +129,7 @@ def draw_ceiling_plan(ctx: DxfRenderContext) -> None:
                 msp.add_line((hx0 + 0.60 * u, hy0), (hx0, hy0 + 0.60 * u), dxfattribs={"layer": fine_layer})
         elif code == "C3":
             # Exterior soffit parallel louver/slat lines
-            step = 0.30 * u
+            step = ext_slat_m * u
             gy = y0 + step
             while gy < y1 - 0.05 * u:
                 msp.add_line((x0, gy), (x1, gy), dxfattribs={"layer": fine_layer})

@@ -274,8 +274,9 @@ def draw_footing_details(ctx: DxfRenderContext) -> None:
             ctx.msp.add_circle((hx, (lean_bot + sand_bot) * 0.5), 0.006 * u, dxfattribs={"layer": lyr["soil"]})
             ctx.msp.add_line((hx - 0.03 * u, soil_bot + 0.04 * u), (hx + 0.03 * u, sand_bot - 0.04 * u), dxfattribs={"layer": lyr["soil"]})
             hx += 0.14 * u
-        # Piles rising into footing (side projection showing unique pile X or Y positions)
-        sec_piles = sorted({round(p[1] if len(piles) >= 2 and abs(p[1]) > abs(p[0]) else p[0], 3) for p in piles}) or [0.0]
+        # Piles rising into footing (only when actual IfcPile elements exist; omit for spread footings)
+        sec_piles = sorted({round(p[1] if len(piles) >= 2 and abs(p[1]) > abs(p[0]) else p[0], 3) for p in piles})
+        has_piles = len(sec_piles) > 0
         for off_m in sec_piles:
             px = col_cx + off_m * u
             pw = 0.20 * u
@@ -299,13 +300,15 @@ def draw_footing_details(ctx: DxfRenderContext) -> None:
         _add_leader(ctx, (lx1, (sec_bot + lean_bot) * 0.5), (ldr_x - 0.08 * u, lean_bot + 0.06 * u), (ldr_x, lean_bot + 0.06 * u), f"คอนกรีตหยาบ หนา {rcfg['lean_conc_m']:.2f}m", lyr["text"], label_h * 0.82)
         _add_leader(ctx, (lx1, (lean_bot + sand_bot) * 0.5), (ldr_x - 0.08 * u, sand_bot - 0.04 * u), (ldr_x, sand_bot - 0.04 * u), f"ทรายหยาบบดอัด หนา {rcfg['sand_m']:.2f}m", lyr["text"], label_h * 0.82)
         _add_leader(ctx, (lx1 + 0.08 * u, (sand_bot + soil_bot) * 0.5), (ldr_x - 0.08 * u, soil_bot - 0.10 * u), (ldr_x, soil_bot - 0.10 * u), "ดินถมบดอัดแน่น / ดินเดิม", lyr["text"], label_h * 0.82)
-        _add_leader(ctx, (col_cx + sec_piles[-1] * u + 0.10 * u, soil_bot - 0.30 * u), (ldr_x - 0.08 * u, soil_bot - 0.32 * u), (ldr_x, soil_bot - 0.32 * u), "เสาเข็ม ค.ส.ล. 0.20x0.20m\\Pฝังในฐานราก 0.10m", lyr["text"], label_h * 0.82)
+        if has_piles:
+            _add_leader(ctx, (col_cx + sec_piles[-1] * u + 0.10 * u, soil_bot - 0.30 * u), (ldr_x - 0.08 * u, soil_bot - 0.32 * u), (ldr_x, soil_bot - 0.32 * u), f"เสาเข็ม ค.ส.ล. 0.20x0.20m\\Pฝังในฐานราก {rcfg['pile_embed_m']:.2f}m", lyr["text"], label_h * 0.82)
 
+        cap_y = (soil_bot - pile_show_h - 0.18 * u) if has_piles else (soil_bot - 0.22 * u)
         ts = ctx.msp.add_text(
-            f"รูปตัดฐานราก {code}  ({item['width']:.2f}x{item['depth']:.2f}x{item['thickness']:.2f} m)",
+            f"รูปตัดฐานราก {code}  ({item['width']:.2f}x{item['depth']:.2f}x{item['thickness']:.2f} m)" + ("" if has_piles else " [ฐานแผ่]"),
             dxfattribs={"layer": lyr["text"], "style": ctx.ts_name, "height": label_h * 1.15},
         )
-        ts.set_placement((col_cx, soil_bot - pile_show_h - 0.18 * u), align=TextEntityAlignment.TOP_CENTER)
+        ts.set_placement((col_cx, cap_y), align=TextEntityAlignment.TOP_CENTER)
 
         cursor_x = ldr_x + 1.55 * u
 
