@@ -523,9 +523,8 @@ def draw_structural_labels_and_legend(
     if ctx.includes_class("IfcBeam"):
         beams = []
         for b in ctx.resolved.get("beams", []):
-            tag_u = str(b.get("tag", "")).upper()
             if ctx.is_ground_beam_plan:
-                if (tag_u.startswith("B-FL1-") or ctx.match_storey(b)) and b.get("storey") in ("Ground", "FL1"):
+                if ctx.is_ground_beam_element(b):
                     beams.append(b)
             elif ctx.match_storey(b):
                 beams.append(b)
@@ -607,7 +606,7 @@ def draw_structural_labels_and_legend(
             if "FLOOR_FINISH" in mat_u or "CONCRETE_ROAD" in mat_u or "APRON" in tag_u or "STEP" in tag_u or "ROAD" in tag_u:
                 continue
             if ctx.is_ground_beam_plan:
-                if tag_u.startswith("STR-SLAB-FL1-"):
+                if ctx.is_ground_floor_slab(sl):
                     slabs.append(sl)
             elif ctx.match_storey(sl):
                 slabs.append(sl)

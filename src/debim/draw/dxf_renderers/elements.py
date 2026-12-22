@@ -255,8 +255,8 @@ def draw_slabs(ctx: DxfRenderContext) -> None:
             if not ctx.match_storey(slab) or not _is_structural_slab(slab) or "PARK" in tag_u:
                 continue
         elif ctx.is_ground_beam_plan:
-            # Ground Beam plan shows FL1 structural slabs sitting on GB beams
-            if not (tag_u.startswith("STR-SLAB-FL1-") and _is_structural_slab(slab)):
+            # Ground Beam plan shows first-floor structural slabs sitting on GB beams
+            if not (ctx.is_ground_floor_slab(slab) and _is_structural_slab(slab)):
                 continue
         elif ctx.is_struct_sheet:
             if not ctx.match_storey(slab) or not _is_structural_slab(slab):
@@ -1181,14 +1181,7 @@ def _trim_beam_end_to_columns(
 def _iter_sheet_beams(ctx: DxfRenderContext) -> List[Dict[str, Any]]:
     beams = ctx.resolved.get("beams", []) or []
     if ctx.is_ground_beam_plan:
-        # Include all B-FL1-* ground beams regardless of whether tagged Ground or FL1
-        out: List[Dict[str, Any]] = []
-        for b in beams:
-            tag_u = str(b.get("tag", "")).upper()
-            if tag_u.startswith("B-FL1-") or ctx.match_storey(b):
-                if b.get("storey") in ("Ground", "FL1"):
-                    out.append(b)
-        return out
+        return [b for b in beams if ctx.is_ground_beam_element(b)]
     return [b for b in beams if ctx.match_storey(b)]
 
 

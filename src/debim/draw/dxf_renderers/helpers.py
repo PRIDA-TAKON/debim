@@ -99,6 +99,53 @@ class DxfRenderContext:
     def is_diagram_sheet(self) -> bool:
         return str(self.sheet or "").upper() in ("E-601", "E-602", "SN-601", "AC-601", "AC-602")
 
+    @property
+    def ground_beam_storeys(self) -> Set[str]:
+        """Storey IDs that host ground beams (lowest storey + first floor above grade if distinct)."""
+        storeys = sorted(
+            (s for s in (self.resolved.get("storeys", []) or []) if isinstance(s, dict) and s.get("id")),
+            key=lambda s: float(s.get("elevation", 0.0) or 0.0),
+        )
+        if not storeys:
+            return set()
+        ids = {str(storeys[0]["id"])}
+        if len(storeys) >= 2:
+            s0_id = str(storeys[0]["id"]).lower()
+            s0_elev = float(storeys[0].get("elevation", 0.0) or 0.0)
+            s1_elev = float(storeys[1].get("elevation", 0.0) or 0.0)
+            if s0_id in ("ground", "gnd", "subgrade", "foundation", "l0", "s0") or (s0_elev <= 0.0 and s1_elev - s0_elev <= 1.5):
+                ids.add(str(storeys[1]["id"]))
+        return ids
+
+    @property
+    def first_floor_storey_id(self) -> Optional[str]:
+        """First habitable floor storey ID above grade (or lowest storey if single-storey)."""
+        storeys = sorted(
+            (s for s in (self.resolved.get("storeys", []) or []) if isinstance(s, dict) and s.get("id")),
+            key=lambda s: float(s.get("elevation", 0.0) or 0.0),
+        )
+        if not storeys:
+            return None
+        gb = self.ground_beam_storeys
+        if len(storeys) >= 2 and str(storeys[1]["id"]) in gb:
+            return str(storeys[1]["id"])
+        return str(storeys[0]["id"])
+
+    def is_ground_beam_element(self, el: Dict[str, Any]) -> bool:
+        """True if beam/element belongs to the ground-beam level regardless of storey naming."""
+        st = el.get("storey")
+        if st is None:
+            return True
+        return str(st) in self.ground_beam_storeys or self.match_storey(el) and str(st) in self.ground_beam_storeys
+
+    def is_ground_floor_slab(self, slab: Dict[str, Any]) -> bool:
+        """True if slab sits on the ground-floor (first habitable) level regardless of storey/tag naming."""
+        st = slab.get("storey")
+        first_id = self.first_floor_storey_id
+        if first_id is not None and st is not None:
+            return str(st) == first_id
+        return self.match_storey(slab)
+
     def match_storey(self, el: Dict[str, Any]) -> bool:
         return self.target_storey is None or el.get("storey") is None or el.get("storey") == self.target_storey
 
