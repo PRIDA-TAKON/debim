@@ -584,3 +584,295 @@ def test_mep_plans_and_diagrams_strict_layers(tmp_path: Path):
             # Verify electrical conduit 90-deg corner is rounded via LWPOLYLINE bulge arc
             e_wires = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "E-WIRE"]
             assert any(abs(pt[4]) > 0.1 for pl in e_wires for pt in pl.get_points("xyseb"))
+
+
+def _elev_section_ir() -> dict:
+    return {
+        "project": {"id": "PRJ-EL", "name": "Elevation & Section Test House"},
+        "resolved": {
+            "storeys": [
+                {"id": "Ground", "name": "Ground", "elevation": 0.0, "height": 0.5},
+                {"id": "FL1", "name": "FL1", "elevation": 0.5, "height": 3.0},
+                {"id": "FL2", "name": "FL2", "elevation": 3.5, "height": 3.0},
+                {"id": "Roof", "name": "Roof", "elevation": 6.5, "height": 2.0},
+            ],
+            "grids": {
+                "axes_x": {"X1": 0.0, "X2": 4.0, "X3": 8.0},
+                "axes_y": {"Y1": 0.0, "Y2": 5.0, "Y3": 10.0},
+            },
+            "walls": [
+                {"tag": "W-FL1-EXT-FRONT", "storey": "FL1", "start": [0.0, 0.0, 0.5], "end": [8.0, 0.0, 0.5], "thickness": 0.15, "height": 3.0, "material": "WALL_EXT_BRICK"},
+                {"tag": "W-FL1-EXT-REAR", "storey": "FL1", "start": [0.0, 10.0, 0.5], "end": [8.0, 10.0, 0.5], "thickness": 0.15, "height": 3.0, "material": "WALL_EXT_BRICK"},
+                {"tag": "W-FL1-EXT-LEFT", "storey": "FL1", "start": [0.0, 0.0, 0.5], "end": [0.0, 10.0, 0.5], "thickness": 0.15, "height": 3.0, "material": "WALL_EXT_BRICK"},
+                {"tag": "W-FL1-EXT-RIGHT", "storey": "FL1", "start": [8.0, 0.0, 0.5], "end": [8.0, 10.0, 0.5], "thickness": 0.15, "height": 3.0, "material": "WALL_EXT_BRICK"},
+                {"tag": "W-FL2-EXT-FRONT", "storey": "FL2", "start": [0.0, 0.0, 3.5], "end": [8.0, 0.0, 3.5], "thickness": 0.15, "height": 3.0, "material": "WALL_EXT_BRICK"},
+                {
+                    "tag": "W-GABLE-FRONT",
+                    "storey": "FL2",
+                    "start": [0.0, 0.0, 6.5],
+                    "end": [8.0, 0.0, 6.5],
+                    "thickness": 0.15,
+                    "height": 1.8,
+                    "top_profile": [[0.0, 0.0], [4.0, 1.8], [8.0, 0.0]],
+                    "material": "WALL_EXT_BRICK",
+                },
+            ],
+            "openings": [
+                {"tag": "D-FL1-MAIN", "class": "IfcDoor", "storey": "FL1", "host_wall": "W-FL1-EXT-FRONT", "width": 1.6, "height": 2.1, "sill_height": 0.0, "position": [4.0, 0.0, 0.5], "rotation_deg": 0.0, "frame_width": 0.05, "operation_type": "DOUBLE_DOOR_SINGLE_SWING"},
+                {"tag": "WIN-FL2-FRONT", "class": "IfcWindow", "storey": "FL2", "host_wall": "W-FL2-EXT-FRONT", "width": 2.0, "height": 1.4, "sill_height": 0.8, "position": [2.0, 0.0, 4.3], "rotation_deg": 0.0, "frame_width": 0.05, "operation_type": "DOUBLE_PANEL_VERTICAL"},
+                {"tag": "WIN-FL1-RIGHT", "class": "IfcWindow", "storey": "FL1", "host_wall": "W-FL1-EXT-RIGHT", "width": 1.5, "height": 1.2, "sill_height": 0.9, "position": [8.0, 5.0, 1.4], "rotation_deg": 90.0, "frame_width": 0.05, "operation_type": "SINGLE_PANEL"},
+                {"tag": "OPEN-FAN-FL1-BATH", "class": "IfcWindow", "storey": "FL1", "host_wall": "W-FL1-EXT-REAR", "width": 0.3, "height": 0.3, "sill_height": 2.05, "position": [2.0, 10.0, 2.55], "rotation_deg": 0.0, "frame_width": 0.05, "operation_type": "VOID_OPENING"},
+            ],
+            "slabs": [
+                {"tag": "STR-SLAB-FL1", "storey": "FL1", "boundary": [[0.0, 0.0], [8.0, 0.0], [8.0, 10.0], [0.0, 10.0]], "elevation": 0.5, "thickness": 0.12, "material": "CONC_STR_240"},
+                {"tag": "STR-SLAB-FL2", "storey": "FL2", "boundary": [[0.0, 0.0], [8.0, 0.0], [8.0, 10.0], [0.0, 10.0]], "elevation": 3.5, "thickness": 0.12, "material": "CONC_STR_240"},
+            ],
+            "beams": [
+                {"tag": "B-FL1-MID", "storey": "FL1", "start": [0.0, 5.0, 0.5], "end": [8.0, 5.0, 0.5], "width": 0.2, "depth": 0.4, "material": "CONC_STR_240"},
+                {"tag": "B-FL2-X2", "storey": "FL2", "start": [4.0, 0.0, 3.5], "end": [4.0, 10.0, 3.5], "width": 0.2, "depth": 0.4, "material": "CONC_STR_240"},
+            ],
+            "columns": [
+                {"tag": "C-FL1-1", "storey": "FL1", "x": 4.0, "y": 5.0, "z": 0.5, "width": 0.2, "depth": 0.2, "height": 3.0, "material": "CONC_STR_240"},
+                {"tag": "C-FL1-2", "storey": "FL1", "x": 0.0, "y": 0.0, "z": 0.5, "width": 0.2, "depth": 0.2, "height": 3.0, "material": "CONC_STR_240"},
+            ],
+            "footings": [
+                {"tag": "F-MID", "storey": "Ground", "position": [4.0, 5.0, -1.0], "width": 1.0, "depth": 1.0, "thickness": 0.4, "material": "CONC_STR_240"},
+            ],
+            "proxies": [
+                {"tag": "P-MID-1", "class": "IfcPile", "storey": "Ground", "position": [4.0, 5.0, -7.0], "width": 0.2, "depth": 0.2, "height": 6.0, "material": "CONC_PILE"},
+            ],
+            "railings": [
+                {
+                    "tag": "RL-FL2-BALC",
+                    "storey": "FL2",
+                    "posts": [[[0.0, 0.0, 3.5], [0.0, 0.0, 4.4]], [[1.5, 0.0, 3.5], [1.5, 0.0, 4.4]]],
+                    "rails": [[[0.0, 0.0, 4.4], [1.5, 0.0, 4.4]], [[0.0, 0.0, 3.95], [1.5, 0.0, 3.95]]],
+                }
+            ],
+            "stairs": [
+                {
+                    "tag": "STAIR-01",
+                    "storey": "FL1",
+                    "width": 0.9,
+                    "waist_thickness": 0.15,
+                    "flights": [
+                        {"tag": "STAIR-01-F1", "start_point": [5.0, 6.0, 0.5], "end_point": [5.0, 8.0, 2.0], "width": 0.9, "waist_thickness": 0.15, "n_risers": 8},
+                        {"tag": "STAIR-01-F2", "start_point": [6.0, 8.0, 2.0], "end_point": [6.0, 6.0, 3.5], "width": 0.9, "waist_thickness": 0.15, "n_risers": 8},
+                    ],
+                    "landing_polygon": [[4.55, 8.0, 2.0], [6.45, 8.0, 2.0], [6.45, 9.0, 2.0], [4.55, 9.0, 2.0]],
+                    "landing_thickness": 0.15,
+                }
+            ],
+            "roofs": [
+                {
+                    "tag": "ROOF-MAIN-HIP",
+                    "storey": "Roof",
+                    "roof_type": "HIP",
+                    "pitch_deg": 25.0,
+                    "elevation": 6.5,
+                    "overhang": 0.9,
+                    "ridge_orientation": "Y",
+                    "boundary": [[0.0, 0.0], [8.0, 0.0], [8.0, 10.0], [0.0, 10.0]],
+                }
+            ],
+            "pipes": [
+                {"tag": "GUTTER-FRONT", "storey": "Roof", "nominal_diameter": 0.2, "start_point": [-0.9, -0.9, 6.5], "end_point": [8.9, -0.9, 6.5]},
+                {"tag": "RW-DS-FRONT-VERT", "storey": "Ground", "nominal_diameter": 0.075, "start_point": [0.0, 0.0, 6.5], "end_point": [0.0, 0.0, 0.0]},
+            ],
+            "spaces": [
+                {"tag": "SP-LIV", "name": "Living Room (+0.50m)", "storey": "FL1", "height": 3.0, "boundary": [[0.0, 0.0], [8.0, 0.0], [8.0, 10.0], [0.0, 10.0]]},
+                {"tag": "SP-BED", "name": "Bedroom 1 (+3.50m)", "storey": "FL2", "height": 3.0, "boundary": [[0.0, 0.0], [8.0, 0.0], [8.0, 10.0], [0.0, 10.0]]},
+            ],
+        },
+    }
+
+
+@pytest.mark.parametrize("sheet_id,expected_grid", [
+    ("A-201", "X1"),
+    ("A-202", "X1"),
+    ("A-203", "Y1"),
+    ("A-204", "Y1"),
+])
+def test_elevation_sheets_a201_to_a204(tmp_path: Path, sheet_id: str, expected_grid: str):
+    ir = _elev_section_ir()
+    out = export_ir_to_styled_dxf(ir, tmp_path / f"{sheet_id}.dxf", style={"units": "m"}, sheet=sheet_id)
+    dwg = ezdxf.readfile(str(out))
+    msp = dwg.modelspace()
+
+    assert all(e.dxf.layer != "0" for e in msp), f"{sheet_id} has entity on layer 0"
+    assert any(e.dxf.layer == "A-GL" for e in msp)
+    assert any(e.dxf.layer == "A-ELEV-CUT" for e in msp)
+    assert any(e.dxf.layer == "A-ROOF" for e in msp)
+    assert any(e.dxf.layer == "A-GUTTER" for e in msp)
+    assert any(e.dxf.layer == "A-RAIL" for e in msp)
+
+    texts = [t.dxf.text for t in msp.query("TEXT")]
+    assert expected_grid in texts
+    assert any("GL ±0.00" in t or "GL +0.00" in t for t in texts)
+    assert any("RIDGE" in t for t in texts)
+    assert len(list(msp.query("DIMENSION"))) >= 2
+
+    # Double-line pipes on A-GUTTER clipped at GL >= 0.0 (no underground segments)
+    gutter_polys = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "A-GUTTER"]
+    assert len(gutter_polys) >= (2 if sheet_id in ("A-201", "A-202") else 1)
+    for pl in gutter_polys:
+        assert min(pt[1] for pt in pl.get_points("xy")) >= -0.10
+
+    # Short door/window codes & exhaust fan callout on rear elevation
+    if sheet_id == "A-201":
+        assert "D1" in texts or "W1" in texts
+        assert not any("D-FL1-MAIN" in t for t in texts)
+    if sheet_id == "A-202":
+        assert any("พัดลมดูดอากาศ" in t for t in texts)
+        # Extra dimensions for exhaust fan height & horizontal offset
+        assert len(list(msp.query("DIMENSION"))) >= 4
+
+    # Gable wall sloped vertex must be preserved on front/rear elevations
+    if sheet_id in ("A-201", "A-202"):
+        gable_ents = [
+            e for e in msp.query("LWPOLYLINE")
+            if e.has_xdata("DEBIM") and any("tag=W-GABLE-FRONT" in str(v) for c, v in e.get_xdata("DEBIM"))
+        ]
+        assert len(gable_ents) == 1
+        ys = [pt[1] for pt in gable_ents[0].get_points("xy")]
+        assert max(ys) >= 8.25
+
+    report = verify_dxf_file(out, strict_layers=True)
+    assert report["passed"] is True, report
+
+
+@pytest.mark.parametrize("sheet_id,expected_grid", [
+    ("A-301", "X1"),
+    ("A-302", "Y1"),
+])
+def test_section_sheets_a301_a302(tmp_path: Path, sheet_id: str, expected_grid: str):
+    ir = _elev_section_ir()
+    out = export_ir_to_styled_dxf(ir, tmp_path / f"{sheet_id}.dxf", style={"units": "m"}, sheet=sheet_id)
+    dwg = ezdxf.readfile(str(out))
+    msp = dwg.modelspace()
+
+    assert all(e.dxf.layer != "0" for e in msp), f"{sheet_id} has entity on layer 0"
+    assert any(e.dxf.layer == "A-GL" for e in msp)
+    assert any(e.dxf.layer == "A-SECT-CUT" for e in msp)
+    assert any(e.dxf.layer == "A-SECT-BEYOND" for e in msp)
+    assert not any(e.dxf.layer == "S-FNDN" for e in msp)
+    assert not any(e.dxf.layer == "S-PILE" for e in msp)
+    assert any(e.dxf.layer == "S-TRUSS" for e in msp)
+
+    texts = [t.dxf.text for t in msp.query("TEXT")]
+    assert expected_grid in texts
+    assert any("RIDGE" in t for t in texts)
+    assert len(list(msp.query("DIMENSION"))) >= 2
+
+    mtexts = [m.text for m in msp.query("MTEXT")]
+    assert any("Living Room" in m for m in mtexts)
+    assert any("Bedroom 1" in m for m in mtexts)
+
+    report = verify_dxf_file(out, strict_layers=True)
+    assert report["passed"] is True, report
+
+
+def test_opening_symbols_all_8_types_plan_and_elevation(tmp_path: Path):
+    from debim.draw.dxf_renderers.helpers import DxfRenderContext, ensure_appid, ensure_linetypes
+    from debim.draw.dxf_renderers.opening_symbols import (
+        draw_opening_elevation_symbol,
+        draw_opening_plan_symbol,
+        normalize_opening_kind,
+    )
+
+    assert normalize_opening_kind("SINGLE_SWING_LEFT", "IfcDoor") == "SWING"
+    assert normalize_opening_kind("BIFOLD", "IfcDoor") == "BIFOLD"
+    assert normalize_opening_kind("SLIDING_TO_LEFT", "IfcDoor") == "SLIDING"
+    assert normalize_opening_kind("SLIDING_BYPASS", "IfcWindow") == "SLIDING_BYPASS"
+    assert normalize_opening_kind("LOUVER", "IfcWindow") == "LOUVER"
+    assert normalize_opening_kind("AWNING", "IfcWindow") == "AWNING"
+    assert normalize_opening_kind("PIVOT", "IfcDoor") == "PIVOT"
+    assert normalize_opening_kind("FIXED", "IfcWindow") == "FIXED"
+
+    doc = ezdxf.new("R2010", setup=True)
+    ensure_linetypes(doc)
+    ensure_appid(doc)
+    doc.layers.add("A-DOOR-WIND", color=7, lineweight=25)
+    doc.layers.add("A-ELEV-FINE", color=8, lineweight=15)
+    doc.layers.add("A-ANNO-TEXT", color=2, lineweight=18)
+
+    ctx = DxfRenderContext(
+        doc=doc, msp=doc.modelspace(), resolved={}, cfg={},
+        layer_map={"opening": "A-DOOR-WIND", "elev_fine": "A-ELEV-FINE", "room_label": "A-ANNO-TEXT"},
+        blocks_cfg={}, ts_cfg={}, ts_name="Standard",
+        unit_scale=1.0, dimdec=2, effective_scale_den=50.0,
+        target_storey=None, sheet="A-601", sheet_spec={}, is_arch_sheet=True,
+        include_classes=None, exclude_classes=None,
+    )
+    kinds = ["SWING", "BIFOLD", "SLIDING", "SLIDING_BYPASS", "LOUVER", "AWNING", "PIVOT", "FIXED"]
+    for idx, kind in enumerate(kinds):
+        x0 = idx * 4.0
+        draw_opening_plan_symbol(ctx, kind, x0 + 1.0, 3.0, 1.8, 0.15, layer="A-DOOR-WIND", fine_layer="A-ELEV-FINE")
+        draw_opening_elevation_symbol(ctx, kind, x0, 0.0, x0 + 2.0, 1.8, layer="A-DOOR-WIND", fine_layer="A-ELEV-FINE", tag_layer="A-ANNO-TEXT")
+
+    out = tmp_path / "openings_8_types.dxf"
+    doc.saveas(str(out))
+    msp = doc.modelspace()
+    assert all(e.dxf.layer != "0" for e in msp)
+    assert any(t.dxf.text == "FIX" for t in msp.query("TEXT"))
+    report = verify_dxf_file(out, strict_layers=True)
+    assert report["passed"] is True, report
+
+
+def test_section_cut_line_grid_config_sync(tmp_path: Path):
+    from debim.draw.dxf_renderers.helpers import parse_grid_axis_expr, resolve_section_cut_line
+
+    ir = _elev_section_ir()
+    resolved = ir["resolved"]
+    assert pytest.approx(parse_grid_axis_expr("Y2 + 1.50", resolved["grids"]["axes_y"])) == 6.5
+    assert pytest.approx(parse_grid_axis_expr("X2 - 0.50", resolved["grids"]["axes_x"])) == 3.5
+
+    style = {
+        "units": "m",
+        "sheets": {
+            "A-301": {"cut": {"grid": "Y2 + 2.00", "look_dir": "+Y"}},
+            "A-302": {"cut": {"grid": "X2 - 1.00", "look_dir": "+X"}},
+        },
+    }
+    ax_a, coord_a, look_a = resolve_section_cut_line(resolved, style, "A-301")
+    ax_b, coord_b, look_b = resolve_section_cut_line(resolved, style, "A-302")
+    assert (ax_a, coord_a, look_a) == ("x", 7.0, 1.0)
+    assert (ax_b, coord_b, look_b) == ("y", 3.0, 1.0)
+
+    # Confirm plan A-101 draws section line A-A at exact y=7.0 and B-B at exact x=3.0
+    p_plan = export_ir_to_styled_dxf(ir, tmp_path / "A-101_sync.dxf", style=style, storey="FL1", sheet="A-101")
+    d_plan = ezdxf.readfile(str(p_plan))
+    center_lines = [
+        e for e in d_plan.modelspace().query("LINE")
+        if e.dxf.layer == "A-GRID" and e.dxf.linetype == "CENTER"
+    ]
+    assert any(abs(ln.dxf.start.y - 7.0) < 1e-4 and abs(ln.dxf.end.y - 7.0) < 1e-4 for ln in center_lines)
+    assert any(abs(ln.dxf.start.x - 3.0) < 1e-4 and abs(ln.dxf.end.x - 3.0) < 1e-4 for ln in center_lines)
+    assert verify_dxf_file(p_plan, strict_layers=True)["passed"] is True
+
+
+def test_parametric_3d_roof_framing_and_plane_slicer():
+    from debim.draw.dxf_renderers.elevations import ViewBasis
+    from debim.draw.dxf_renderers.roof_framing import (
+        generate_roof_framing_3d,
+        slice_roof_framing_with_plane,
+    )
+
+    hip_roof = {
+        "tag": "ROOF-HIP-01",
+        "roof_type": "HIP",
+        "pitch_deg": 25.0,
+        "elevation": 6.5,
+        "overhang": 1.0,
+        "ridge_orientation": "Y",
+        "boundary": [[0.0, 0.0], [6.0, 0.0], [6.0, 10.0], [0.0, 10.0]],
+    }
+    members = generate_roof_framing_3d(hip_roof)
+    kinds = {m.kind for m in members}
+    assert {"RIDGE", "HIP", "RAFTER", "PURLIN", "EAVE"}.issubset(kinds)
+
+    basis_x = ViewBasis("section_a", "A-A", "A-A", axis="x", look_sign=1.0, ref_sum=6.0, cut_coord=5.0)
+    in_plane, cross_hits = slice_roof_framing_with_plane(members, basis_x)
+    assert any(m.kind == "RAFTER" for _, _, m in in_plane)
+    assert any(m.kind == "RIDGE" for _, m in cross_hits)
+    assert any(m.kind == "PURLIN" for _, m in cross_hits)

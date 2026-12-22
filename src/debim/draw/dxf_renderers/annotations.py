@@ -17,6 +17,7 @@ from debim.draw.dxf_renderers.helpers import (
     is_gable_trim_wall,
     point_to_segment_dist,
     polygon_centroid,
+    resolve_section_cut_line,
     space_category,
 )
 
@@ -389,8 +390,23 @@ def draw_arch_symbols_and_legend(
 
     sec_clear = 0.85 * ctx.unit_scale
     dim_outer = ext + (1.4 + 3.8 + 1.0) * (ctx.annot_height("dim_text_paper_mm", "dim_text_height", 2.0)) if ctx.is_roof_plan else ext * 1.85
-    _add_section_line((gx_min - ext - uniform_br * 2.0 - sec_clear, g_cy), (gx_max + dim_outer + sec_clear, g_cy), "A", "A-301", (0.0, 1.0))
-    _add_section_line((g_cx, gy_min - dim_outer - sec_clear), (g_cx, gy_max + ext + uniform_br * 2.0 + sec_clear), "B", "A-302", (1.0, 0.0))
+
+    # Single source of truth: section cut lines on plan MUST match A-301 / A-302 cut plane
+    for label, ref_sheet in (("A", "A-301"), ("B", "A-302")):
+        axis, coord_m, look_sign = resolve_section_cut_line(ctx.resolved, ctx.cfg, ref_sheet)
+        c_val = coord_m * ctx.unit_scale
+        if axis == "x":
+            _add_section_line(
+                (gx_min - ext - uniform_br * 2.0 - sec_clear, c_val),
+                (gx_max + dim_outer + sec_clear, c_val),
+                label, ref_sheet, (0.0, look_sign),
+            )
+        else:
+            _add_section_line(
+                (c_val, gy_min - dim_outer - sec_clear),
+                (c_val, gy_max + ext + uniform_br * 2.0 + sec_clear),
+                label, ref_sheet, (look_sign, 0.0),
+            )
 
     # Legend (Roof Plan legend vs Floor/Wall Finish legend)
     if ctx.is_roof_plan:
@@ -486,6 +502,19 @@ def draw_structural_labels_and_legend(
                 t = ctx.msp.add_text(code, dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": tag_h})
                 t.set_placement((lx, ly), align=TextEntityAlignment.MIDDLE_LEFT)
                 attach_xdata(t, f.get("tag"), "IfcFooting")
+                # Show footing elevation level (e.g. -1.25m / +0.00m) directly under the footing mark
+                fz_val = None
+                if "elevation" in f and f["elevation"] is not None:
+                    fz_val = float(f["elevation"])
+                elif "z" in f and f["z"] is not None:
+                    fz_val = float(f["z"])
+                elif isinstance(pos, (list, tuple)) and len(pos) >= 3:
+                    fz_val = float(pos[2])
+                if fz_val is not None:
+                    el_str = "±0.00m" if abs(fz_val) < 0.005 else f"{fz_val:+.2f}m"
+                    te = ctx.msp.add_text(el_str, dxfattribs={"layer": txt_layer, "style": ctx.ts_name, "height": small_h * 0.85})
+                    te.set_placement((lx, ly - tag_h * 1.15), align=TextEntityAlignment.MIDDLE_LEFT)
+                    attach_xdata(te, f.get("tag"), "IfcFooting")
 
     # 2. Column marks (S-101, S-102, S-103, S-110)
     col_codes: Dict[Tuple[int, int, str], Tuple[str, float, float, str]] = {}

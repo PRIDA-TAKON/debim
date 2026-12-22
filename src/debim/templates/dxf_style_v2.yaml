@@ -61,3 +61,16 @@ sheets:
     scale: "1:100"
     viewport:
       crop_box: [0.0, 0.0, 12.0, 10.0]   # Zone A crop window in meters
+
+  # Section cut lines anchored to building grids (single source of truth for A-101/102 & A-301/302)
+  A-301:
+    scale: "1:100"
+    cut:
+      grid: "Y11 - 0.90"
+      look_dir: "+Y"
+
+  A-302:
+    scale: "1:100"
+    cut:
+      grid: "X5 + 1.50"   # Clear of X5 column/beam axis; cuts cleanly through stair & room bays
+      look_dir: "+X"

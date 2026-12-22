@@ -53,7 +53,9 @@ from debim.draw.dxf_renderers.helpers import (
     ensure_appid,
     ensure_linetypes,
 )
+from debim.draw.dxf_renderers.elevations import draw_elevation
 from debim.draw.dxf_renderers.mep import draw_mep_plan_elements
+from debim.draw.dxf_renderers.sections import draw_section
 from debim.draw.dxf_renderers.struct_details import (
     draw_beam_details,
     draw_column_details,
@@ -129,6 +131,15 @@ DEFAULT_DXF_STYLE: Dict[str, Any] = {
         "grid_line": {"name": "A-GRID", "color": 8, "linetype": "CENTER", "lineweight": 18},
         "column_cut": {"name": "S-COLS", "color": 1, "linetype": "CONTINUOUS", "lineweight": 50},
         "wall_cut": {"name": "A-WALL", "color": 7, "linetype": "CONTINUOUS", "lineweight": 35},
+        "elev_cut": {"name": "A-ELEV-CUT", "color": 7, "linetype": "CONTINUOUS", "lineweight": 35},
+        "elev": {"name": "A-ELEV", "color": 7, "linetype": "CONTINUOUS", "lineweight": 25},
+        "elev_fine": {"name": "A-ELEV-FINE", "color": 8, "linetype": "CONTINUOUS", "lineweight": 15},
+        "sect_cut": {"name": "A-SECT-CUT", "color": 7, "linetype": "CONTINUOUS", "lineweight": 50},
+        "sect_beyond": {"name": "A-SECT-BEYOND", "color": 8, "linetype": "CONTINUOUS", "lineweight": 18},
+        "sect_hatch": {"name": "A-SECT-HATCH", "color": 8, "linetype": "CONTINUOUS", "lineweight": 13},
+        "ground_line": {"name": "A-GL", "color": 7, "linetype": "CONTINUOUS", "lineweight": 50},
+        "soil": {"name": "S-SOIL", "color": 8, "linetype": "CONTINUOUS", "lineweight": 15},
+        "pile": {"name": "S-PILE", "color": 5, "linetype": "CONTINUOUS", "lineweight": 25},
         "beam_above": {"name": "S-BEAM", "color": 3, "linetype": "DASHED", "lineweight": 25},
         "slab_outline": {"name": "S-SLAB", "color": 9, "linetype": "CONTINUOUS", "lineweight": 18},
         "opening": {"name": "A-DOOR-WIND", "color": 4, "linetype": "CONTINUOUS", "lineweight": 25},
@@ -639,8 +650,14 @@ def export_ir_to_styled_dxf(
         exclude_classes=exclude_classes,
     )
 
-    # Dedicated structural detail, diagram & schedule sheet renderers
+    # Dedicated elevation, section, structural detail, diagram & schedule sheet renderers
     detail_dispatch = {
+        "A-201": draw_elevation,
+        "A-202": draw_elevation,
+        "A-203": draw_elevation,
+        "A-204": draw_elevation,
+        "A-301": draw_section,
+        "A-302": draw_section,
         "S-501": draw_footing_details,
         "S-502": draw_column_details,
         "S-503": draw_beam_details,

@@ -354,6 +354,100 @@ def is_gable_trim_wall(wall: Dict[str, Any]) -> bool:
     return False
 
 
+def parse_grid_axis_expr(expr: Any, axes_map: Dict[str, float]) -> Optional[float]:
+    """Parse grid axis reference with optional +/- offset (e.g. 'Y11', 'Y11 + 0.50', 'X5 - 0.25')."""
+    if isinstance(expr, (int, float)):
+        return float(expr)
+    if not isinstance(expr, str):
+        return None
+    s = expr.strip()
+    if not s:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    import re as _re
+    m = _re.match(r"^([A-Za-z0-9_.\-]+)\s*(?:([+-])\s*(\d+(?:\.\d+)?))?$", s)
+    if not m:
+        return None
+    axis_name, sign, offset_str = m.group(1), m.group(2), m.group(3)
+    if axis_name not in axes_map:
+        return None
+    base = float(axes_map[axis_name])
+    if sign and offset_str:
+        off = float(offset_str)
+        return base + off if sign == "+" else base - off
+    return base
+
+
+def resolve_section_cut_line(
+    resolved: Dict[str, Any],
+    cfg: Dict[str, Any],
+    sheet_id: str,
+) -> Tuple[str, float, float]:
+    """Single source of truth for section cut lines shared by plans (annotations.py) and sections (sections.py).
+
+    Supports grid-relative config in `cfg["sheets"][sheet_id]["cut"]` (or `cfg["sections"][sheet_id]`):
+      - `grid: "Y11"` or `"Y11 + 0.50"` (matches `axes_y` or `axes_x` automatically)
+      - `look_dir: "+Y" | "-Y" | "+X" | "-X"`
+      - Legacy numeric keys: `cut_y`, `cut_x`, `cut_coord`
+
+    Returns `(axis, cut_coord_m, look_sign)` where:
+      - `axis == "x"`: horizontal cut line `y = cut_coord_m`, looking `+Y` (+1) or `-Y` (-1)
+      - `axis == "y"`: vertical cut line `x = cut_coord_m`, looking `+X` (+1) or `-X` (-1)
+    """
+    grids = resolved.get("grids", {}) or {}
+    axes_x: Dict[str, float] = {str(k): float(v) for k, v in (grids.get("axes_x") or {}).items()}
+    axes_y: Dict[str, float] = {str(k): float(v) for k, v in (grids.get("axes_y") or {}).items()}
+    gx_vals = list(axes_x.values())
+    gy_vals = list(axes_y.values())
+    mid_x = (min(gx_vals) + max(gx_vals)) * 0.5 if gx_vals else 5.0
+    mid_y = (min(gy_vals) + max(gy_vals)) * 0.5 if gy_vals else 5.0
+
+    su = str(sheet_id or "A-301").upper()
+    default_axis = "y" if su == "A-302" else "x"
+    default_coord = mid_x if default_axis == "y" else mid_y
+    default_look = 1.0
+
+    sheet_cfg = (cfg.get("sheets") or {}).get(su) or (cfg.get("sheets") or {}).get(sheet_id) or {}
+    sec_cfg = (cfg.get("sections") or {}).get(su) or (cfg.get("sections") or {}).get(sheet_id) or {}
+    cut_cfg = sheet_cfg.get("cut") if isinstance(sheet_cfg.get("cut"), dict) else (sec_cfg if isinstance(sec_cfg, dict) else {})
+
+    axis = default_axis
+    coord = default_coord
+    look_sign = default_look
+
+    # Optional explicit grid expression (e.g. "Y11 + 0.50" or "X5 - 0.25")
+    grid_expr = cut_cfg.get("grid")
+    if grid_expr is not None:
+        val_y = parse_grid_axis_expr(grid_expr, axes_y)
+        val_x = parse_grid_axis_expr(grid_expr, axes_x)
+        if val_y is not None and (default_axis == "x" or val_x is None):
+            axis = "x"
+            coord = val_y
+        elif val_x is not None:
+            axis = "y"
+            coord = val_x
+    else:
+        if "cut_y" in sheet_cfg:
+            axis, coord = "x", float(sheet_cfg["cut_y"])
+        elif "cut_x" in sheet_cfg:
+            axis, coord = "y", float(sheet_cfg["cut_x"])
+        elif "cut_coord" in sheet_cfg:
+            coord = float(sheet_cfg["cut_coord"])
+        elif "offset" in cut_cfg:
+            coord = default_coord + float(cut_cfg["offset"])
+
+    look_raw = str(cut_cfg.get("look_dir", sheet_cfg.get("look_dir", ""))).strip().upper()
+    if look_raw in ("-Y", "-X", "-1"):
+        look_sign = -1.0
+    elif look_raw in ("+Y", "+X", "+1", "Y", "X"):
+        look_sign = 1.0
+
+    return axis, coord, look_sign
+
+
 def layer_role_for_class(ifc_class: str) -> str:
     c = (ifc_class or "").lower()
     if "column" in c:
