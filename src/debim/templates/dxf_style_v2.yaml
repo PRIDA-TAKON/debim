@@ -30,9 +30,21 @@ plot_style:
     L-PLANT: { color: 3, lineweight_mm: 0.18, linetype: "CONTINUOUS" }
     ID-FURN: { color: 2, lineweight_mm: 0.18, linetype: "CONTINUOUS" }
 
-title_block:                  # Optional: Bring Your Own DXF Title Block (ATTDEF placeholders)
+title_block:                  # Optional: Bring Your Own DXF Title Block (ATTDEF tags & {{PLACEHOLDER}})
+  mode: "auto"                # auto | builtin | byo
   A3: "templates/company_title_A3.dxf"
   A1: "templates/company_title_A1.dxf"
+  # field_map:                  # Optional custom tag -> canonical metadata key mapping
+  #   PROJ_TITLE: "PROJECT_NAME"
+  #   DWG_NO: "SHEET_NO"
+
+metadata:                     # Optional default title block metadata fields
+  ARCHITECT: ""
+  ENGINEER: ""
+  DRAWN_BY: ""
+  CHECKED_BY: ""
+  APPROVED_BY: ""
+  REVISION: "R0"
 
 viewport:
   center: "auto"              # Default: auto | { grid: [...] } | { space: "..." } | { tag: "..." } | { point: [x, y] }
@@ -56,6 +68,15 @@ sheets:
       center:
         space: "BATHROOM_1"
       clip: true
+
+  A-402:
+    scale: "1:25"
+
+  A-601:
+    scale: "1:25"
+
+  S-505:
+    scale: "1:25"
 
   S-101:
     scale: "1:100"

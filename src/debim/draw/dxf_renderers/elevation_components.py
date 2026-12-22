@@ -179,10 +179,10 @@ def draw_opening_elevation(
         sill_ext = 0.06 * sc
         ctx.msp.add_line((su0 - sill_ext, sz0), (su1 + sill_ext, sz0), dxfattribs={"layer": layer})
 
-    # Clean circular short door/window code (e.g. D1, D2, W1)
-    if show_tag and code_label and pw >= 0.45 * sc and ph >= 0.55 * sc:
-        th = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.7) * 0.72
-        badge_r = max(th * 0.85, 0.14 * sc)
+    # Clean circular short door/window code (e.g. D1, D2, W1) — purely annotative scale
+    if show_tag and code_label and pw >= 0.40 * sc and ph >= 0.50 * sc:
+        th = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.7) * 0.85
+        badge_r = max(th * 1.05, th * (0.42 * len(code_label) + 0.45))
         cy = sz1 - sfw - badge_r * 1.45 if is_door else (sz0 + sz1) * 0.5
         cx = (su0 + su1) * 0.5
         if (not is_door and pw >= 1.1 * sc) or ("DOUBLE" in op_u or "SLID" in op_u):
@@ -346,6 +346,87 @@ def draw_railing_elevation(
         ctx.msp.add_lwpolyline(p_pts, close=True, dxfattribs={"layer": layer})
 
 
+def draw_sloped_railing_elevation(
+    ctx: DxfRenderContext,
+    u0: float,
+    z0: float,
+    u1: float,
+    z1: float,
+    height: float,
+    layer: str,
+    fine_layer: str,
+    tag: Optional[str] = None,
+    post_spacing: float = 0.90,
+    baluster_spacing: float = 0.15,
+    include_mid_rail: bool = True,
+    use_wipeout: bool = True,
+) -> None:
+    """Reusable sloped stair/ramp railing elevation: handrail, mid-rails, posts & vertical balusters."""
+    sc = ctx.unit_scale
+    du = u1 - u0
+    dz = z1 - z0
+    span_h = abs(du)
+    if span_h < 0.12 * sc or height < 0.2 * sc:
+        return
+
+    post_w = 0.045 * sc
+    rail_h = 0.050 * sc
+    mid_h = 0.024 * sc
+    slope_len = math.hypot(du, dz)
+    # Normal unit vector pointing roughly upward for handrail strip thickness
+    nx, nz = (-dz / slope_len), (du / slope_len)
+    if nz < 0:
+        nx, nz = -nx, -nz
+
+    def _sloped_strip(z_off: float, thick: float, lay: str, xdata_tag: Optional[str] = None) -> None:
+        a = (u0, z0 + z_off)
+        b = (u1, z1 + z_off)
+        quad = [
+            (a[0], a[1]),
+            (b[0], b[1]),
+            (b[0] - nx * thick, b[1] - nz * thick),
+            (a[0] - nx * thick, a[1] - nz * thick),
+        ]
+        if use_wipeout:
+            safe_wipeout(ctx.msp, quad, lay)
+        pl = ctx.msp.add_lwpolyline(quad, close=True, dxfattribs={"layer": lay})
+        if xdata_tag:
+            attach_xdata(pl, xdata_tag, "IfcRailing")
+
+    # Compute post locations along horizontal run
+    n_posts = max(2, int(round(span_h / (post_spacing * sc))) + 1)
+    post_fracs = [i / (n_posts - 1) for i in range(n_posts)]
+    post_us = [u0 + du * f for f in post_fracs]
+
+    # Vertical balusters clipped cleanly between stair pitch line and top handrail
+    if baluster_spacing > 0:
+        n_bal = max(2, int(span_h / (baluster_spacing * sc)))
+        for i in range(1, n_bal):
+            f = i / n_bal
+            bu = u0 + du * f
+            bz = z0 + dz * f
+            if all(abs(bu - pu) > post_w * 0.85 for pu in post_us):
+                ctx.msp.add_line((bu, bz + mid_h), (bu, bz + height - rail_h), dxfattribs={"layer": fine_layer})
+
+    # Structural posts (double-line with optional wipeout)
+    for f in post_fracs:
+        pu = u0 + du * f
+        pz = z0 + dz * f
+        p_pts = rect_pts(pu - post_w * 0.5, pz, pu + post_w * 0.5, pz + height - rail_h * 0.5)
+        if use_wipeout:
+            safe_wipeout(ctx.msp, p_pts, layer)
+        ctx.msp.add_lwpolyline(p_pts, close=True, dxfattribs={"layer": layer})
+
+    # Bottom sloped bar + optional mid-rails
+    _sloped_strip(mid_h * 1.4, mid_h, layer)
+    if include_mid_rail:
+        for frac in (0.38, 0.68):
+            _sloped_strip(height * frac, mid_h * 0.75, fine_layer)
+
+    # Top handrail drawn last so it caps posts cleanly
+    _sloped_strip(height, rail_h, layer, xdata_tag=tag)
+
+
 def draw_stair_elevation(
     ctx: DxfRenderContext,
     u0: float,
@@ -381,6 +462,128 @@ def draw_stair_elevation(
         attach_xdata(pl, tag, "IfcStair")
 
 
+def _draw_sanitary_geom(
+    target: Any,
+    k: str,
+    cx: float,
+    floor_z: float,
+    sc: float,
+    layer: str,
+    fine_layer: str,
+) -> Any:
+    """Emit sanitary elevation geometry (WIPEOUT first for tile masking) into `target` (msp or block)."""
+    msp = target
+    if "wc" in k or "toilet" in k:
+        ped = [
+            (cx - 0.14 * sc, floor_z),
+            (cx + 0.14 * sc, floor_z),
+            (cx + 0.13 * sc, floor_z + 0.14 * sc),
+            (cx + 0.18 * sc, floor_z + 0.30 * sc),
+            (cx + 0.19 * sc, floor_z + 0.40 * sc),
+            (cx - 0.19 * sc, floor_z + 0.40 * sc),
+            (cx - 0.18 * sc, floor_z + 0.30 * sc),
+            (cx - 0.13 * sc, floor_z + 0.14 * sc),
+        ]
+        safe_wipeout(msp, ped, layer)
+        pl = msp.add_lwpolyline(ped, close=True, dxfattribs={"layer": layer})
+        seat = rect_pts(cx - 0.195 * sc, floor_z + 0.40 * sc, cx + 0.195 * sc, floor_z + 0.435 * sc)
+        safe_wipeout(msp, seat, layer)
+        msp.add_lwpolyline(seat, close=True, dxfattribs={"layer": layer})
+        msp.add_line((cx - 0.17 * sc, floor_z + 0.34 * sc), (cx + 0.17 * sc, floor_z + 0.34 * sc), dxfattribs={"layer": fine_layer})
+        for sgn in (-1.0, 1.0):
+            msp.add_circle((cx + sgn * 0.10 * sc, floor_z + 0.04 * sc), 0.012 * sc, dxfattribs={"layer": fine_layer})
+        tank = [
+            (cx - 0.175 * sc, floor_z + 0.435 * sc),
+            (cx + 0.175 * sc, floor_z + 0.435 * sc),
+            (cx + 0.19 * sc, floor_z + 0.74 * sc),
+            (cx - 0.19 * sc, floor_z + 0.74 * sc),
+        ]
+        lid = rect_pts(cx - 0.205 * sc, floor_z + 0.74 * sc, cx + 0.205 * sc, floor_z + 0.785 * sc)
+        safe_wipeout(msp, tank, layer)
+        safe_wipeout(msp, lid, layer)
+        msp.add_lwpolyline(tank, close=True, dxfattribs={"layer": layer})
+        msp.add_lwpolyline(lid, close=True, dxfattribs={"layer": layer})
+        msp.add_lwpolyline(rect_pts(cx - 0.045 * sc, floor_z + 0.785 * sc, cx + 0.045 * sc, floor_z + 0.805 * sc), close=True, dxfattribs={"layer": fine_layer})
+        msp.add_line((cx, floor_z + 0.785 * sc), (cx, floor_z + 0.805 * sc), dxfattribs={"layer": fine_layer})
+        vx, vz = cx + 0.25 * sc, floor_z + 0.22 * sc
+        msp.add_circle((vx, vz), 0.022 * sc, dxfattribs={"layer": fine_layer})
+        msp.add_lwpolyline([(vx, vz + 0.022 * sc), (vx, floor_z + 0.36 * sc), (cx + 0.18 * sc, floor_z + 0.46 * sc)], close=False, dxfattribs={"layer": fine_layer})
+        tx, tz = cx - 0.42 * sc, floor_z + 0.65 * sc
+        safe_wipeout(msp, rect_pts(tx - 0.065 * sc, tz - 0.065 * sc, tx + 0.065 * sc, tz + 0.065 * sc), fine_layer)
+        msp.add_lwpolyline(rect_pts(tx - 0.065 * sc, tz - 0.065 * sc, tx + 0.065 * sc, tz + 0.065 * sc), close=True, dxfattribs={"layer": fine_layer})
+        msp.add_line((tx - 0.08 * sc, tz + 0.075 * sc), (tx + 0.08 * sc, tz + 0.075 * sc), dxfattribs={"layer": layer})
+        return pl
+
+    if "basin" in k or "sink" in k or "lav" in k:
+        z_top = floor_z + 0.85 * sc
+        bowl = [
+            (cx - 0.28 * sc, z_top),
+            (cx + 0.28 * sc, z_top),
+            (cx + 0.24 * sc, z_top - 0.13 * sc),
+            (cx + 0.14 * sc, z_top - 0.18 * sc),
+            (cx - 0.14 * sc, z_top - 0.18 * sc),
+            (cx - 0.24 * sc, z_top - 0.13 * sc),
+        ]
+        safe_wipeout(msp, bowl, layer)
+        pl = msp.add_lwpolyline(bowl, close=True, dxfattribs={"layer": layer})
+        rim = rect_pts(cx - 0.295 * sc, z_top - 0.028 * sc, cx + 0.295 * sc, z_top + 0.005 * sc)
+        safe_wipeout(msp, rim, layer)
+        msp.add_lwpolyline(rim, close=True, dxfattribs={"layer": layer})
+        faucet = [
+            (cx - 0.022 * sc, z_top + 0.005 * sc),
+            (cx + 0.022 * sc, z_top + 0.005 * sc),
+            (cx + 0.018 * sc, z_top + 0.155 * sc),
+            (cx - 0.018 * sc, z_top + 0.155 * sc),
+        ]
+        safe_wipeout(msp, faucet, layer)
+        msp.add_lwpolyline(faucet, close=True, dxfattribs={"layer": layer})
+        msp.add_line((cx - 0.01 * sc, z_top + 0.13 * sc), (cx + 0.08 * sc, z_top + 0.145 * sc), dxfattribs={"layer": fine_layer})
+        msp.add_line((cx - 0.018 * sc, z_top + 0.165 * sc), (cx + 0.045 * sc, z_top + 0.18 * sc), dxfattribs={"layer": layer})
+        pipe = rect_pts(cx - 0.018 * sc, z_top - 0.29 * sc, cx + 0.018 * sc, z_top - 0.18 * sc)
+        safe_wipeout(msp, pipe, fine_layer)
+        msp.add_lwpolyline(pipe, close=True, dxfattribs={"layer": fine_layer})
+        trap = rect_pts(cx - 0.036 * sc, z_top - 0.37 * sc, cx + 0.036 * sc, z_top - 0.29 * sc)
+        safe_wipeout(msp, trap, fine_layer)
+        msp.add_lwpolyline(trap, close=True, dxfattribs={"layer": layer})
+        for sgn in (-1.0, 1.0):
+            msp.add_circle((cx + sgn * 0.12 * sc, z_top - 0.33 * sc), 0.018 * sc, dxfattribs={"layer": fine_layer})
+            msp.add_line((cx + sgn * 0.12 * sc, z_top - 0.312 * sc), (cx + sgn * 0.09 * sc, z_top - 0.18 * sc), dxfattribs={"layer": fine_layer})
+        return pl
+
+    z_mix = floor_z + 1.05 * sc
+    z_top = floor_z + 2.08 * sc
+    mix_box = rect_pts(cx - 0.10 * sc, z_mix - 0.045 * sc, cx + 0.10 * sc, z_mix + 0.045 * sc)
+    safe_wipeout(msp, mix_box, layer)
+    pl = msp.add_lwpolyline(mix_box, close=True, dxfattribs={"layer": layer})
+    msp.add_circle((cx - 0.04 * sc, z_mix), 0.024 * sc, dxfattribs={"layer": fine_layer})
+    msp.add_circle((cx + 0.04 * sc, z_mix), 0.024 * sc, dxfattribs={"layer": fine_layer})
+    riser = rect_pts(cx - 0.012 * sc, z_mix + 0.045 * sc, cx + 0.012 * sc, z_top)
+    safe_wipeout(msp, riser, layer)
+    msp.add_lwpolyline(riser, close=True, dxfattribs={"layer": layer})
+    head_w = 0.24 * sc
+    rain_head = rect_pts(cx - head_w * 0.5, z_top - 0.03 * sc, cx + head_w * 0.5, z_top + 0.015 * sc)
+    safe_wipeout(msp, rain_head, layer)
+    msp.add_lwpolyline(rain_head, close=True, dxfattribs={"layer": layer})
+    for i in range(-3, 4):
+        sx = cx + i * (head_w * 0.12)
+        msp.add_line((sx, z_top - 0.03 * sc), (sx + i * 0.008 * sc, z_top - 0.10 * sc), dxfattribs={"layer": fine_layer, "linetype": "DASHED"})
+    hx, hz = cx + 0.16 * sc, floor_z + 1.48 * sc
+    msp.add_lwpolyline(rect_pts(cx + 0.012 * sc, hz - 0.02 * sc, hx, hz + 0.02 * sc), close=True, dxfattribs={"layer": fine_layer})
+    hand_head = rect_pts(hx - 0.015 * sc, hz - 0.06 * sc, hx + 0.015 * sc, hz + 0.12 * sc)
+    safe_wipeout(msp, hand_head, layer)
+    msp.add_lwpolyline(hand_head, close=True, dxfattribs={"layer": layer})
+    msp.add_circle((hx, hz + 0.13 * sc), 0.038 * sc, dxfattribs={"layer": layer})
+    hose_pts = [
+        (cx + 0.06 * sc, z_mix - 0.045 * sc),
+        (cx + 0.08 * sc, z_mix - 0.28 * sc),
+        (cx + 0.14 * sc, z_mix - 0.34 * sc),
+        (hx + 0.02 * sc, z_mix - 0.16 * sc),
+        (hx, hz - 0.06 * sc),
+    ]
+    msp.add_lwpolyline(hose_pts, close=False, dxfattribs={"layer": fine_layer})
+    return pl
+
+
 def draw_sanitary_elevation(
     ctx: DxfRenderContext,
     kind: str,
@@ -389,32 +592,28 @@ def draw_sanitary_elevation(
     layer: str,
     fine_layer: str,
     tag: Optional[str] = None,
+    as_block: bool = True,
 ) -> None:
-    """Reusable front/side sanitary fixture elevation (for future A-401 bathroom interior elevations)."""
+    """Reusable detailed sanitary fixture elevation inserted as a movable DXF BLOCK with WIPEOUT."""
     sc = ctx.unit_scale
     k = kind.lower()
-    if "wc" in k or "toilet" in k:
-        # Cistern + bowl pedestal
-        bowl = rect_pts(cx - 0.18 * sc, floor_z, cx + 0.18 * sc, floor_z + 0.40 * sc)
-        tank = rect_pts(cx - 0.20 * sc, floor_z + 0.40 * sc, cx + 0.20 * sc, floor_z + 0.78 * sc)
-        safe_wipeout(ctx.msp, bowl, layer)
-        safe_wipeout(ctx.msp, tank, layer)
-        pl = ctx.msp.add_lwpolyline(bowl, close=True, dxfattribs={"layer": layer})
-        ctx.msp.add_lwpolyline(tank, close=True, dxfattribs={"layer": layer})
-        ctx.msp.add_line((cx - 0.21 * sc, floor_z + 0.75 * sc), (cx + 0.21 * sc, floor_z + 0.75 * sc), dxfattribs={"layer": fine_layer})
-    elif "basin" in k or "sink" in k or "lav" in k:
-        # Wall-hung basin at +0.85m + faucet + P-trap
-        z_top = floor_z + 0.85 * sc
-        basin = rect_pts(cx - 0.26 * sc, z_top - 0.18 * sc, cx + 0.26 * sc, z_top)
-        safe_wipeout(ctx.msp, basin, layer)
-        pl = ctx.msp.add_lwpolyline(basin, close=True, dxfattribs={"layer": layer})
-        ctx.msp.add_line((cx, z_top), (cx, z_top + 0.16 * sc), dxfattribs={"layer": fine_layer})
-        ctx.msp.add_line((cx, z_top - 0.18 * sc), (cx, z_top - 0.34 * sc), dxfattribs={"layer": fine_layer})
-    else:
-        # Generic shower / fixture box
-        box = rect_pts(cx - 0.10 * sc, floor_z + 1.85 * sc, cx + 0.10 * sc, floor_z + 2.05 * sc)
-        pl = ctx.msp.add_lwpolyline(box, close=True, dxfattribs={"layer": layer})
-    if tag:
+    if as_block:
+        if "wc" in k or "toilet" in k:
+            bname = "DEBIM_SAN_WC_ELEV"
+        elif "basin" in k or "sink" in k or "lav" in k:
+            bname = "DEBIM_SAN_BASIN_ELEV"
+        else:
+            bname = "DEBIM_SAN_SHOWER_ELEV"
+        if bname not in ctx.doc.blocks:
+            blk = ctx.doc.blocks.new(name=bname)
+            _draw_sanitary_geom(blk, k, 0.0, 0.0, sc, layer, fine_layer)
+        ref = ctx.msp.add_blockref(bname, (cx, floor_z), dxfattribs={"layer": layer})
+        if tag:
+            attach_xdata(ref, tag, "IfcSanitaryTerminal")
+        return
+
+    pl = _draw_sanitary_geom(ctx.msp, k, cx, floor_z, sc, layer, fine_layer)
+    if tag and pl is not None:
         attach_xdata(pl, tag, "IfcSanitaryTerminal")
 
 
@@ -424,14 +623,14 @@ def draw_wall_finish_triangle(
     cy: float,
     code: str,
     layer: str,
+    paper_mm: float = 1.65,
 ) -> None:
-    """Standard architectural triangular wall material tag (e.g. ▲1 exterior painted wall)."""
-    sc = ctx.unit_scale
-    th = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 1.7) * 0.72
-    tri_h = max(th * 2.1, 0.34 * sc)
-    half_b = max(tri_h * 0.72, th * (0.58 * len(code) + 0.35))
+    """Standard architectural triangular wall material tag scaled purely to print scale."""
+    th = ctx.annot_height("dim_text_paper_mm", "dim_text_height", paper_mm)
+    tri_h = th * 2.35
+    half_b = max(tri_h * 0.72, th * (0.58 * len(str(code)) + 0.42))
     pts = [(cx, cy + tri_h * 0.65), (cx - half_b, cy - tri_h * 0.35), (cx + half_b, cy - tri_h * 0.35)]
     safe_wipeout(ctx.msp, pts, layer)
     ctx.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": layer})
-    t = ctx.msp.add_text(code, dxfattribs={"layer": layer, "style": ctx.ts_name, "height": th * 0.85})
+    t = ctx.msp.add_text(str(code), dxfattribs={"layer": layer, "style": ctx.ts_name, "height": th * 0.92})
     t.set_placement((cx, cy - tri_h * 0.02), align=TextEntityAlignment.MIDDLE_CENTER)

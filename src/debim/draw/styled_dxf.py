@@ -53,28 +53,38 @@ from debim.draw.dxf_renderers.helpers import (
     ensure_appid,
     ensure_linetypes,
 )
+from debim.draw.dxf_renderers.annotative import (
+    parse_scale_label,
+    snap_iso_lineweight,
+)
+from debim.draw.dxf_renderers.bathroom_details import draw_bathroom_details
+from debim.draw.dxf_renderers.ceiling_plan import draw_ceiling_plan
+from debim.draw.dxf_renderers.door_window_schedule import draw_door_window_schedule
+from debim.draw.dxf_renderers.drawing_index import draw_drawing_index
 from debim.draw.dxf_renderers.elevations import draw_elevation
 from debim.draw.dxf_renderers.mep import draw_mep_plan_elements
 from debim.draw.dxf_renderers.sections import draw_section
+from debim.draw.dxf_renderers.stair_details import (
+    draw_stair_arch_details,
+    draw_stair_struct_details,
+)
 from debim.draw.dxf_renderers.struct_details import (
     draw_beam_details,
     draw_column_details,
     draw_footing_details,
+)
+from debim.draw.dxf_renderers.title_block import (
+    PAPER_SIZES_MM,
+    apply_title_block,
+    default_sheet_metadata,
+    get_default_tb_height,
+    get_paper_dims,
 )
 
 PathLike = Union[str, Path]
 logger = logging.getLogger("debim.dxf")
 
 SHEET_MATRIX_PATH = Path(__file__).resolve().parent.parent / "templates" / "sheet_matrix.yaml"
-
-# ISO paper sizes in mm (landscape: width x height)
-PAPER_SIZES_MM: Dict[str, Tuple[float, float]] = {
-    "A4": (297.0, 210.0),
-    "A3": (420.0, 297.0),
-    "A2": (594.0, 420.0),
-    "A1": (841.0, 594.0),
-    "A0": (1189.0, 841.0),
-}
 
 STANDARD_SCALES: List[int] = [10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000, 2000]
 
@@ -222,26 +232,8 @@ def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any
 
 
 def _parse_scale_denominator(value: Any, default: int = 100) -> float:
-    if value is None:
-        return float(default)
-    if isinstance(value, (int, float)) and value > 0:
-        return float(value)
-    s = str(value).strip()
-    if ":" in s:
-        parts = s.split(":", 1)
-        try:
-            num, den = float(parts[0]), float(parts[1])
-            if num > 0 and den > 0:
-                return den / num
-        except ValueError:
-            pass
-    try:
-        v = float(s)
-        if v > 0:
-            return v
-    except ValueError:
-        pass
-    return float(default)
+    _, den, _ = parse_scale_label(value, default_den=float(default))
+    return den
 
 
 def load_dxf_style(style: Optional[Union[str, Path, Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -268,7 +260,7 @@ def load_dxf_style(style: Optional[Union[str, Path, Dict[str, Any]]] = None) -> 
                 "name": lname,
                 "color": int(lprops.get("color", 7)),
                 "linetype": str(lprops.get("linetype", "CONTINUOUS")),
-                "lineweight": int(lw if lw is not None else 25),
+                "lineweight": snap_iso_lineweight(int(lw if lw is not None else 25)),
             }
     return merged
 
@@ -429,14 +421,15 @@ def _setup_paper_viewport(
     if isinstance(sheet_override.get("paper"), dict):
         paper_cfg.update(sheet_override["paper"])
 
-    paper_size, paper_w, paper_h = _get_paper_dims(paper_cfg)
+    paper_size, paper_w, paper_h, orient = get_paper_dims(paper_cfg)
     raw_margins = paper_cfg.get("margin_mm", [15.0, 10.0, 10.0, 10.0])
     margins = list(raw_margins) if isinstance(raw_margins, (list, tuple)) and len(raw_margins) == 4 else [15.0, 10.0, 10.0, 10.0]
-    tb_height = float(paper_cfg.get("title_block_height_mm", 22.0))
+    tb_height = get_default_tb_height(paper_size, paper_cfg)
     ml, mt, mr, mb = (float(margins[0]), float(margins[1]), float(margins[2]), float(margins[3]))
     print_w, print_h = max(10.0, paper_w - ml - mr), max(10.0, paper_h - mb - mt - tb_height)
 
-    scale_den = _parse_scale_denominator(sheet_override.get("scale", ctx.cfg.get("scale", 100)), 100)
+    scale_label_raw = sheet_override.get("scale", ctx.cfg.get("scale", 100))
+    scale_label, scale_den, is_nts = parse_scale_label(scale_label_raw, default_den=100.0)
     overflow_policy = str(sheet_override.get("overflow", ctx.cfg.get("overflow", "warn_clip"))).lower()
     vp_cfg = dict(ctx.cfg.get("viewport") or {})
     if isinstance(sheet_override.get("viewport"), dict):
@@ -496,20 +489,26 @@ def _setup_paper_viewport(
     )
 
     project_info = ir.get("project") or {}
-    metadata = dict(DEFAULT_SHEET_METADATA)
+    metadata = default_sheet_metadata()
     metadata.update({
         "PROJECT_NAME": str(project_info.get("name", "")),
         "PROJECT_ID": str(project_info.get("id", "")),
         "SHEET_NO": sheet_id,
         "SHEET_TITLE": sheet_title,
         "DISCIPLINE": discipline,
-        "SCALE": f"1:{int(round(scale_den))}",
+        "SCALE": "NTS" if is_nts else f"1:{int(round(scale_den))}",
         "PAPER_SIZE": paper_size,
     })
-    _apply_title_block(
+    cfg_meta = ctx.cfg.get("metadata")
+    if isinstance(cfg_meta, dict):
+        for k, v in cfg_meta.items():
+            if v is not None:
+                metadata[str(k).upper()] = str(v)
+    apply_title_block(
         doc=ctx.doc, layout=layout, paper_size=paper_size, paper_w=paper_w, paper_h=paper_h,
         margins=margins, tb_height=tb_height, title_block_cfg=ctx.cfg.get("title_block") or {},
-        metadata=metadata, tb_layer=ctx.layer_map.get("title_block", "G-ANNO-TTLB"), ts_name=ctx.ts_name,
+        metadata=metadata, tb_layer=ctx.layer_map.get("title_block", "G-ANNO-TTLB"),
+        ts_name=ctx.ts_name, orientation=orient,
     )
     return overflow_info
 
@@ -616,11 +615,11 @@ def export_ir_to_styled_dxf(
         target_storey = max(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))["id"]
     elif storeys and sheet_upper in ("S-101", "S-102"):
         target_storey = min(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))["id"]
-    elif storeys and sheet_upper in ("E-101", "E-111", "SN-111", "SN-121", "AC-101"):
+    elif storeys and sheet_upper in ("A-121", "E-101", "E-111", "SN-111", "SN-121", "AC-101"):
         sorted_st = sorted(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))
         non_gnd = [s for s in sorted_st if str(s.get("id", "")).lower() != "ground"]
         target_storey = non_gnd[0]["id"] if non_gnd else sorted_st[0]["id"]
-    elif storeys and sheet_upper in ("E-102", "E-112", "SN-112", "SN-122", "AC-102"):
+    elif storeys and sheet_upper in ("A-122", "E-102", "E-112", "SN-112", "SN-122", "AC-102"):
         sorted_st = sorted(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))
         non_gnd = [s for s in sorted_st if str(s.get("id", "")).lower() != "ground"]
         target_storey = non_gnd[1]["id"] if len(non_gnd) >= 2 else (non_gnd[0]["id"] if non_gnd else sorted_st[-1]["id"])
@@ -650,17 +649,28 @@ def export_ir_to_styled_dxf(
         exclude_classes=exclude_classes,
     )
 
-    # Dedicated elevation, section, structural detail, diagram & schedule sheet renderers
+    # Dedicated index, elevation, section, enlarged detail, structural detail, diagram & schedule renderers
     detail_dispatch = {
+        "A-001": draw_drawing_index,
+        "S-001": draw_drawing_index,
+        "E-001": draw_drawing_index,
+        "SN-001": draw_drawing_index,
+        "AC-001": draw_drawing_index,
+        "A-121": draw_ceiling_plan,
+        "A-122": draw_ceiling_plan,
         "A-201": draw_elevation,
         "A-202": draw_elevation,
         "A-203": draw_elevation,
         "A-204": draw_elevation,
         "A-301": draw_section,
         "A-302": draw_section,
+        "A-401": draw_bathroom_details,
+        "A-402": draw_stair_arch_details,
+        "A-601": draw_door_window_schedule,
         "S-501": draw_footing_details,
         "S-502": draw_column_details,
         "S-503": draw_beam_details,
+        "S-505": draw_stair_struct_details,
         "E-601": draw_electrical_sld,
         "E-602": draw_electrical_load_schedule,
         "SN-601": draw_sanitary_riser,

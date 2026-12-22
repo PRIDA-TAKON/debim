@@ -27,6 +27,8 @@ dist/
 !tests/fixtures/*.ifc
 *.glb
 !examples/**/assets/*.glb
+examples/**/dxf/
+_verify_*/
 
 # IDE & Editor
 .vscode/

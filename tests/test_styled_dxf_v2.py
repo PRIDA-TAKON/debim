@@ -876,3 +876,243 @@ def test_parametric_3d_roof_framing_and_plane_slicer():
     assert any(m.kind == "RAFTER" for _, _, m in in_plane)
     assert any(m.kind == "RIDGE" for _, m in cross_hits)
     assert any(m.kind == "PURLIN" for _, m in cross_hits)
+
+
+def test_door_window_schedule_a601(tmp_path: Path):
+    ir = {
+        "project": {"id": "PRJ-DW", "name": "DW Test"},
+        "resolved": {
+            "storeys": [{"id": "FL1", "elevation": 0.0, "height": 3.0}],
+            "openings": [
+                {"tag": "D-MAIN", "class": "IfcDoor", "storey": "FL1", "width": 1.8, "height": 2.1, "operation_type": "DOUBLE_SWING"},
+                {"tag": "D-BED1", "class": "IfcDoor", "storey": "FL1", "width": 0.9, "height": 2.0, "operation_type": "SINGLE_SWING_LEFT"},
+                {"tag": "D-BED2", "class": "IfcDoor", "storey": "FL1", "width": 0.9, "height": 2.0, "operation_type": "SINGLE_SWING_LEFT"},
+                {"tag": "W-LIV", "class": "IfcWindow", "storey": "FL1", "width": 2.4, "height": 1.2, "sill_height": 0.9, "operation_type": "SLIDING"},
+                {"tag": "W-FAN", "class": "IfcWindow", "storey": "FL1", "width": 0.3, "height": 0.3, "sill_height": 2.2, "operation_type": "VOID_OPENING"},
+            ],
+        },
+    }
+    out = export_ir_to_styled_dxf(ir, tmp_path / "A-601.dxf", style={"units": "m", "scale": "1:25"}, sheet="A-601")
+    dwg = ezdxf.readfile(str(out))
+    msp = dwg.modelspace()
+    assert all(e.dxf.layer != "0" for e in msp)
+    texts = [t.dxf.text for t in msp.query("TEXT")]
+    assert "D1" in texts and "D2" in texts and "W1" in texts and "EF1" in texts
+    assert any("2" == t for t in texts)  # grouped count for D2
+    assert len(list(msp.query("DIMENSION"))) >= 8
+    assert verify_dxf_file(out, strict_layers=True)["passed"] is True
+
+
+def test_enlarged_stair_a402_and_struct_stair_s505(tmp_path: Path):
+    ir = {
+        "project": {"id": "PRJ-ST", "name": "Stair Test"},
+        "resolved": {
+            "storeys": [
+                {"id": "FL1", "elevation": 0.0, "height": 3.0},
+                {"id": "FL2", "elevation": 3.0, "height": 3.0},
+            ],
+            "stairs": [
+                {"tag": "ST-MAIN", "storey": "FL1", "width": 1.1, "height": 3.0, "risers": 16, "tread": 0.28},
+            ],
+            "railings": [{"tag": "RL-1", "height": 0.95}],
+        },
+    }
+    out_a = export_ir_to_styled_dxf(ir, tmp_path / "A-402.dxf", style={"units": "m", "scale": "1:25"}, sheet="A-402")
+    dwg_a = ezdxf.readfile(str(out_a))
+    msp_a = dwg_a.modelspace()
+    assert all(e.dxf.layer != "0" for e in msp_a)
+    assert any(e.dxf.layer == "A-STAIR" for e in msp_a)
+    assert any(e.dxf.layer == "A-RAIL" for e in msp_a)
+    assert len(list(msp_a.query("DIMENSION"))) >= 4
+    assert verify_dxf_file(out_a, strict_layers=True)["passed"] is True
+
+    out_s = export_ir_to_styled_dxf(ir, tmp_path / "S-505.dxf", style={"units": "m", "scale": "1:25"}, sheet="S-505")
+    dwg_s = ezdxf.readfile(str(out_s))
+    msp_s = dwg_s.modelspace()
+    assert all(e.dxf.layer != "0" for e in msp_s)
+    assert any(e.dxf.layer == "S-STRS" for e in msp_s)
+    assert any(e.dxf.layer == "S-REBR" for e in msp_s)
+    assert any(e.dxf.layer == "S-BEAM" for e in msp_s)
+    assert verify_dxf_file(out_s, strict_layers=True)["passed"] is True
+
+
+def test_enlarged_bathroom_a401(tmp_path: Path):
+    ir = {
+        "project": {"id": "PRJ-BA", "name": "Bath Test"},
+        "resolved": {
+            "storeys": [{"id": "FL1", "elevation": 0.0, "height": 3.0}],
+            "spaces": [
+                {
+                    "tag": "SP-BATH-1",
+                    "name": "Bathroom 1",
+                    "storey": "FL1",
+                    "boundary": [[0.0, 0.0], [2.0, 0.0], [2.0, 2.5], [0.0, 2.5]],
+                }
+            ],
+        },
+    }
+    out = export_ir_to_styled_dxf(ir, tmp_path / "A-401.dxf", style={"units": "m", "scale": "1:25"}, sheet="A-401")
+    dwg = ezdxf.readfile(str(out))
+    msp = dwg.modelspace()
+    assert all(e.dxf.layer != "0" for e in msp)
+    texts = [t.dxf.text for t in msp.query("TEXT")]
+    for lbl in ("A", "B", "C", "D"):
+        assert lbl in texts
+    assert any("รูปด้านใน A" in t for t in texts)
+    assert any("รูปด้านใน D" in t for t in texts)
+    assert any(e.dxf.layer == "SN-FIXT" for e in msp)
+    assert len(list(msp.query("DIMENSION"))) >= 6
+    assert verify_dxf_file(out, strict_layers=True)["passed"] is True
+
+
+@pytest.mark.parametrize("sheet_id", ["A-001", "S-001", "E-001", "SN-001", "AC-001"])
+def test_drawing_index_001_series(tmp_path: Path, sheet_id: str):
+    out = export_ir_to_styled_dxf(_sample_ir(), tmp_path / f"{sheet_id}.dxf", style={"units": "m", "scale": "NTS"}, sheet=sheet_id)
+    dwg = ezdxf.readfile(str(out))
+    msp = dwg.modelspace()
+    assert all(e.dxf.layer != "0" for e in msp)
+    texts = [t.dxf.text for t in msp.query("TEXT")]
+    assert any(sheet_id in t for t in texts)
+    if sheet_id == "A-001":
+        for req in ("A-401", "A-402", "A-601", "S-505", "E-601", "SN-601", "AC-601"):
+            assert req in texts, f"Missing {req} in A-001 index"
+    assert verify_dxf_file(out, strict_layers=True)["passed"] is True
+
+
+def test_title_block_parametric_sizes_and_byo_field_map(tmp_path: Path):
+    from debim.draw.dxf_renderers.title_block import PAPER_SIZES_MM, get_paper_dims
+
+    # Parametric border across A4..A0 both orientations
+    for sz in ("A4", "A3", "A2", "A1", "A0"):
+        for orient in ("landscape", "portrait"):
+            name, w, h, o = get_paper_dims({"size": sz, "orientation": orient})
+            assert name == sz and o == orient
+            if orient == "landscape":
+                assert w >= h and (w, h) == PAPER_SIZES_MM[sz]
+            else:
+                assert h >= w
+
+    # BYO DXF title block with ATTDEF, {{PLACEHOLDER}}, and custom field_map
+    tb = ezdxf.new("R2010")
+    msp_tb = tb.modelspace()
+    msp_tb.add_lwpolyline([(0, 0), (420, 0), (420, 297), (0, 297)], close=True)
+    msp_tb.add_text("{{PROJ_TITLE}} | {{ARCHITECT}}", dxfattribs={"insert": (20, 20), "height": 4.0})
+    msp_tb.add_attdef("DWG_NO", (360, 20), dxfattribs={"height": 4.0})
+    msp_tb.add_attdef("DRAWN_BY", (200, 20), dxfattribs={"height": 3.0})
+    tb_path = tmp_path / "byo_tb.dxf"
+    tb.saveas(str(tb_path))
+
+    style = {
+        "units": "m",
+        "paper": {"size": "A3", "orientation": "landscape"},
+        "scale": "1:100",
+        "title_block": {
+            "A3": str(tb_path),
+            "field_map": {"PROJ_TITLE": "PROJECT_NAME", "DWG_NO": "SHEET_NO"},
+        },
+        "metadata": {
+            "ARCHITECT": "Arch. Somchai",
+            "ENGINEER": "Eng. Somsak",
+            "DRAWN_BY": "AI-Agent",
+            "CHECKED_BY": "Lead-Eng",
+            "APPROVED_BY": "Director",
+            "REVISION": "R2",
+            "DATE": "2026-12-22",
+        },
+    }
+    out = export_ir_to_styled_dxf(_sample_ir(), tmp_path / "byo_out.dxf", style=style, sheet="A-101")
+    dwg = ezdxf.readfile(str(out))
+    layout = dwg.layouts.get("A-101")
+    blk = dwg.blocks.get("DEBIM_TTLB_A3")
+    blk_texts = [e.dxf.text for e in blk.query("TEXT")]
+    assert any("Test House | Arch. Somchai" in t for t in blk_texts)
+    inserts = list(layout.query("INSERT"))
+    assert inserts
+    attribs = {a.dxf.tag: a.dxf.text for a in inserts[0].attribs}
+    assert attribs.get("DWG_NO") == "A-101"
+    assert attribs.get("DRAWN_BY") == "AI-Agent"
+    assert verify_dxf_file(out, strict_layers=True)["passed"] is True
+
+    # Explicit mode: "builtin" forces parametric title block even when A3 path is configured
+    style_builtin = dict(style, title_block={"mode": "builtin", "A3": str(tb_path)})
+    out_bi = export_ir_to_styled_dxf(_sample_ir(), tmp_path / "builtin_out.dxf", style=style_builtin, sheet="A-101")
+    dwg_bi = ezdxf.readfile(str(out_bi))
+    assert "DEBIM_TTLB_A3" not in dwg_bi.blocks
+
+    # Explicit mode: "byo" raises when template file is missing
+    style_missing = dict(style, title_block={"mode": "byo", "A3": str(tmp_path / "missing_tb.dxf")})
+    with pytest.raises(FileNotFoundError):
+        export_ir_to_styled_dxf(_sample_ir(), tmp_path / "missing_out.dxf", style=style_missing, sheet="A-101")
+
+
+def test_annotative_scale_engine_and_paper_sizes():
+    from debim.draw.dxf_renderers.annotative import (
+        ISO_LINEWEIGHTS,
+        AnnotativeScaleSpec,
+        audit_paper_text_sizes,
+        lineweight_plot_preview,
+        snap_iso_lineweight,
+    )
+
+    for scale_str, expected_den in (("1:20", 20.0), ("1:25", 25.0), ("1:50", 50.0), ("1:100", 100.0), ("1:200", 200.0)):
+        spec = AnnotativeScaleSpec.from_scale(scale_str, unit_scale=1.0)
+        model_h = spec.text_height("body")  # 2.0mm on paper
+        assert pytest.approx(model_h) == 2.0 * expected_den * 0.001
+        assert pytest.approx(spec.to_paper_mm(model_h)) == 2.0
+
+        dim_ovr = spec.dim_override("THAI_STD", dimdec=2, paper_mm=2.0)
+        assert pytest.approx(spec.to_paper_mm(dim_ovr["dimtxt"])) == 2.0
+        assert pytest.approx(dim_ovr["dimasz"]) == dim_ovr["dimtxt"] * 0.72
+        assert pytest.approx(dim_ovr["dimexo"]) == dim_ovr["dimtxt"] * 0.35
+        assert pytest.approx(dim_ovr["dimgap"]) == dim_ovr["dimtxt"] * 0.25
+
+        # Paper Space 1:1 spec must return raw mm directly
+        ps_spec = spec.paper_space_spec()
+        assert pytest.approx(ps_spec.to_model(2.5)) == 2.5
+
+    nts = AnnotativeScaleSpec.from_scale("NTS", unit_scale=1.0)
+    assert nts.is_nts is True and nts.scale_label == "NTS"
+
+    # Lineweight plot preview snaps non-ISO weights cleanly
+    assert snap_iso_lineweight(22) in ISO_LINEWEIGHTS
+    preview = lineweight_plot_preview({"A-WALL": 35, "A-SECT-CUT": 50, "A-ELEV-FINE": 15})
+    by_layer = {p["layer"]: p for p in preview}
+    assert by_layer["A-SECT-CUT"]["stroke_class"] == "heavy_cut"
+    assert by_layer["A-WALL"]["stroke_class"] == "medium_cut"
+    assert by_layer["A-ELEV-FINE"]["stroke_class"] == "fine"
+
+    # Audit paper text sizes on a generated doc
+    doc = ezdxf.new("R2010")
+    s100 = AnnotativeScaleSpec.from_scale("1:100", unit_scale=1.0)
+    doc.modelspace().add_text("OK", dxfattribs={"height": s100.to_model(2.0)})
+    audit = audit_paper_text_sizes(doc, s100)
+    assert audit["count"] == 1 and not audit["out_of_range"]
+
+
+def test_reflected_ceiling_plan_a121(tmp_path: Path):
+    ir = {
+        "project": {"id": "PRJ-RCP", "name": "RCP Test"},
+        "resolved": {
+            "storeys": [{"id": "FL1", "elevation": 0.0, "height": 3.0}],
+            "grids": {"axes_x": {"1": 0.0, "2": 6.0}, "axes_y": {"A": 0.0, "B": 4.0}},
+            "walls": [{"tag": "W-1", "storey": "FL1", "start": [0.0, 0.0], "end": [6.0, 0.0], "thickness": 0.15}],
+            "spaces": [
+                {"tag": "SP-LIV", "name": "Living", "storey": "FL1", "boundary": [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]},
+                {"tag": "SP-WC", "name": "Bathroom 1", "storey": "FL1", "boundary": [[4.0, 0.0], [6.0, 0.0], [6.0, 4.0], [4.0, 4.0]]},
+            ],
+            "proxies": [
+                {"tag": "LT-1", "class": "IfcLightFixture", "storey": "FL1", "position": [2.0, 2.0, 2.6]},
+            ],
+        },
+    }
+    out = export_ir_to_styled_dxf(ir, tmp_path / "A-121.dxf", style={"units": "m", "scale": "1:100"}, sheet="A-121")
+    dwg = ezdxf.readfile(str(out))
+    msp = dwg.modelspace()
+    assert all(e.dxf.layer != "0" for e in msp)
+    assert any(e.dxf.layer == "A-CLNG" for e in msp)
+    assert any(e.dxf.layer == "E-LIGHT" for e in msp)
+    mtexts = [m.text for m in msp.query("MTEXT")]
+    assert any("C1" in m for m in mtexts)
+    assert any("C2" in m for m in mtexts)
+    assert verify_dxf_file(out, strict_layers=True)["passed"] is True
+
