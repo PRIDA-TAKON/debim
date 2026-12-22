@@ -661,6 +661,245 @@ def _draw_manhole(ctx: DxfRenderContext, el: Dict[str, Any], layer: str, text_la
     ctx.record_pts(tag, pts)
 
 
+def _pipe_target_storey(pipe: Dict[str, Any], storey_ids: List[str]) -> Optional[str]:
+    """Infer a branch pipe's destination storey if its tag explicitly targets a different storey ID."""
+    tag_u = str(pipe.get("tag", "")).upper()
+    pst = str(pipe.get("storey", ""))
+    tokens = set(re.split(r"[^A-Z0-9]+", tag_u))
+    for sid in storey_ids:
+        sid_u = str(sid).upper()
+        if sid_u and sid_u != pst.upper() and sid_u in tokens:
+            return sid
+    return None
+
+
+def _closest_point_on_segments(
+    pt: Tuple[float, float],
+    segments: List[Tuple[Tuple[float, float], Tuple[float, float]]],
+) -> Tuple[Optional[Tuple[float, float]], float]:
+    best_pt: Optional[Tuple[float, float]] = None
+    best_d = math.inf
+    for a, b in segments:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        sq = dx * dx + dy * dy
+        if sq < 1e-12:
+            continue
+        t = max(0.0, min(1.0, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / sq))
+        proj = (a[0] + t * dx, a[1] + t * dy)
+        d = math.hypot(pt[0] - proj[0], pt[1] - proj[1])
+        if d < best_d:
+            best_d = d
+            best_pt = proj
+    return best_pt, best_d
+
+
+def _draw_mep_plan_power(
+    ctx: DxfRenderContext,
+    proxies: List[Dict[str, Any]],
+    pipes: List[Dict[str, Any]],
+    e_power: str,
+    e_wire: str,
+    e_panel: str,
+    e_text: str,
+    axes_x: Dict[str, float],
+    axes_y: Dict[str, float],
+    ext: float,
+    uniform_br: float,
+) -> None:
+    st = ctx.target_storey
+    u = ctx.unit_scale
+    storey_ids = [str(s.get("id", "")) for s in (ctx.resolved.get("storeys", []) or []) if isinstance(s, dict)]
+
+    out_count = 0
+    outlet_targets: List[Tuple[float, float, float]] = []
+    db_positions: List[Tuple[float, float]] = []
+    for p in proxies:
+        if not ctx.match_storey(p):
+            continue
+        cls = str(p.get("class", ""))
+        if cls == "IfcOutlet":
+            outlet_targets.append(_draw_outlet(ctx, p, e_power))
+            out_count += 1
+        elif cls == "IfcDistributionBoard":
+            _draw_db_panel(ctx, p, e_panel, e_text)
+            db_positions.append(_xy_of(p))
+
+    # Gather real power conduits for this storey (and pull under-slab branches whose tag targets this storey)
+    power_pipes: List[Dict[str, Any]] = []
+    trunk_pipes: List[Dict[str, Any]] = []
+    main_feeder_pipe: Optional[Dict[str, Any]] = None
+    has_ground_elec = False
+
+    for pipe in pipes:
+        sys_t = str(pipe.get("system_type", "")).upper()
+        tag = str(pipe.get("tag", "")).upper()
+        pst = str(pipe.get("storey", ""))
+        if sys_t == "MAIN_FEEDER" and main_feeder_pipe is None:
+            main_feeder_pipe = pipe
+
+        target_st = _pipe_target_storey(pipe, storey_ids) if tag.startswith("COND-BR-OUT-") else None
+        is_for_this_storey = ctx.match_storey(pipe) and (target_st is None or target_st == st)
+        is_from_lower_storey = (target_st == st) and not ctx.match_storey(pipe)
+
+        if is_for_this_storey or is_from_lower_storey:
+            # Skip outdoor condenser wall-penetration stubs on power plans (shown on AC plans)
+            if tag.startswith("COND-PWR-AC-") and tag.endswith("-OUT"):
+                continue
+            if tag.startswith("COND") and sys_t == "POWER":
+                power_pipes.append(pipe)
+            elif tag.startswith("COND") and "TRUNK" in tag and ctx.match_storey(pipe):
+                trunk_pipes.append(pipe)
+            elif sys_t == "MAIN_FEEDER" and ctx.match_storey(pipe):
+                _draw_pipe_run(ctx, pipe, layer=e_panel, riser_label=None, text_layer=e_text)
+
+        # Show underground ELEC main feeder entering DB on lowest non-ground storey
+        non_gnd = [s for s in storey_ids if s.lower() != "ground"]
+        if non_gnd and st == non_gnd[0] and tag.startswith("ELEC") and pst.lower() == "ground":
+            _draw_pipe_run(ctx, pipe, layer=e_power, linetype="CONTINUOUS", text_layer=e_text, fillet_radius=0.22 * u)
+            has_ground_elec = True
+
+    # Build trunk segments from both POWER trunks and any shared TRUNK conduits on this storey
+    all_trunk_segs: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
+    drawn_trunk_tags: set = set()
+    for tp in power_pipes:
+        if "TRUNK" in str(tp.get("tag", "")).upper():
+            pts_m, is_v = _pipe_pts_2d(tp, 1.0)
+            if not is_v:
+                for i in range(len(pts_m) - 1):
+                    all_trunk_segs.append((pts_m[i], pts_m[i + 1]))
+            drawn_trunk_tags.add(str(tp.get("tag", "")).upper())
+
+    # Include shared TRUNK conduits (e.g. LIGHTING trunk) when a POWER branch needs them
+    shared_trunk_segs: List[Tuple[Tuple[float, float], Tuple[float, float], Dict[str, Any]]] = []
+    for tp in trunk_pipes:
+        pts_m, is_v = _pipe_pts_2d(tp, 1.0)
+        if not is_v:
+            for i in range(len(pts_m) - 1):
+                shared_trunk_segs.append((pts_m[i], pts_m[i + 1], tp))
+
+    active_shared_trunks: Dict[str, Dict[str, Any]] = {}
+    branch_tie_ins: Dict[int, List[Tuple[float, float]]] = {}
+    for idx, bp in enumerate(power_pipes):
+        tag_u = str(bp.get("tag", "")).upper()
+        if not tag_u.startswith("COND-BR-") or "TRUNK" in tag_u:
+            continue
+        pts_m, is_v = _pipe_pts_2d(bp, 1.0)
+        if is_v or not pts_m:
+            continue
+        start_pt = pts_m[0]
+        _, d_own = _closest_point_on_segments(start_pt, all_trunk_segs)
+        if d_own <= 0.08:
+            continue
+        # Try to attach onto nearest shared trunk on the same storey (if within reasonable span)
+        if shared_trunk_segs:
+            cand_segs = [(a, b) for a, b, _ in shared_trunk_segs]
+            hit_pt, d_sh = _closest_point_on_segments(start_pt, cand_segs)
+            if hit_pt is not None and d_sh <= 2.5:
+                for a, b, tp in shared_trunk_segs:
+                    hp, hd = _closest_point_on_segments(start_pt, [(a, b)])
+                    if hp is not None and abs(hd - d_sh) < 1e-4:
+                        active_shared_trunks[str(tp.get("tag", "")).upper()] = tp
+                        break
+                if d_sh > 0.05:
+                    # Clean orthogonal tie-in from shared trunk to branch start
+                    if abs(hit_pt[0] - start_pt[0]) > 0.05 and abs(hit_pt[1] - start_pt[1]) > 0.05:
+                        branch_tie_ins[idx] = [hit_pt, (hit_pt[0], start_pt[1])]
+                    else:
+                        branch_tie_ins[idx] = [hit_pt]
+
+    # Draw activated shared trunks
+    for tp in active_shared_trunks.values():
+        _draw_pipe_run(ctx, tp, layer=e_wire, linetype="DASHED", text_layer=e_text, fillet_radius=0.22 * u)
+
+    # Draw all power conduits (prepending any computed orthogonal tie-in so corners fillet smoothly)
+    for idx, bp in enumerate(power_pipes):
+        tag_u = str(bp.get("tag", "")).upper()
+        snap_t = outlet_targets if (tag_u.startswith("COND-BR-OUT-") or "PUMP-FEED" in tag_u) else None
+        if idx in branch_tie_ins:
+            raw_pts = _pipe_pts_2d(bp, 1.0)[0]
+            bp_copy = dict(bp)
+            bp_copy["waypoints"] = [[x, y, 0.0] for x, y in (branch_tie_ins[idx] + raw_pts)]
+            _draw_pipe_run(
+                ctx, bp_copy, layer=e_wire, linetype="DASHED", text_layer=e_text,
+                fillet_radius=0.22 * u, skip_vertical_drop=("DROP" in tag_u),
+                snap_targets=snap_t,
+            )
+        else:
+            _draw_pipe_run(
+                ctx, bp, layer=e_wire, linetype="DASHED", text_layer=e_text,
+                fillet_radius=0.22 * u, skip_vertical_drop=("DROP" in tag_u),
+                snap_targets=snap_t,
+            )
+
+    # On upper storeys (no local DB), place FROM DB riser dynamically from MAIN_FEEDER (or lower DB) XY
+    if not db_positions:
+        feeder_xy: Optional[Tuple[float, float]] = None
+        feeder_dn = 0.025
+        if main_feeder_pipe is not None:
+            fpts, _ = _pipe_pts_2d(main_feeder_pipe, 1.0)
+            if fpts:
+                feeder_xy = fpts[0]
+            feeder_dn = float(main_feeder_pipe.get("nominal_diameter", 0.025) or 0.025)
+        else:
+            for p in proxies:
+                if str(p.get("class", "")) == "IfcDistributionBoard":
+                    feeder_xy = _xy_of(p)
+                    break
+        if feeder_xy is not None:
+            fx, fy = feeder_xy[0] * u, feeder_xy[1] * u
+            _draw_riser_symbol(
+                ctx, (fx, fy), layer=e_panel,
+                radius=max(0.02 * u, feeder_dn * 0.5 * u),
+                label=None, text_layer=e_text,
+                tag=str(main_feeder_pipe.get("tag", "DB-RISER")) if main_feeder_pipe else "DB-RISER",
+            )
+            mid_x = ((min(axes_x.values()) + max(axes_x.values())) * 0.5 * u) if axes_x else fx
+            on_left = fx <= mid_x
+            t_fdb = ctx.msp.add_text(
+                "FROM DB",
+                dxfattribs={
+                    "layer": e_text, "style": ctx.ts_name,
+                    "height": ctx.annot_height("room_label_paper_mm", "room_label_height", 1.35) * 0.72,
+                },
+            )
+            t_fdb.set_placement(
+                (fx - 0.22 * u if on_left else fx + 0.22 * u, fy),
+                align=TextEntityAlignment.MIDDLE_RIGHT if on_left else TextEntityAlignment.MIDDLE_LEFT,
+            )
+
+        # Label indoor AC power feed endpoints cleanly on upper storeys
+        for ac_p in proxies:
+            if ctx.match_storey(ac_p) and str(ac_p.get("class", "")) == "IfcUnitaryEquipment" and not str(ac_p.get("tag", "")).upper().endswith("-OUT"):
+                ax, ay = _xy_of(ac_p)
+                _draw_riser_symbol(
+                    ctx, (ax * u, ay * u), layer=e_power,
+                    radius=0.04 * u, label="AC", text_layer=e_text,
+                    text_h=ctx.annot_height("room_label_paper_mm", "room_label_height", 1.25) * 0.68,
+                    tag=str(ac_p.get("tag", "")),
+                )
+
+    _draw_mep_legend(
+        ctx, axes_x, axes_y, ext, uniform_br,
+        title=f"POWER LEGEND ({st or ''})",
+        lines=[
+            f"\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0เต้ารับคู่มีกราวด์ ({out_count} จุด)",
+            "DB  ตู้ไฟหลัก (Distribution Board)",
+            "---  ท่อร้อยสายวงจรปลั๊ก PVC Ø20mm",
+            "───  สายเมนเข้าตู้ DB (NYV/THW)" if has_ground_elec else "───  ท่อเมนขึ้น/ลงตู้ DB",
+        ],
+        layer=e_text,
+    )
+    # Draw crisp vector duplex outlet symbol inside POWER LEGEND box (avoids missing Unicode glyph)
+    if axes_x and axes_y:
+        xs = sorted(float(v) for v in axes_x.values())
+        ys = sorted(float(v) for v in axes_y.values())
+        dim_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 2.0)
+        ch_h = ctx.annot_height("room_label_paper_mm", "room_label_height", 1.8) * 0.90
+        lx = xs[-1] * u + ext + uniform_br + dim_h * 6.5
+        ly = ys[-1] * u
+        _draw_outlet_symbol_at(ctx, lx + 0.14 * u, ly - ch_h * 1.98, 0.11 * u, 0.0, e_power)
+
+
 def _draw_mep_legend(
     ctx: DxfRenderContext,
     axes_x: Dict[str, float],
@@ -791,130 +1030,7 @@ def draw_mep_plan_elements(
 
     # 2. Electrical Power & Receptacle Plan (E-111 / E-112)
     if ctx.is_elec_power_plan:
-        out_count = 0
-        outlet_targets: List[Tuple[float, float, float]] = []
-        for p in proxies:
-            if not ctx.match_storey(p):
-                continue
-            cls = str(p.get("class", ""))
-            if cls == "IfcOutlet":
-                outlet_targets.append(_draw_outlet(ctx, p, e_power))
-                out_count += 1
-            elif cls == "IfcDistributionBoard":
-                _draw_db_panel(ctx, p, e_panel, e_text)
-
-        fl1_has_south_trunk = False
-        fl1_has_east_trunk = False
-        for pipe in pipes:
-            sys_t = str(pipe.get("system_type", "")).upper()
-            tag = str(pipe.get("tag", "")).upper()
-            pst = str(pipe.get("storey", ""))
-            # Pull FL2-destined outlet branch runs (stored on FL1 under-slab) onto E-112
-            is_fl2_branch_from_fl1 = st == "FL2" and pst == "FL1" and tag.startswith("COND-BR-OUT-FL2-")
-            if ctx.match_storey(pipe) or is_fl2_branch_from_fl1:
-                # Skip FL2-destined power branches that sit inside the FL2 floor slab on FL1
-                if st == "FL1" and "OUT-FL2-" in tag:
-                    continue
-                # Skip outdoor condenser wall-penetration stubs on power plans (shown on AC plans)
-                if tag.startswith("COND-PWR-AC-") and tag.endswith("-OUT"):
-                    continue
-                # Draw Living TV & Dining tie-ins as continuous rounded L-bends below instead of sharp separate segments
-                if st == "FL1" and tag in ("COND-BR-OUT-FL1-LIV-TV", "COND-BR-OUT-FL1-DIN"):
-                    continue
-                if tag.startswith("COND") and (
-                    sys_t == "POWER"
-                    or (st == "FL1" and tag in ("COND-FL1-TRUNK-SOUTH", "COND-FL1-TRUNK-EAST"))
-                ):
-                    if tag == "COND-FL1-TRUNK-SOUTH":
-                        fl1_has_south_trunk = True
-                    elif tag == "COND-FL1-TRUNK-EAST":
-                        fl1_has_east_trunk = True
-                    # Trim branch ends cleanly to outlet perimeter (straight in wall, 90° out into back)
-                    snap_t = outlet_targets if (tag.startswith("COND-BR-OUT-") or tag == "COND-PWR-PUMP-FEED") else None
-                    _draw_pipe_run(
-                        ctx, pipe, layer=e_wire, linetype="DASHED", text_layer=e_text,
-                        fillet_radius=0.22 * ctx.unit_scale, skip_vertical_drop=("DROP" in tag),
-                        snap_targets=snap_t,
-                    )
-                elif sys_t == "MAIN_FEEDER":
-                    _draw_pipe_run(ctx, pipe, layer=e_panel, riser_label=None, text_layer=e_text)
-            # Show underground ELEC main feeder entering DB on FL1
-            if st == "FL1" and tag.startswith("ELEC") and pst == "Ground":
-                _draw_pipe_run(ctx, pipe, layer=e_power, linetype="CONTINUOUS", text_layer=e_text, fillet_radius=0.22 * ctx.unit_scale)
-
-        # On FL2, draw a neat DB riser marker where the main feeder arrives from DB-FL1-MAIN
-        if st == "FL2":
-            _draw_riser_symbol(
-                ctx,
-                (2.0 * ctx.unit_scale, 9.5 * ctx.unit_scale),
-                layer=e_panel,
-                radius=0.06 * ctx.unit_scale,
-                label=None,
-                text_layer=e_text,
-                tag="COND-FL1-DB-RISER",
-            )
-            t_fdb = ctx.msp.add_text(
-                "FROM DB",
-                dxfattribs={
-                    "layer": e_text,
-                    "style": ctx.ts_name,
-                    "height": ctx.annot_height("room_label_paper_mm", "room_label_height", 1.35) * 0.72,
-                },
-            )
-            t_fdb.set_placement((1.78 * ctx.unit_scale, 9.5 * ctx.unit_scale), align=TextEntityAlignment.MIDDLE_RIGHT)
-            # Label AC power feed endpoints cleanly inside FL2 bedrooms
-            for ac_p in proxies:
-                if ctx.match_storey(ac_p) and str(ac_p.get("class", "")) == "IfcUnitaryEquipment" and not str(ac_p.get("tag", "")).upper().endswith("-OUT"):
-                    ax, ay = _xy_of(ac_p)
-                    _draw_riser_symbol(
-                        ctx,
-                        (ax * ctx.unit_scale, ay * ctx.unit_scale),
-                        layer=e_power,
-                        radius=0.045 * ctx.unit_scale,
-                        label="AC",
-                        text_layer=e_text,
-                        text_h=ctx.annot_height("room_label_paper_mm", "room_label_height", 1.25) * 0.68,
-                        tag=str(ac_p.get("tag", "")),
-                    )
-
-        # Complete shared trunk tie-ins on FL1 as continuous filleted L-bends (smooth 90-deg arcs)
-        if st == "FL1":
-            if fl1_has_south_trunk:
-                _draw_pipe_run(
-                    ctx,
-                    {"tag": "COND-BR-OUT-FL1-LIV-TV", "waypoints": [[6.25, 6.5], [6.25, 5.25], [4.6, 5.25]]},
-                    layer=e_wire, linetype="DASHED", text_layer=e_text,
-                    fillet_radius=0.22 * ctx.unit_scale, snap_targets=outlet_targets,
-                )
-            if fl1_has_east_trunk:
-                _draw_pipe_run(
-                    ctx,
-                    {"tag": "COND-BR-OUT-FL1-DIN", "waypoints": [[7.0, 9.5], [7.0, 8.25], [7.9, 8.25]]},
-                    layer=e_wire, linetype="DASHED", text_layer=e_text,
-                    fillet_radius=0.22 * ctx.unit_scale, snap_targets=outlet_targets,
-                )
-
-        _draw_mep_legend(
-            ctx, axes_x, axes_y, ext, uniform_br,
-            title=f"POWER LEGEND ({st or ''})",
-            lines=[
-                f"\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0เต้ารับคู่มีกราวด์ ({out_count} จุด)",
-                "DB  ตู้ไฟหลัก DB-FL1-MAIN",
-                "---  ท่อร้อยสายวงจรปลั๊ก PVC Ø20mm",
-                "───  สายเมนเข้าตู้ DB (NYV/THW)",
-            ],
-            layer=e_text,
-        )
-        # Draw crisp vector duplex outlet symbol inside POWER LEGEND box (avoids missing Unicode glyph)
-        if axes_x and axes_y:
-            u = ctx.unit_scale
-            xs = sorted(float(v) for v in axes_x.values())
-            ys = sorted(float(v) for v in axes_y.values())
-            dim_h = ctx.annot_height("dim_text_paper_mm", "dim_text_height", 2.0)
-            ch_h = ctx.annot_height("room_label_paper_mm", "room_label_height", 1.8) * 0.90
-            lx = xs[-1] * u + ext + uniform_br + dim_h * 6.5
-            ly = ys[-1] * u
-            _draw_outlet_symbol_at(ctx, lx + 0.14 * u, ly - ch_h * 1.98, 0.11 * u, 0.0, e_power)
+        _draw_mep_plan_power(ctx, proxies, pipes, e_power, e_wire, e_panel, e_text, axes_x, axes_y, ext, uniform_br)
         return
 
     # 3. Sanitary Cold Water Supply Plan (SN-111 / SN-112)
@@ -974,6 +1090,7 @@ def draw_mep_plan_elements(
         dr_count = 0
         mh_proxies: List[Dict[str, Any]] = []
         has_sat = False
+        sat_cap_lbl = ""
         for p in proxies:
             tag_u = str(p.get("tag", "")).upper()
             pst = str(p.get("storey", ""))
@@ -982,6 +1099,9 @@ def draw_mep_plan_elements(
             if "SEPTIC" in tag_u or "-SAT" in tag_u:
                 _draw_septic_tank(ctx, p, sn_drain, sn_text)
                 has_sat = True
+                mc = re.search(r"(\d[\d,]*)\s*L", tag_u + " " + str(p.get("name", "")), re.IGNORECASE)
+                if mc:
+                    sat_cap_lbl = mc.group(1)
             elif "-MH-" in tag_u or tag_u.startswith("MH-"):
                 mh_proxies.append(p)
         mh_count = len(mh_proxies)
@@ -1026,7 +1146,7 @@ def draw_mep_plan_elements(
             "W-Ø40-75  ท่อน้ำทิ้ง (Basin/Sink/FD)",
             "V-Ø50  ท่ออากาศ (Vent Stack)",
             f"☒  บ่อพักระบายน้ำ ({mh_count} บ่อ)" if mh_count else "☒  บ่อพักระบายน้ำ (MH)",
-            "▣  ถังบำบัดน้ำเสีย (SAT 1,600L)" if has_sat else "▣  ถังบำบัดน้ำเสีย (SAT)",
+            f"▣  ถังบำบัดน้ำเสีย (SAT {sat_cap_lbl}L)" if (has_sat and sat_cap_lbl) else "▣  ถังบำบัดน้ำเสีย (SAT)",
         ]
         if rw_count:
             legend_lines.append(f"───  ท่อระบายน้ำฝน RW ({rw_count} ช่วง)")
