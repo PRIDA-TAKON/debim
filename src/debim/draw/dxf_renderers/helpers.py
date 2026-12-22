@@ -64,6 +64,41 @@ class DxfRenderContext:
         s = str(self.sheet or "").upper()
         return s.startswith("S-10") and s not in ("S-101", "S-102")
 
+    @property
+    def is_elec_lighting_plan(self) -> bool:
+        return str(self.sheet or "").upper().startswith("E-10")
+
+    @property
+    def is_elec_power_plan(self) -> bool:
+        return str(self.sheet or "").upper().startswith("E-11")
+
+    @property
+    def is_sn_supply_plan(self) -> bool:
+        return str(self.sheet or "").upper().startswith("SN-11")
+
+    @property
+    def is_sn_drain_plan(self) -> bool:
+        return str(self.sheet or "").upper().startswith("SN-12")
+
+    @property
+    def is_ac_plan(self) -> bool:
+        s = str(self.sheet or "").upper()
+        return s.startswith("AC-10") or s.startswith("AC-11")
+
+    @property
+    def is_mep_plan(self) -> bool:
+        return (
+            self.is_elec_lighting_plan
+            or self.is_elec_power_plan
+            or self.is_sn_supply_plan
+            or self.is_sn_drain_plan
+            or self.is_ac_plan
+        )
+
+    @property
+    def is_diagram_sheet(self) -> bool:
+        return str(self.sheet or "").upper() in ("E-601", "E-602", "SN-601", "AC-601", "AC-602")
+
     def match_storey(self, el: Dict[str, Any]) -> bool:
         return self.target_storey is None or el.get("storey") is None or el.get("storey") == self.target_storey
 

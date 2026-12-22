@@ -480,3 +480,107 @@ def test_structural_detail_sheets_s501_s502_s503(tmp_path: Path):
     assert len([e for e in m503 if e.dxf.layer == "S-BEAM"]) >= 3
     assert len([e for e in m503 if e.dxf.layer == "S-REBR"]) >= 4
     assert verify_dxf_file(p503, strict_layers=True)["passed"] is True
+
+
+def _mep_ir() -> dict:
+    return {
+        "project": {"id": "PRJ-MEP", "name": "MEP Test House"},
+        "resolved": {
+            "storeys": [
+                {"id": "Ground", "name": "Ground", "elevation": 0.0, "height": 0.5},
+                {"id": "FL1", "name": "FL1", "elevation": 0.5, "height": 3.0},
+                {"id": "FL2", "name": "FL2", "elevation": 3.5, "height": 3.0},
+            ],
+            "grids": {
+                "axes_x": {"X1": 0.0, "X2": 8.0},
+                "axes_y": {"Y1": 0.0, "Y2": 10.0},
+            },
+            "walls": [
+                {"tag": "W-1", "storey": "FL1", "start": [0.0, 0.0], "end": [8.0, 0.0], "thickness": 0.15},
+                {"tag": "W-2", "storey": "FL2", "start": [0.0, 0.0], "end": [8.0, 0.0], "thickness": 0.15},
+            ],
+            "spaces": [
+                {"tag": "SP-LIV", "name": "Living", "storey": "FL1", "area": 40.0, "boundary": [[0.0, 0.0], [8.0, 0.0], [8.0, 5.0], [0.0, 5.0]]},
+                {"tag": "SP-BED", "name": "Bedroom 1", "storey": "FL2", "area": 40.0, "boundary": [[0.0, 0.0], [8.0, 0.0], [8.0, 5.0], [0.0, 5.0]]},
+            ],
+            "proxies": [
+                {"tag": "DB-FL1-MAIN", "class": "IfcDistributionBoard", "storey": "FL1", "position": [0.5, 5.0, 1.8], "width": 0.15, "depth": 0.35, "name": "Main DB"},
+                {"tag": "LGT-FL1-01", "class": "IfcLightFixture", "storey": "FL1", "position": [2.0, 2.5, 3.0], "width": 0.15, "depth": 0.15, "name": "LED Downlight 12W"},
+                {"tag": "SW-FL1-01", "class": "IfcSwitchingDevice", "storey": "FL1", "position": [1.0, 0.2, 1.5], "width": 0.08, "depth": 0.04, "name": "Switch"},
+                {"tag": "OUT-FL1-01", "class": "IfcOutlet", "storey": "FL1", "position": [4.0, 0.2, 0.4], "width": 0.12, "depth": 0.04, "name": "Outlet"},
+                {"tag": "OUT-GND-PUMP", "class": "IfcOutlet", "storey": "FL1", "position": [0.5, 8.0, 0.5], "width": 0.08, "depth": 0.04, "name": "Pump Outlet"},
+                {"tag": "LGT-FL2-01", "class": "IfcLightFixture", "storey": "FL2", "position": [2.0, 2.5, 6.0], "width": 0.15, "depth": 0.15, "name": "LED Downlight 9W"},
+                {"tag": "OUT-FL2-01", "class": "IfcOutlet", "storey": "FL2", "position": [4.0, 0.2, 3.9], "width": 0.12, "depth": 0.04, "name": "Outlet FL2"},
+                {"tag": "SAN-FL1-WC", "class": "IfcSanitaryTerminal", "storey": "FL1", "position": [1.0, 7.0, 0.5], "width": 0.7, "depth": 0.4, "name": "WC FL1"},
+                {"tag": "TANK-GND-WATER-1500L", "class": "IfcBuildingElementProxy", "storey": "FL1", "position": [3.0, 8.5, 0.45], "width": 1.1, "depth": 1.1, "name": "PE Water Tank 1,500L"},
+                {"tag": "PUMP-GND-AUTO-01", "class": "IfcBuildingElementProxy", "storey": "FL1", "position": [2.2, 8.0, 0.45], "width": 0.38, "depth": 0.34, "name": "Water Pump 250W"},
+                {"tag": "WTR-VALVE-2IN", "class": "IfcBuildingElementProxy", "storey": "Ground", "position": [1.5, -0.5, 0.15], "width": 0.12, "depth": 0.12, "name": "Isolation Valve"},
+                {"tag": "WTR-METER-01", "class": "IfcBuildingElementProxy", "storey": "Ground", "position": [1.5, -0.25, 0.15], "width": 0.15, "depth": 0.25, "name": "Water Meter"},
+                {"tag": "TANK-GND-SEPTIC-1600L", "class": "IfcBuildingElementProxy", "storey": "Ground", "position": [2.6, 11.0, -1.45], "width": 1.25, "depth": 1.25, "name": "Septic Tank SAT 1,600L"},
+                {"tag": "DRAIN-MH-01", "class": "IfcBuildingElementProxy", "storey": "Ground", "position": [0.6, -0.6, -1.0], "width": 0.8, "depth": 0.8, "name": "Manhole"},
+                {"tag": "SAN-FL2-BASIN", "class": "IfcSanitaryTerminal", "storey": "FL2", "position": [1.0, 7.0, 3.9], "width": 0.45, "depth": 0.55, "name": "Basin FL2"},
+                {"tag": "AC-FL1-LIV-IN", "class": "IfcUnitaryEquipment", "storey": "FL1", "position": [7.5, 2.5, 2.6], "width": 0.95, "depth": 0.22, "height": 0.30, "name": "AC 18,000 BTU"},
+                {"tag": "AC-FL1-LIV-OUT", "class": "IfcUnitaryEquipment", "storey": "FL1", "position": [8.3, 2.5, 1.1], "width": 0.80, "depth": 0.30, "height": 0.55, "name": "CDU 18,000 BTU"},
+                {"tag": "AC-FL2-BED-IN", "class": "IfcUnitaryEquipment", "storey": "FL2", "position": [3.5, 0.3, 5.6], "width": 0.85, "depth": 0.22, "height": 0.29, "name": "AC 12,000 BTU"},
+                {"tag": "AC-FL2-BED-OUT", "class": "IfcUnitaryEquipment", "storey": "FL2", "position": [3.5, -0.3, 4.1], "width": 0.78, "depth": 0.28, "height": 0.52, "name": "CDU 12,000 BTU"},
+            ],
+            "pipes": [
+                {"tag": "COND-FL1-LGT", "storey": "FL1", "system_type": "LIGHTING", "nominal_diameter": 0.016, "waypoints": [[0.5, 5.0, 3.0], [2.0, 5.0, 3.0], [2.0, 2.5, 3.0]]},
+                {"tag": "COND-FL1-PWR", "storey": "FL1", "system_type": "POWER", "nominal_diameter": 0.02, "waypoints": [[0.5, 5.0, 3.0], [4.0, 0.2, 3.0]]},
+                {"tag": "ELEC-MAIN-UG", "storey": "Ground", "system_type": "POWER", "nominal_diameter": 0.032, "waypoints": [[0.5, 0.0, -0.5], [0.5, 5.0, 1.8]]},
+                {"tag": "COND-FL2-LGT", "storey": "FL2", "system_type": "LIGHTING", "nominal_diameter": 0.016, "waypoints": [[0.5, 5.0, 6.0], [2.0, 2.5, 6.0]]},
+                {"tag": "PIPE-CW-FL1", "storey": "FL1", "system_type": "COLD_WATER", "nominal_diameter": 0.02, "waypoints": [[0.5, 7.0, 0.6], [1.0, 7.0, 0.6]]},
+                {"tag": "PIPE-CW-FL2", "storey": "FL2", "system_type": "COLD_WATER", "nominal_diameter": 0.02, "waypoints": [[0.5, 7.0, 3.9], [1.0, 7.0, 3.9]]},
+                {"tag": "PIPE-SOIL-FL1", "storey": "FL1", "system_type": "SOIL", "nominal_diameter": 0.10, "waypoints": [[1.0, 7.0, 0.45], [0.0, 7.0, 0.35]]},
+                {"tag": "PIPE-WASTE-FL2", "storey": "FL2", "system_type": "WASTE", "nominal_diameter": 0.05, "waypoints": [[1.0, 7.0, 3.8], [0.0, 7.0, 3.7]]},
+                {"tag": "REF-FL1-LIV", "storey": "FL1", "system_type": "REFRIGERANT", "nominal_diameter": 0.016, "waypoints": [[7.5, 2.5, 2.5], [8.3, 2.5, 2.5]]},
+                {"tag": "CONDENSATE-FL1-LIV", "storey": "FL1", "system_type": "CONDENSATE", "nominal_diameter": 0.02, "waypoints": [[7.5, 2.5, 2.45], [8.3, 2.5, 0.1]]},
+                {"tag": "REF-FL2-BED", "storey": "FL2", "system_type": "REFRIGERANT", "nominal_diameter": 0.013, "waypoints": [[3.5, 0.3, 5.5], [3.5, -0.3, 5.5]]},
+                {"tag": "CONDENSATE-FL2-BED", "storey": "FL2", "system_type": "CONDENSATE", "nominal_diameter": 0.02, "waypoints": [[3.5, 0.3, 5.45], [3.5, -0.3, 3.6]]},
+            ],
+        },
+    }
+
+
+def test_mep_plans_and_diagrams_strict_layers(tmp_path: Path):
+    ir = _mep_ir()
+    sheets = [
+        ("E-101", "E-LIGHT"),
+        ("E-102", "E-LIGHT"),
+        ("E-111", "E-POWER"),
+        ("E-112", "E-POWER"),
+        ("E-601", "E-DIAG"),
+        ("E-602", "E-ANNO-TEXT"),
+        ("SN-111", "SN-SUPPLY"),
+        ("SN-112", "SN-SUPPLY"),
+        ("SN-121", "SN-DRAIN"),
+        ("SN-122", "SN-DRAIN"),
+        ("SN-601", "SN-SUPPLY"),
+        ("AC-101", "AC-EQUIP"),
+        ("AC-102", "AC-EQUIP"),
+        ("AC-601", "AC-ANNO-TEXT"),
+        ("AC-602", "AC-PIPE"),
+    ]
+    for sheet_id, required_layer in sheets:
+        out = export_ir_to_styled_dxf(ir, tmp_path / f"{sheet_id}.dxf", style={"units": "m"}, sheet=sheet_id)
+        dwg = ezdxf.readfile(str(out))
+        msp = dwg.modelspace()
+        assert all(e.dxf.layer != "0" for e in msp), f"{sheet_id} has entity on layer 0"
+        assert any(e.dxf.layer == required_layer for e in msp), f"{sheet_id} missing layer {required_layer}"
+        report = verify_dxf_file(out, strict_layers=True)
+        assert report["passed"] is True, f"{sheet_id} failed verify: {report}"
+        if sheet_id in ("SN-111", "SN-121"):
+            tags = set()
+            for ent in msp:
+                if ent.has_xdata("DEBIM"):
+                    for code, val in ent.get_xdata("DEBIM"):
+                        if code == 1000 and str(val).startswith("tag="):
+                            tags.add(str(val).split("=", 1)[1])
+            if sheet_id == "SN-111":
+                assert {"TANK-GND-WATER-1500L", "PUMP-GND-AUTO-01", "WTR-VALVE-2IN", "WTR-METER-01"}.issubset(tags)
+            else:
+                assert {"TANK-GND-SEPTIC-1600L", "DRAIN-MH-01"}.issubset(tags)
+        if sheet_id == "E-101":
+            # Verify electrical conduit 90-deg corner is rounded via LWPOLYLINE bulge arc
+            e_wires = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "E-WIRE"]
+            assert any(abs(pt[4]) > 0.1 for pl in e_wires for pt in pl.get_points("xyseb"))

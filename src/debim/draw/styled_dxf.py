@@ -28,6 +28,13 @@ from debim.draw.dxf_renderers.annotations import (
     draw_structural_labels_and_legend,
     draw_wall_finish_triangles,
 )
+from debim.draw.dxf_renderers.diagrams import (
+    draw_ac_equipment_schedule,
+    draw_ac_riser_diagram,
+    draw_electrical_load_schedule,
+    draw_electrical_sld,
+    draw_sanitary_riser,
+)
 from debim.draw.dxf_renderers.elements import (
     draw_beams,
     draw_columns,
@@ -46,6 +53,7 @@ from debim.draw.dxf_renderers.helpers import (
     ensure_appid,
     ensure_linetypes,
 )
+from debim.draw.dxf_renderers.mep import draw_mep_plan_elements
 from debim.draw.dxf_renderers.struct_details import (
     draw_beam_details,
     draw_column_details,
@@ -137,6 +145,21 @@ DEFAULT_DXF_STYLE: Dict[str, Any] = {
         "hvac": {"name": "AC-EQUIP", "color": 6, "linetype": "CONTINUOUS", "lineweight": 20},
         "electrical": {"name": "E-EQUIP", "color": 2, "linetype": "CONTINUOUS", "lineweight": 18},
         "mep_pipe": {"name": "SN-PIPE", "color": 5, "linetype": "CONTINUOUS", "lineweight": 20},
+        "e_light": {"name": "E-LIGHT", "color": 2, "linetype": "CONTINUOUS", "lineweight": 20},
+        "e_power": {"name": "E-POWER", "color": 1, "linetype": "CONTINUOUS", "lineweight": 20},
+        "e_wire": {"name": "E-WIRE", "color": 2, "linetype": "DASHED", "lineweight": 15},
+        "e_panel": {"name": "E-PANEL", "color": 1, "linetype": "CONTINUOUS", "lineweight": 30},
+        "e_text": {"name": "E-ANNO-TEXT", "color": 2, "linetype": "CONTINUOUS", "lineweight": 18},
+        "e_diag": {"name": "E-DIAG", "color": 7, "linetype": "CONTINUOUS", "lineweight": 20},
+        "sn_supply": {"name": "SN-SUPPLY", "color": 4, "linetype": "CONTINUOUS", "lineweight": 25},
+        "sn_drain": {"name": "SN-DRAIN", "color": 6, "linetype": "DASHED", "lineweight": 25},
+        "sn_vent": {"name": "SN-VENT", "color": 3, "linetype": "DASHED", "lineweight": 18},
+        "sn_text": {"name": "SN-ANNO-TEXT", "color": 2, "linetype": "CONTINUOUS", "lineweight": 18},
+        "sn_diag": {"name": "SN-DIAG", "color": 7, "linetype": "CONTINUOUS", "lineweight": 20},
+        "ac_pipe": {"name": "AC-PIPE", "color": 5, "linetype": "CONTINUOUS", "lineweight": 25},
+        "ac_drain": {"name": "AC-COND", "color": 4, "linetype": "DASHED", "lineweight": 18},
+        "ac_text": {"name": "AC-ANNO-TEXT", "color": 2, "linetype": "CONTINUOUS", "lineweight": 18},
+        "ac_diag": {"name": "AC-DIAG", "color": 7, "linetype": "CONTINUOUS", "lineweight": 20},
         "landscape": {"name": "L-GEN", "color": 92, "linetype": "CONTINUOUS", "lineweight": 18},
         "proxy": {"name": "A-GEN", "color": 8, "linetype": "CONTINUOUS", "lineweight": 18},
         "room_label": {"name": "A-ANNO-TEXT", "color": 2, "linetype": "CONTINUOUS", "lineweight": 18},
@@ -582,6 +605,14 @@ def export_ir_to_styled_dxf(
         target_storey = max(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))["id"]
     elif storeys and sheet_upper in ("S-101", "S-102"):
         target_storey = min(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))["id"]
+    elif storeys and sheet_upper in ("E-101", "E-111", "SN-111", "SN-121", "AC-101"):
+        sorted_st = sorted(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))
+        non_gnd = [s for s in sorted_st if str(s.get("id", "")).lower() != "ground"]
+        target_storey = non_gnd[0]["id"] if non_gnd else sorted_st[0]["id"]
+    elif storeys and sheet_upper in ("E-102", "E-112", "SN-112", "SN-122", "AC-102"):
+        sorted_st = sorted(storeys, key=lambda s: float(s.get("elevation", 0.0) or 0.0))
+        non_gnd = [s for s in sorted_st if str(s.get("id", "")).lower() != "ground"]
+        target_storey = non_gnd[1]["id"] if len(non_gnd) >= 2 else (non_gnd[0]["id"] if non_gnd else sorted_st[-1]["id"])
     else:
         target_storey = storeys[0]["id"] if storeys else None
     sheet_override = (cfg.get("sheets") or {}).get(sheet) or {} if sheet else {}
@@ -608,11 +639,16 @@ def export_ir_to_styled_dxf(
         exclude_classes=exclude_classes,
     )
 
-    # Structural detail sheets (S-501..S-503) use dedicated section/schedule renderers
+    # Dedicated structural detail, diagram & schedule sheet renderers
     detail_dispatch = {
         "S-501": draw_footing_details,
         "S-502": draw_column_details,
         "S-503": draw_beam_details,
+        "E-601": draw_electrical_sld,
+        "E-602": draw_electrical_load_schedule,
+        "SN-601": draw_sanitary_riser,
+        "AC-601": draw_ac_equipment_schedule,
+        "AC-602": draw_ac_riser_diagram,
     }
     if sheet_upper in detail_dispatch:
         detail_dispatch[sheet_upper](ctx)
@@ -631,11 +667,19 @@ def export_ir_to_styled_dxf(
         axes_x, axes_y, bubble_h, ext, uniform_br = draw_grids_and_dims(ctx)
         draw_stairs(ctx)
         draw_openings(ctx)
-        draw_generic_elements(ctx)
+        if not ctx.is_mep_plan:
+            draw_generic_elements(ctx)
+        else:
+            # On sanitary plans, keep sanitary terminal symbols from generic renderer
+            if ctx.is_sn_supply_plan or ctx.is_sn_drain_plan:
+                draw_generic_elements(ctx)
         draw_room_labels(ctx)
-        draw_wall_finish_triangles(ctx)
-        draw_arch_symbols_and_legend(ctx, axes_x, axes_y, bubble_h, ext, uniform_br)
-        draw_structural_labels_and_legend(ctx, axes_x, axes_y, bubble_h, ext, uniform_br)
+        if not ctx.is_mep_plan:
+            draw_wall_finish_triangles(ctx)
+            draw_arch_symbols_and_legend(ctx, axes_x, axes_y, bubble_h, ext, uniform_br)
+            draw_structural_labels_and_legend(ctx, axes_x, axes_y, bubble_h, ext, uniform_br)
+        else:
+            draw_mep_plan_elements(ctx, axes_x, axes_y, ext, uniform_br)
 
     if sheet or (cfg.get("paper") and (style is not None)):
         sheet_id = sheet or str(target_storey or "Sheet-1")
