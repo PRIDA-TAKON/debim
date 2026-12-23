@@ -23,6 +23,7 @@ Requirements:
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import json
 import logging
@@ -372,10 +373,39 @@ def _load_done_keys(csv_path: Path, key_cols: Sequence[str]) -> Set[Tuple[str, .
     return done
 
 
-def _make_image_part(types_mod: Any, png_path: Path) -> Any:
+def _make_image_part(png_path: Path, resolution: str = "medium") -> Dict[str, Any]:
     mime_type = mimetypes.guess_type(str(png_path))[0] or "image/png"
-    raw_bytes = png_path.read_bytes()
-    return types_mod.Part.from_bytes(data=raw_bytes, mime_type=mime_type)
+    image_b64 = base64.b64encode(png_path.read_bytes()).decode("utf-8")
+    return {
+        "type": "image",
+        "data": image_b64,
+        "mime_type": mime_type,
+        "resolution": resolution,
+    }
+
+
+def _call_decisions_with_retry(
+    client: Any,
+    model: str,
+    inp: Any,
+    questions: Dict[str, Any],
+    max_retries: int = 4,
+) -> Any:
+    last_exc: Optional[Exception] = None
+    for attempt in range(max_retries + 1):
+        try:
+            return client.decisions.create(model=model, input=inp, questions=questions)
+        except Exception as exc:
+            last_exc = exc
+            msg = str(exc)
+            is_retryable = any(code in msg for code in ("429", "RESOURCE_EXHAUSTED", "503", "500", "timed out"))
+            if not is_retryable or attempt >= max_retries:
+                raise
+            sleep_sec = min(30.0, 2.0 ** (attempt + 1))
+            logger.warning("Retryable API error (attempt %d/%d), sleeping %.1fs: %s", attempt + 1, max_retries, sleep_sec, msg[:160])
+            time.sleep(sleep_sec)
+    assert last_exc is not None
+    raise last_exc
 
 
 def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
@@ -432,7 +462,6 @@ def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
 
     # Import google-genai lazily so --dry-run and syntax checks work without the package installed.
     from google import genai
-    from google.genai import types
 
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     client_kwargs: Dict[str, Any] = {"http_options": {"api_version": "v1beta"}}
@@ -490,10 +519,11 @@ def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
                 )
                 t0 = time.perf_counter()
                 try:
-                    resp = client.decisions.create(
-                        model=args.model,
-                        input=prompt_text,
-                        questions=layout_questions,
+                    resp = _call_decisions_with_retry(
+                        client,
+                        args.model,
+                        prompt_text,
+                        layout_questions,
                     )
                     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                     in_tokens = _extract_input_tokens(resp)
@@ -582,11 +612,12 @@ def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
                 )
                 t0 = time.perf_counter()
                 try:
-                    img_part = _make_image_part(types, png_path)
-                    resp = client.decisions.create(
-                        model=args.model,
-                        input=[meta_text, img_part],
-                        questions=rubric_questions,
+                    img_part = _make_image_part(png_path, resolution=args.resolution)
+                    resp = _call_decisions_with_retry(
+                        client,
+                        args.model,
+                        [{"type": "text", "text": meta_text}, img_part],
+                        rubric_questions,
                     )
                     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                     in_tokens = _extract_input_tokens(resp)
@@ -705,6 +736,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--skip-layout", action="store_true", help="Skip Part A layout decisions.")
     p.add_argument("--skip-rubric", action="store_true", help="Skip Part B visual PNG rubric.")
     p.add_argument("--resume", action="store_true", help="Skip rows already written to output CSVs.")
+    p.add_argument(
+        "--resolution",
+        default="medium",
+        choices=["low", "medium", "high", "ultra_high"],
+        help="Image resolution sent to Decisions API (default: medium).",
+    )
     p.add_argument("--max-consecutive-errors", type=int, default=5, help="Fail fast after N consecutive API errors.")
     p.add_argument("--dry-run", action="store_true", help="Show selected counts without calling the API.")
     p.add_argument("--verbose", action="store_true", help="Enable verbose logging.")
