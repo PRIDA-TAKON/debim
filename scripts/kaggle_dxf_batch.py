@@ -55,7 +55,7 @@ if str(REPO_ROOT / "scripts") not in sys.path:
 from debim.document import readfile
 from debim.draw.styled_dxf import load_dxf_style, load_sheet_matrix
 from debim.importer import import_ifc_to_manifest
-from verify_dxf import verify_dxf_file
+from verify_dxf import _extract_debim_tag, verify_dxf_file
 
 logger = logging.getLogger("kaggle_dxf_batch")
 
@@ -315,6 +315,22 @@ def _resolve_cadcraft_bin(explicit: Optional[str]) -> Optional[str]:
     return None
 
 
+def _collect_all_dxf_tags(dxf_path: Path) -> Set[str]:
+    """Read every DEBIM XDATA tag in modelspace (no 50-item sample truncation)."""
+    tags: Set[str] = set()
+    try:
+        import ezdxf
+
+        doc = ezdxf.readfile(str(dxf_path))
+        for entity in doc.modelspace():
+            tag = _extract_debim_tag(entity)
+            if tag:
+                tags.add(tag)
+    except Exception:
+        pass
+    return tags
+
+
 def _render_dxf_with_cadcraft(
     cadcraft_bin: str,
     dxf_path: Path,
@@ -326,14 +342,9 @@ def _render_dxf_with_cadcraft(
     png_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         cadcraft_bin,
-        "render",
+        "convert",
         str(dxf_path),
-        "-o",
         str(png_path),
-        "--width",
-        str(width),
-        "--height",
-        str(height),
     ]
     try:
         proc = subprocess.run(
@@ -650,27 +661,22 @@ def run_batch(args: argparse.Namespace) -> Dict[str, Any]:
                         if has_overflow:
                             row["sheets_overflow_count"] += 1
 
-                        # Verify DXF (single sheet) & collect tags for union parity
+                        # Verify DXF (single sheet) & collect ALL tags for exact union parity
                         vrep = verify_dxf_file(sheet_dxf, strict_layers=True)
                         metrics = vrep.get("metrics") or {}
-                        m_tags = metrics.get("entity_tag_parity") or {}
-                        m_layer = metrics.get("layer_block_integrity") or {}
+                        m_tags = metrics.get("entity_tag") or {}
+                        m_layer = metrics.get("layer_block") or {}
                         m_sanity = metrics.get("cad_sanity") or {}
-                        m_complex = metrics.get("complexity") or {}
 
-                        sheet_tags = set(m_tags.get("actual_tags") or [])
+                        sheet_tags = _collect_all_dxf_tags(sheet_dxf)
                         union_tags.update(sheet_tags)
 
-                        layer_zero = int(m_layer.get("entities_on_layer_0", 0) or 0)
+                        layer_zero = int(m_layer.get("layer_zero_count", 0) or 0)
                         row["layer_zero_violations"] += layer_zero
-                        audit_err = int(m_sanity.get("audit_errors", 0) or 0)
+                        audit_err = int(m_sanity.get("audit_error_count", 0) or 0)
                         row["audit_errors"] += audit_err
 
-                        entity_count = int(
-                            m_complex.get("total_entities")
-                            or sum((m_complex.get("primitive_counts") or {}).values())
-                            or 0
-                        )
+                        entity_count = int(m_tags.get("total_entities", 0) or 0)
 
                         # Stage 3: Render DXF -> PNG with cadcraft-cli
                         render_status = "skipped"
@@ -899,6 +905,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
+    # Silence noisy ezdxf dictionary creation INFO logs in bulk runs.
+    if not args.verbose:
+        logging.getLogger("ezdxf").setLevel(logging.WARNING)
     # If user explicitly passed --disciplines without overriding --sheets, prioritize disciplines.
     if args.disciplines and "--sheets" not in (argv or sys.argv[1:]):
         args.sheets = None
