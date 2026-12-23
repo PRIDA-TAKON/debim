@@ -110,7 +110,13 @@ def _build_layout_questions(sheet_ids: Sequence[str]) -> Dict[str, Any]:
                 "Select the best ISO paper size for printing the main architectural floor plans "
                 "of this building clearly without crowding or excessive empty space."
             ),
-            "options": PAPER_OPTIONS,
+            "criteria": {
+                "A4": "210x297 mm — tiny component details or small sheds (<6 m).",
+                "A3": "297x420 mm — standard houses and small/medium buildings (6–25 m).",
+                "A2": "420x594 mm — larger residences or multi-unit buildings (25–40 m).",
+                "A1": "594x841 mm — commercial, institutional, or wide buildings (40–70 m).",
+                "A0": "841x1189 mm — large campuses, complexes, or long infrastructure (>70 m).",
+            },
         },
         "orientation": {
             "type": "choice",
@@ -118,7 +124,10 @@ def _build_layout_questions(sheet_ids: Sequence[str]) -> Dict[str, Any]:
                 "Based on the building footprint width (bbox_w_m) vs depth (bbox_d_m), "
                 "select the best page orientation."
             ),
-            "options": ORIENTATION_OPTIONS,
+            "criteria": {
+                "landscape": "Wider than deep (bbox_w_m >= bbox_d_m) or standard horizontal sheets.",
+                "portrait": "Significantly deeper/taller than wide (bbox_d_m > bbox_w_m).",
+            },
         },
         "plan_scale": {
             "type": "choice",
@@ -126,16 +135,24 @@ def _build_layout_questions(sheet_ids: Sequence[str]) -> Dict[str, Any]:
                 "Select the most appropriate architectural floor plan scale for this building "
                 "footprint so that walls, dimensions, and labels remain readable on the chosen sheet."
             ),
-            "options": SCALE_OPTIONS,
+            "criteria": {
+                "1:50": "Detailed small plans or single-room/component drawings.",
+                "1:75": "Compact residential plans needing extra label clarity.",
+                "1:100": "Standard architectural floor plan scale for houses/medium buildings.",
+                "1:150": "Medium-large buildings that slightly overflow 1:100.",
+                "1:200": "Large buildings, wide footprints, or site/overall key plans.",
+            },
         },
         "overflow_policy": {
             "type": "choice",
             "instructions": (
-                "Select the safest DXF overflow policy for automated batch generation: "
-                "auto_fit scales to fit inside borders, warn_clip preserves exact scale and warns, "
-                "error aborts on overflow."
+                "Select the safest DXF overflow policy for automated batch generation."
             ),
-            "options": OVERFLOW_OPTIONS,
+            "criteria": {
+                "warn_clip": "Preserve exact architectural scale and emit a warning when content overflows.",
+                "auto_fit": "Automatically adjust scale so all content fits inside printable borders.",
+                "error": "Abort export immediately when any element overflows the sheet border.",
+            },
         },
     }
     for sid in sheet_ids:
@@ -156,52 +173,57 @@ def _build_rubric_questions() -> Dict[str, Any]:
     return {
         "fit_framing": {
             "type": "score",
-            "levels": 5,
-            "instructions": (
-                "Rate how well the drawing fits inside the sheet border and title block frame "
-                "(1=severely clipped/overflowing, 2=touches border or title block, "
-                "3=fits but too small or unbalanced, 4=well framed with good margins, "
-                "5=permit-ready balanced framing)."
-            ),
+            "instructions": "Rate how well the drawing fits inside the sheet border and title block frame.",
+            "criteria": [
+                "Severely clipped or overflowing outside the sheet border.",
+                "Touches the border or collides with the title block area.",
+                "Fits inside the sheet but is too small or unbalanced.",
+                "Well framed with comfortable, balanced margins.",
+                "Permit-ready, crisp, perfectly balanced framing.",
+            ],
         },
         "legibility": {
             "type": "score",
-            "levels": 5,
-            "instructions": (
-                "Rate the readability of text labels, dimensions, and annotations "
-                "(1=unreadable/heavily overlapping, 2=multiple overlaps, "
-                "3=readable with minor overlaps, 4=clear with almost no overlap, "
-                "5=crisp and easy to read everywhere)."
-            ),
+            "instructions": "Rate the readability of text labels, dimensions, and annotations.",
+            "criteria": [
+                "Unreadable or heavily overlapping text/dimensions.",
+                "Multiple overlapping labels or obscured dimensions.",
+                "Mostly readable with minor overlaps in tight spots.",
+                "Clear and readable with almost no overlap.",
+                "Crisp, clean, and effortless to read everywhere.",
+            ],
         },
         "lineweight_symbols": {
             "type": "score",
-            "levels": 5,
-            "instructions": (
-                "Rate line quality, visual hierarchy, hatches, and CAD symbols "
-                "(1=broken/corrupted geometry, 2=missing major symbols like doors/windows/grids, "
-                "3=basic but flat or cluttered lineweights, 4=clean and clearly differentiated, "
-                "5=crisp professional drafting quality)."
-            ),
+            "instructions": "Rate line quality, visual hierarchy, hatches, and CAD symbols.",
+            "criteria": [
+                "Broken, corrupted, or missing primary geometry.",
+                "Missing major expected symbols (doors, windows, grids).",
+                "Basic geometry present but flat, sparse, or cluttered lines.",
+                "Clean drafting with clear layer color/line separation.",
+                "Crisp professional drafting quality matching CAD standards.",
+            ],
         },
         "completeness": {
             "type": "score",
-            "levels": 5,
-            "instructions": (
-                "Rate sheet completeness as a construction drawing "
-                "(1=blank/empty drawing, 2=missing most primary elements, "
-                "3=main geometry present but sparse details/schedule/title block, "
-                "4=nearly complete, 5=complete and ready to use)."
-            ),
+            "instructions": "Rate sheet completeness as a construction drawing.",
+            "criteria": [
+                "Blank or effectively empty drawing area.",
+                "Missing most primary architectural/structural elements.",
+                "Main geometry present but sparse details, legend, or title block.",
+                "Nearly complete construction drawing sheet.",
+                "Complete and ready for use.",
+            ],
         },
         "overall_verdict": {
             "type": "choice",
-            "instructions": (
-                "Assign the overall QA verdict for this rendered 2D CAD sheet: "
-                "PASS (ready to use), MINOR_FIX (small tweak like text/scale), "
-                "MAJOR_FIX (needs re-layout/larger paper), FAIL (unusable/empty/broken)."
-            ),
-            "options": VERDICT_OPTIONS,
+            "instructions": "Assign the overall QA verdict for this rendered 2D CAD sheet.",
+            "criteria": {
+                "PASS": "Ready to use as-is with no significant issues.",
+                "MINOR_FIX": "Minor tweaks needed (small text overlap or scale adjustment).",
+                "MAJOR_FIX": "Needs re-layout, different scale, or larger paper size.",
+                "FAIL": "Unusable, blank, severely clipped, or broken drawing.",
+            },
         },
         "p_overflow": {
             "type": "noul",
@@ -302,7 +324,7 @@ def _extract_noul(ans: Any) -> float:
         return 1.0 if d else 0.0
     if not isinstance(d, dict):
         return 0.0
-    for key in ("probability", "prob_yes", "yes_probability", "value", "score", "p"):
+    for key in ("noul", "probability", "prob_yes", "yes_probability", "value", "score", "p"):
         if key in d and d[key] is not None:
             val = d[key]
             if isinstance(val, bool):
@@ -427,6 +449,8 @@ def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
     layout_ok = 0
     rubric_ok = 0
     errors = 0
+    consecutive_errors = 0
+    max_consec = max(1, int(args.max_consecutive_errors))
 
     with (
         open(layout_csv, mode, encoding="utf-8", newline="") as f_layout,
@@ -516,9 +540,11 @@ def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
                         + "\n"
                     )
                     layout_ok += 1
+                    consecutive_errors = 0
                     logger.info("[Layout %d/%d] %s -> %s %s %s", idx, len(models_rows), mid, paper, orient, scale)
                 except Exception as exc:
                     errors += 1
+                    consecutive_errors += 1
                     logger.warning("[Layout %d/%d] %s failed: %s", idx, len(models_rows), mid, exc)
                     f_raw.write(
                         json.dumps(
@@ -532,6 +558,10 @@ def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
                         )
                         + "\n"
                     )
+                    if consecutive_errors >= max_consec:
+                        raise RuntimeError(
+                            f"Aborting after {consecutive_errors} consecutive errors. Last error: {exc}"
+                        ) from exc
                 f_layout.flush()
 
         # Part B: Visual QA rubric on rendered PNGs
@@ -612,6 +642,7 @@ def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
                         + "\n"
                     )
                     rubric_ok += 1
+                    consecutive_errors = 0
                     logger.info(
                         "[Rubric %d/%d] %s/%s -> %s (conf=%.2f, fit=%.2f, leg=%.2f)",
                         idx,
@@ -625,6 +656,7 @@ def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
                     )
                 except Exception as exc:
                     errors += 1
+                    consecutive_errors += 1
                     logger.warning("[Rubric %d/%d] %s/%s failed: %s", idx, len(sheets_rows), mid, sid, exc)
                     f_raw.write(
                         json.dumps(
@@ -639,6 +671,10 @@ def run_eval(args: argparse.Namespace) -> Dict[str, Any]:
                         )
                         + "\n"
                     )
+                    if consecutive_errors >= max_consec:
+                        raise RuntimeError(
+                            f"Aborting after {consecutive_errors} consecutive errors. Last error: {exc}"
+                        ) from exc
                 f_rubric.flush()
 
     summary = {
@@ -669,6 +705,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--skip-layout", action="store_true", help="Skip Part A layout decisions.")
     p.add_argument("--skip-rubric", action="store_true", help="Skip Part B visual PNG rubric.")
     p.add_argument("--resume", action="store_true", help="Skip rows already written to output CSVs.")
+    p.add_argument("--max-consecutive-errors", type=int, default=5, help="Fail fast after N consecutive API errors.")
     p.add_argument("--dry-run", action="store_true", help="Show selected counts without calling the API.")
     p.add_argument("--verbose", action="store_true", help="Enable verbose logging.")
     return p.parse_args(argv)
