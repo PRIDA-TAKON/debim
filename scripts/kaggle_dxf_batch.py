@@ -626,6 +626,8 @@ def run_batch(args: argparse.Namespace) -> Dict[str, Any]:
                             doc.export_dxf(sheet_dxf, style=style_cfg, sheet=sid)
                         except Exception as exc:
                             dxf_errors += 1
+                            if dxf_errors <= 3:
+                                logger.warning("[%s/%s] export_dxf failed: %s", model_id, sid, exc)
                             f_errors.write(
                                 json.dumps(
                                     {
