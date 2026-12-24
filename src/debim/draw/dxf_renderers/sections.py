@@ -779,7 +779,8 @@ def draw_section(ctx: DxfRenderContext) -> None:
         sp_h = float(sp.get("height", 3.0) or 3.0)
         raw_name = str(sp.get("name", sp.get("tag", "Room")))
         clean_name = re.sub(r"\s*\([^)]*\)", "", raw_name).strip() or raw_name
-        label_z = base_ev + min(1.35, max(0.75, sp_h * 0.45))
+        # Place room labels in the upper wall zone (clear of window center FIX tags at ~1.2-1.6m)
+        label_z = base_ev + min(max(sp_h - 0.55, 0.80), max(2.15, sp_h * 0.76))
         for u0, u1 in intervals:
             if u1 - u0 < 0.8:
                 continue

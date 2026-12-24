@@ -472,6 +472,61 @@ def _import_ifc_rust_hybrid(
 
 
 _GRID_EXPR_RE = re.compile(r"^\s*([^\s+-]+)\s*(?:([+-])\s*([0-9]+(?:\.[0-9]+)?))?\s*$")
+_STEP_X2_RE = re.compile(r"\\X2\\([0-9A-Fa-f]+)\\X0\\")
+_STEP_X4_RE = re.compile(r"\\X4\\([0-9A-Fa-f]+)\\X0\\")
+
+
+def _decode_ifc_step_string(value: Any) -> Any:
+    """Decode ISO-10303-21 STEP escape sequences (\\X2\\, \\X4\\, \\X\\, \\S\\) to Unicode."""
+    if not isinstance(value, str) or "\\" not in value:
+        return value
+    text = value
+    try:
+        text = _STEP_X2_RE.sub(lambda m: bytes.fromhex(m.group(1)).decode("utf-16-be", errors="replace"), text)
+        text = _STEP_X4_RE.sub(lambda m: bytes.fromhex(m.group(1)).decode("utf-32-be", errors="replace"), text)
+        # Handle Shift-JIS / Latin-1 byte runs produced by \X\XX and \S\c
+        raw_parts: List[str] = []
+        i = 0
+        n = len(text)
+        while i < n:
+            if text.startswith("\\X\\", i) and i + 5 <= n:
+                byte_buf = bytearray()
+                while i < n:
+                    if text.startswith("\\X\\", i) and i + 5 <= n:
+                        try:
+                            byte_buf.append(int(text[i + 3 : i + 5], 16))
+                            i += 5
+                            continue
+                        except ValueError:
+                            break
+                    elif text.startswith("\\S\\", i) and i + 4 <= n:
+                        byte_buf.append((ord(text[i + 3]) + 128) & 0xFF)
+                        i += 4
+                        continue
+                    elif ord(text[i]) < 128 and byte_buf:
+                        # Continue Shift-JIS trailing ASCII byte only when immediately inside a multibyte pair
+                        break
+                    else:
+                        break
+                if byte_buf:
+                    decoded = None
+                    for enc in ("cp932", "shift_jis", "latin-1"):
+                        try:
+                            decoded = byte_buf.decode(enc)
+                            break
+                        except UnicodeDecodeError:
+                            continue
+                    raw_parts.append(decoded if decoded is not None else byte_buf.decode("latin-1", errors="replace"))
+                    continue
+            if text.startswith("\\S\\", i) and i + 4 <= n:
+                raw_parts.append(chr((ord(text[i + 3]) + 128) & 0xFF))
+                i += 4
+                continue
+            raw_parts.append(text[i])
+            i += 1
+        return "".join(raw_parts)
+    except Exception:
+        return value
 
 
 def _eval_grid_expr(expr: Any, axis_map: Dict[str, float]) -> Optional[float]:
@@ -547,6 +602,13 @@ def _compact_manifest_grids(manifest: ProjectManifest) -> ProjectManifest:
     """
     try:
         data = manifest.model_dump(mode="python", by_alias=True, exclude_none=True)
+        # Decode ISO-10303-21 STEP escapes (\X2\, \X\, \S\) in human-readable storey/element names
+        for st in ((data.get("spatial_structure") or {}).get("storeys") or []):
+            if isinstance(st, dict) and isinstance(st.get("name"), str):
+                st["name"] = _decode_ifc_step_string(st["name"])
+        for el in (data.get("elements") or []):
+            if isinstance(el, dict) and isinstance(el.get("name"), str):
+                el["name"] = _decode_ifc_step_string(el["name"])
         grids = data.get("grids") or {}
         old_x: Dict[str, float] = {str(k): float(v) for k, v in (grids.get("axes_x") or {}).items()}
         old_y: Dict[str, float] = {str(k): float(v) for k, v in (grids.get("axes_y") or {}).items()}

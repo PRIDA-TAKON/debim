@@ -803,14 +803,32 @@ def draw_datum_levels_and_height_dims(
 
     grids = ctx.resolved.get("grids", {}) or {}
     u_map = basis.grid_u_map(grids.get("axes_x") or {}, grids.get("axes_y") or {})
-    top_z_m = (levels[-1][0] if levels else 6.0) + 1.15
+    # Keep grid bubbles cleanly above the tallest storey, ridge, and actual roof/parapet height
+    highest_storey_top = max(
+        (
+            float(s.get("elevation", 0.0) or 0.0) + max(float(s.get("height", 3.0) or 3.0), 0.0)
+            for s in storeys
+        ),
+        default=6.0,
+    )
+    top_ref_z = max(
+        levels[-1][0] if levels else 6.0,
+        ridge_z_m if ridge_z_m is not None else 0.0,
+        highest_storey_top,
+    )
+    top_z_m = top_ref_z + 1.15
     bot_z_m = min(lowest_z_m if lowest_z_m is not None else 0.0, 0.0) - 0.55
     if u_map:
+        from debim.draw.dxf_renderers.annotations import _assign_stagger_lanes
+
         uniform_br = max((ctx.bubble_radius(lbl, bubble_h) for lbl in u_map.keys()), default=bubble_h * 1.15)
-        for lbl, u_m in sorted(u_map.items(), key=lambda kv: kv[1]):
+        sorted_u = sorted(u_map.items(), key=lambda kv: kv[1])
+        lanes = _assign_stagger_lanes([u_m * sc for _, u_m in sorted_u], min_gap=2.25 * uniform_br)
+        bubble_step = 2.35 * uniform_br
+        for (lbl, u_m), lane in zip(sorted_u, lanes):
             x = u_m * sc
-            by = top_z_m * sc + uniform_br
-            ctx.msp.add_line((x, bot_z_m * sc), (x, top_z_m * sc), dxfattribs={"layer": grid_layer})
+            by = top_z_m * sc + uniform_br + lane * bubble_step
+            ctx.msp.add_line((x, bot_z_m * sc), (x, by - uniform_br), dxfattribs={"layer": grid_layer})
             ctx.msp.add_circle((x, by), uniform_br, dxfattribs={"layer": grid_layer})
             t = ctx.msp.add_text(lbl, dxfattribs={"layer": grid_layer, "style": ctx.ts_name, "height": bubble_h})
             t.set_placement((x, by), align=TextEntityAlignment.MIDDLE_CENTER)
