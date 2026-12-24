@@ -975,27 +975,133 @@ def import_ifc_to_manifest(
         )
         return placement, dims
 
-    # 3. Grids mapping & clustering
+    # 3. Two-pass main-grid detection & lossless inline offset referencing
     grid_x_vals: Dict[str, float] = {}
     grid_y_vals: Dict[str, float] = {}
 
-    def get_or_create_grid_x(val: float) -> str:
+    def _cluster_main_axes(
+        coords: List[float],
+        cluster_tol: float = 0.30,
+        min_spacing: float = 1.20,
+    ) -> List[float]:
+        """Cluster 1D coordinates by frequency and select well-spaced main grid axes."""
+        if not coords:
+            return []
+        ordered = sorted(float(c) for c in coords)
+        clusters: List[List[float]] = [[ordered[0]]]
+        for c in ordered[1:]:
+            if c - clusters[-1][-1] <= cluster_tol:
+                clusters[-1].append(c)
+            else:
+                clusters.append([c])
+        # Sort clusters by support count descending so structural bays win spacing conflicts
+        ranked = sorted(
+            ((len(cl), round(sum(cl) / len(cl), 2)) for cl in clusters),
+            key=lambda item: (-item[0], item[1]),
+        )
+        selected: List[float] = []
+        for _count, mean_val in ranked:
+            if all(abs(mean_val - existing) >= min_spacing for existing in selected):
+                selected.append(mean_val)
+        return sorted(selected)
+
+    def _seed_main_grids() -> None:
+        # Pass 1a: Prefer explicit IfcGrid / IfcGridAxis definitions from the IFC model
+        try:
+            for ifc_grid in ifc_file.by_type("IfcGrid"):
+                mat = None
+                try:
+                    mat = ifcopenshell.util.placement.get_local_placement(ifc_grid.ObjectPlacement)
+                except Exception:
+                    mat = None
+                for axis_group in (getattr(ifc_grid, "UAxes", None) or (), getattr(ifc_grid, "VAxes", None) or ()):
+                    for axis in axis_group:
+                        curve = getattr(axis, "AxisCurve", None)
+                        pts = getattr(curve, "Points", None) if curve and curve.is_a("IfcPolyline") else None
+                        if not pts or len(pts) < 2:
+                            continue
+                        p0 = list(pts[0].Coordinates)
+                        p1 = list(pts[-1].Coordinates)
+                        if len(p0) < 2 or len(p1) < 2:
+                            continue
+                        x0, y0 = float(p0[0]), float(p0[1])
+                        x1, y1 = float(p1[0]), float(p1[1])
+                        if mat is not None:
+                            tx0 = float(mat[0, 0] * x0 + mat[0, 1] * y0 + mat[0, 3])
+                            ty0 = float(mat[1, 0] * x0 + mat[1, 1] * y0 + mat[1, 3])
+                            tx1 = float(mat[0, 0] * x1 + mat[0, 1] * y1 + mat[0, 3])
+                            ty1 = float(mat[1, 0] * x1 + mat[1, 1] * y1 + mat[1, 3])
+                            x0, y0, x1, y1 = tx0, ty0, tx1, ty1
+                        raw_tag = str(getattr(axis, "AxisTag", "") or "").strip()
+                        if abs(x1 - x0) < 0.05 and abs(y1 - y0) > 0.1:
+                            val = round((x0 + x1) * 0.5, 2)
+                            if all(abs(val - ev) >= 0.05 for ev in grid_x_vals.values()):
+                                tag = raw_tag if (raw_tag and raw_tag not in grid_x_vals and len(raw_tag) <= 6) else f"X{len(grid_x_vals) + 1}"
+                                grid_x_vals[tag] = val
+                        elif abs(y1 - y0) < 0.05 and abs(x1 - x0) > 0.1:
+                            val = round((y0 + y1) * 0.5, 2)
+                            if all(abs(val - ev) >= 0.05 for ev in grid_y_vals.values()):
+                                tag = raw_tag if (raw_tag and raw_tag not in grid_y_vals and len(raw_tag) <= 6) else f"Y{len(grid_y_vals) + 1}"
+                                grid_y_vals[tag] = val
+        except Exception:
+            pass
+
+        # Pass 1b: If no explicit IfcGrid axes exist, derive main structural axes from IfcColumn origins
+        if not grid_x_vals or not grid_y_vals:
+            col_xs: List[float] = []
+            col_ys: List[float] = []
+            try:
+                for col in ifc_file.by_type("IfcColumn"):
+                    try:
+                        mat = ifcopenshell.util.placement.get_local_placement(col.ObjectPlacement)
+                        col_xs.append(float(mat[0, 3]))
+                        col_ys.append(float(mat[1, 3]))
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+            if not grid_x_vals and col_xs:
+                for idx_x, vx in enumerate(_cluster_main_axes(col_xs), 1):
+                    grid_x_vals[f"X{idx_x}"] = vx
+            if not grid_y_vals and col_ys:
+                for idx_y, vy in enumerate(_cluster_main_axes(col_ys), 1):
+                    grid_y_vals[f"Y{idx_y}"] = vy
+
+    _seed_main_grids()
+    seeded_x = len(grid_x_vals) > 0
+    seeded_y = len(grid_y_vals) > 0
+
+    def _format_grid_ref(
+        axis_map: Dict[str, float],
+        prefix: str,
+        val: float,
+        locked_to_seed: bool,
+    ) -> str:
         val = round(float(val), 2)
-        for k, v in grid_x_vals.items():
-            if abs(v - val) < 0.05:
+        nearest_k: Optional[str] = None
+        nearest_diff = 0.0
+        nearest_abs = float("inf")
+        for k, v in axis_map.items():
+            diff = val - v
+            adiff = abs(diff)
+            if adiff < 0.05:
                 return k
-        tag = f"GX_{len(grid_x_vals) + 1}"
-        grid_x_vals[tag] = val
+            if adiff < nearest_abs:
+                nearest_abs = adiff
+                nearest_k = k
+                nearest_diff = diff
+        if nearest_k is not None and (locked_to_seed or nearest_abs <= 0.50):
+            sign = "+" if nearest_diff >= 0 else "-"
+            return f"{nearest_k} {sign} {abs(nearest_diff):.2f}"
+        tag = f"{prefix}{len(axis_map) + 1}"
+        axis_map[tag] = val
         return tag
 
+    def get_or_create_grid_x(val: float) -> str:
+        return _format_grid_ref(grid_x_vals, "X", val, seeded_x)
+
     def get_or_create_grid_y(val: float) -> str:
-        val = round(float(val), 2)
-        for k, v in grid_y_vals.items():
-            if abs(v - val) < 0.05:
-                return k
-        tag = f"GY_{len(grid_y_vals) + 1}"
-        grid_y_vals[tag] = val
-        return tag
+        return _format_grid_ref(grid_y_vals, "Y", val, seeded_y)
 
     # 4. Material registry helper
     materials_dict: Dict[str, Material] = {
@@ -1462,8 +1568,8 @@ def import_ifc_to_manifest(
             if from_g == to_g:
                 to_g = (get_or_create_grid_x(ex + 0.1), to_g[1])
         except Exception:
-            gx_keys = list(grid_x_vals.keys()) or ["GX_1", "GX_2"]
-            gy_keys = list(grid_y_vals.keys()) or ["GY_1", "GY_2"]
+            gx_keys = list(grid_x_vals.keys()) or ["X1", "X2"]
+            gy_keys = list(grid_y_vals.keys()) or ["Y1", "Y2"]
             from_g = (gx_keys[0], gy_keys[0])
             to_g = (gx_keys[-1], gy_keys[-1])
 
@@ -1755,8 +1861,8 @@ def import_ifc_to_manifest(
                 (gx1, gy2),
             ]
         else:
-            gx_keys = list(grid_x_vals.keys()) or ["GX_1", "GX_2"]
-            gy_keys = list(grid_y_vals.keys()) or ["GY_1", "GY_2"]
+            gx_keys = list(grid_x_vals.keys()) or ["X1", "X2"]
+            gy_keys = list(grid_y_vals.keys()) or ["Y1", "Y2"]
             boundary = [
                 (gx_keys[0], gy_keys[0]),
                 (gx_keys[-1], gy_keys[0]),
@@ -1817,8 +1923,8 @@ def import_ifc_to_manifest(
             boundary = None
 
         if not boundary:
-            gx_keys = list(grid_x_vals.keys()) or ["GX_1", "GX_2"]
-            gy_keys = list(grid_y_vals.keys()) or ["GY_1", "GY_2"]
+            gx_keys = list(grid_x_vals.keys()) or ["X1", "X2"]
+            gy_keys = list(grid_y_vals.keys()) or ["Y1", "Y2"]
             boundary = [
                 (gx_keys[0], gy_keys[0]),
                 (gx_keys[-1], gy_keys[0]),
@@ -2556,9 +2662,9 @@ def import_ifc_to_manifest(
 
     # Fallback grids if none created
     if not grid_x_vals:
-        grid_x_vals = {"GX_1": 0.0, "GX_2": 6.0}
+        grid_x_vals = {"X1": 0.0, "X2": 6.0}
     if not grid_y_vals:
-        grid_y_vals = {"GY_1": 6.0, "GY_2": 0.0}
+        grid_y_vals = {"Y1": 6.0, "Y2": 0.0}
 
     manifest = ProjectManifest(
         schema="IFC4-Minimal",

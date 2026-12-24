@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ezdxf.enums import TextEntityAlignment
 
@@ -22,6 +22,37 @@ from debim.draw.dxf_renderers.helpers import (
 )
 
 logger = logging.getLogger("debim.dxf")
+
+
+def _assign_stagger_lanes(
+    positions: Sequence[float],
+    min_gap: float,
+    max_lanes: int = 8,
+) -> List[int]:
+    """Assign each sorted position to the lowest lane without overlapping neighbors.
+
+    Lossless: every input position keeps its exact coordinate and receives a lane >= 0.
+    Well-spaced drawings keep every position on lane 0 (zero visual change).
+    """
+    lane_last: List[float] = []
+    lanes: List[int] = []
+    for pos in positions:
+        placed = None
+        for idx, last_pos in enumerate(lane_last):
+            if pos - last_pos >= min_gap:
+                lane_last[idx] = pos
+                placed = idx
+                break
+        if placed is None:
+            if len(lane_last) < max_lanes:
+                placed = len(lane_last)
+                lane_last.append(pos)
+            else:
+                # Extreme stress-test fallback: pick lane with widest gap from previous label.
+                placed = min(range(len(lane_last)), key=lambda i: lane_last[i])
+                lane_last[placed] = pos
+        lanes.append(placed)
+    return lanes
 
 
 def draw_grids_and_dims(
@@ -57,18 +88,31 @@ def draw_grids_and_dims(
         else:
             ext_l = ext_r = ext_b = ext_t = ext
 
-        for label, xv in axes_x.items():
+        bubble_gap = 2.25 * uniform_br
+        bubble_step = 2.35 * uniform_br
+
+        sorted_x_items = sorted(axes_x.items(), key=lambda kv: float(kv[1]))
+        x_lanes = _assign_stagger_lanes(
+            [float(kv[1]) * ctx.unit_scale for kv in sorted_x_items],
+            min_gap=bubble_gap,
+        )
+        for (label, xv), lane in zip(sorted_x_items, x_lanes):
             x = float(xv) * ctx.unit_scale
-            by = max_y + ext_t + uniform_br
-            ctx.msp.add_line((x, min_y - ext_b), (x, max_y + ext_t), dxfattribs={"layer": grid_layer})
+            by = max_y + ext_t + uniform_br + lane * bubble_step
+            ctx.msp.add_line((x, min_y - ext_b), (x, by - uniform_br), dxfattribs={"layer": grid_layer})
             ctx.msp.add_circle((x, by), uniform_br, dxfattribs={"layer": grid_layer})
             t = ctx.msp.add_text(str(label), dxfattribs={"layer": grid_layer, "style": ctx.ts_name, "height": bubble_h})
             t.set_placement((x, by), align=TextEntityAlignment.MIDDLE_CENTER)
 
-        for label, yv in axes_y.items():
+        sorted_y_items = sorted(axes_y.items(), key=lambda kv: float(kv[1]))
+        y_lanes = _assign_stagger_lanes(
+            [float(kv[1]) * ctx.unit_scale for kv in sorted_y_items],
+            min_gap=bubble_gap,
+        )
+        for (label, yv), lane in zip(sorted_y_items, y_lanes):
             y = float(yv) * ctx.unit_scale
-            bx = min_x - ext_l - uniform_br
-            ctx.msp.add_line((min_x - ext_l, y), (max_x + ext_r, y), dxfattribs={"layer": grid_layer})
+            bx = min_x - ext_l - uniform_br - lane * bubble_step
+            ctx.msp.add_line((bx + uniform_br, y), (max_x + ext_r, y), dxfattribs={"layer": grid_layer})
             ctx.msp.add_circle((bx, y), uniform_br, dxfattribs={"layer": grid_layer})
             t = ctx.msp.add_text(str(label), dxfattribs={"layer": grid_layer, "style": ctx.ts_name, "height": bubble_h})
             t.set_placement((bx, y), align=TextEntityAlignment.MIDDLE_CENTER)
@@ -86,32 +130,52 @@ def draw_grids_and_dims(
             "dimzin": 0,
             "dimdsep": ord("."),
         }
+        dim_min_gap = dim_h * 4.5
+        dim_lane_step = dim_h * 2.6
         if len(xs) >= 2:
             tier1_y = min_y - ext_b - dim_h * 1.4
-            tier2_y = tier1_y - dim_h * 3.8
+            max_lane_x = 0
             if len(xs) >= 3:
-                for i in range(len(xs) - 1):
-                    xa, xb = xs[i] * ctx.unit_scale, xs[i + 1] * ctx.unit_scale
-                    if abs(xb - xa) > 1e-6:
-                        ctx.msp.add_linear_dim(
-                            base=(xa, tier1_y), p1=(xa, min_y), p2=(xb, min_y),
-                            override=dim_override, dxfattribs={"layer": dim_layer},
-                        ).render()
+                spans_x = [
+                    (xs[i] * ctx.unit_scale, xs[i + 1] * ctx.unit_scale)
+                    for i in range(len(xs) - 1)
+                    if abs((xs[i + 1] - xs[i]) * ctx.unit_scale) > 1e-6
+                ]
+                span_x_lanes = _assign_stagger_lanes(
+                    [(xa + xb) * 0.5 for xa, xb in spans_x],
+                    min_gap=dim_min_gap,
+                )
+                max_lane_x = max(span_x_lanes, default=0)
+                for (xa, xb), lane in zip(spans_x, span_x_lanes):
+                    ctx.msp.add_linear_dim(
+                        base=(xa, tier1_y - lane * dim_lane_step), p1=(xa, min_y), p2=(xb, min_y),
+                        override=dim_override, dxfattribs={"layer": dim_layer},
+                    ).render()
+            tier2_y = tier1_y - dim_h * 3.8 - max_lane_x * dim_lane_step
             ctx.msp.add_linear_dim(
                 base=(min_x, tier2_y), p1=(min_x, min_y), p2=(max_x, min_y),
                 override=dim_override, dxfattribs={"layer": dim_layer},
             ).render()
         if len(ys) >= 2:
             tier1_x = max_x + ext_r + dim_h * 1.4
-            tier2_x = tier1_x + dim_h * 3.8
+            max_lane_y = 0
             if len(ys) >= 3:
-                for i in range(len(ys) - 1):
-                    ya, yb = ys[i] * ctx.unit_scale, ys[i + 1] * ctx.unit_scale
-                    if abs(yb - ya) > 1e-6:
-                        ctx.msp.add_linear_dim(
-                            base=(tier1_x, ya), p1=(max_x, ya), p2=(max_x, yb),
-                            angle=90, override=dim_override, dxfattribs={"layer": dim_layer},
-                        ).render()
+                spans_y = [
+                    (ys[i] * ctx.unit_scale, ys[i + 1] * ctx.unit_scale)
+                    for i in range(len(ys) - 1)
+                    if abs((ys[i + 1] - ys[i]) * ctx.unit_scale) > 1e-6
+                ]
+                span_y_lanes = _assign_stagger_lanes(
+                    [(ya + yb) * 0.5 for ya, yb in spans_y],
+                    min_gap=dim_min_gap,
+                )
+                max_lane_y = max(span_y_lanes, default=0)
+                for (ya, yb), lane in zip(spans_y, span_y_lanes):
+                    ctx.msp.add_linear_dim(
+                        base=(tier1_x + lane * dim_lane_step, ya), p1=(max_x, ya), p2=(max_x, yb),
+                        angle=90, override=dim_override, dxfattribs={"layer": dim_layer},
+                    ).render()
+            tier2_x = tier1_x + dim_h * 3.8 + max_lane_y * dim_lane_step
             ctx.msp.add_linear_dim(
                 base=(tier2_x, min_y), p1=(max_x, min_y), p2=(max_x, max_y),
                 angle=90, override=dim_override, dxfattribs={"layer": dim_layer},
