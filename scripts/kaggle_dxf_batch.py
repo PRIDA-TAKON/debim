@@ -364,6 +364,37 @@ def _render_dxf_with_cadcraft(
         return False, str(exc)[:500]
 
 
+def _auto_select_sheets_for_model(
+    stats: Dict[str, Any],
+    matrix: Dict[str, Dict[str, Any]],
+) -> List[str]:
+    """Select only discipline sheets backed by real elements in the model (avoids blank sheets)."""
+    cc = stats.get("class_counts") or {}
+    present = {k for k, v in cc.items() if int(v or 0) > 0}
+    has_any = bool(present)
+    if not has_any:
+        return []
+
+    sheets: List[str] = []
+
+    def _add(sid: str) -> None:
+        if sid in matrix and sid not in sheets:
+            sheets.append(sid)
+
+    _add("A-001")
+    _add("A-101")
+    if int(stats.get("storey_count") or 0) >= 2:
+        _add("A-102")
+    if present & {"IfcWall", "IfcWallStandardCase", "IfcColumn", "IfcBeam", "IfcRoof", "IfcStair", "IfcStairFlight"}:
+        _add("A-201")
+        _add("A-301")
+    if present & {"IfcFooting", "IfcPile", "IfcSlab"}:
+        _add("S-101")
+    if present & {"IfcBeam", "IfcColumn", "IfcFooting"}:
+        _add("S-102")
+    return sheets
+
+
 def _select_sheets(
     matrix: Dict[str, Dict[str, Any]],
     sheets_arg: Optional[str],
@@ -451,6 +482,10 @@ def run_batch(args: argparse.Namespace) -> Dict[str, Any]:
 
     style_path = args.style or str(REPO_ROOT / "src" / "debim" / "templates" / "dxf_style_v2.yaml")
     style_cfg = load_dxf_style(style_path)
+    if args.overflow:
+        style_cfg["overflow"] = args.overflow
+    if args.include_custom_elements:
+        style_cfg["include_custom_elements"] = True
     paper_cfg = style_cfg.get("paper") or {}
     default_paper = str(paper_cfg.get("size", "A3"))
     default_orient = str(paper_cfg.get("orientation", "landscape"))
@@ -625,7 +660,12 @@ def run_batch(args: argparse.Namespace) -> Dict[str, Any]:
                     png_fail_count = 0
                     root_logger = logging.getLogger("debim")
 
-                    for sid in selected_sheets:
+                    model_sheets = (
+                        _auto_select_sheets_for_model(stats, matrix)
+                        if args.auto_sheets
+                        else selected_sheets
+                    )
+                    for sid in model_sheets:
                         spec = matrix.get(sid, {})
                         discipline = str(spec.get("discipline", ""))
                         sheet_dxf = dxf_dir / f"{sid}.dxf"
@@ -883,6 +923,22 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         "--disciplines",
         default=None,
         help="Optional comma-separated disciplines (A,S,E,SN,AC); overrides --sheets if --sheets is empty.",
+    )
+    p.add_argument(
+        "--auto-sheets",
+        action="store_true",
+        help="Select only sheets relevant to elements present in each model (skips blank S-101/S-102/A-102 sheets).",
+    )
+    p.add_argument(
+        "--overflow",
+        default=None,
+        choices=["warn_clip", "auto_fit", "error"],
+        help="Override overflow policy in dxf_style_v2.yaml (e.g. auto_fit to eliminate W_SHEET_OVERFLOW).",
+    )
+    p.add_argument(
+        "--include-custom-elements",
+        action="store_true",
+        help="Project IfcCustomElement / IfcFurnishingElement footprints with XDATA tags on floor plans for higher parity.",
     )
     p.add_argument(
         "--cadcraft-bin",

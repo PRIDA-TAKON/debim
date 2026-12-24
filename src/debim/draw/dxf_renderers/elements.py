@@ -1528,19 +1528,24 @@ def draw_generic_elements(ctx: DxfRenderContext) -> None:
             ) and not any(
                 skip in el_meta for skip in ("ceil", "sleeve", "pipe", "fan", "tile", "mir", "ply", "cov", "ac-", "out-")
             )
+            force_custom = (
+                bool(ctx.cfg.get("include_custom_elements", False))
+                and ifc_cls in ("IfcCustomElement", "IfcFurnishingElement", "IfcFurniture")
+                and getattr(ctx, "view_type", "") == "floor_plan"
+            )
             if ctx.is_arch_sheet:
                 # Never dump A-GEN proxy clutter (sleeves, ceilings, tiles, fans, AC units) onto arch floor plans
                 if ifc_cls == "IfcBuildingElementProxy" and not is_kitchen_counter:
                     continue
                 if ifc_cls == "IfcUnitaryEquipment":
                     continue
-                if not is_kitchen_counter and not ctx.includes_class(ifc_cls):
+                if not is_kitchen_counter and not force_custom and not ctx.includes_class(ifc_cls):
                     continue
             else:
                 if ctx.is_foundation_plan and ifc_cls == "IfcPile":
                     # User requested clean S-101 without pile locations
                     continue
-                if not ctx.includes_class(ifc_cls):
+                if not force_custom and not ctx.includes_class(ifc_cls):
                     continue
             role = "furniture" if is_kitchen_counter else layer_role_for_class(ifc_cls)
             lyr = ctx.layer_map.get(role, ctx.layer_map["proxy"])
