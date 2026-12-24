@@ -138,7 +138,7 @@ DEFAULT_DXF_STYLE: Dict[str, Any] = {
         "room_label_arch_template": "{name}\\P{level}{finishes}",
     },
     "layers": {
-        "grid_line": {"name": "A-GRID", "color": 8, "linetype": "CENTER", "lineweight": 18},
+        "grid_line": {"name": "A-GRID", "color": 9, "linetype": "CENTER", "lineweight": 18},
         "column_cut": {"name": "S-COLS", "color": 1, "linetype": "CONTINUOUS", "lineweight": 50},
         "wall_cut": {"name": "A-WALL", "color": 7, "linetype": "CONTINUOUS", "lineweight": 35},
         "elev_cut": {"name": "A-ELEV-CUT", "color": 7, "linetype": "CONTINUOUS", "lineweight": 35},
