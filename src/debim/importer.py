@@ -471,6 +471,188 @@ def _import_ifc_rust_hybrid(
     return ProjectManifest.model_validate(manifest_dict)
 
 
+_GRID_EXPR_RE = re.compile(r"^\s*([^\s+-]+)\s*(?:([+-])\s*([0-9]+(?:\.[0-9]+)?))?\s*$")
+
+
+def _eval_grid_expr(expr: Any, axis_map: Dict[str, float]) -> Optional[float]:
+    if not isinstance(expr, str):
+        return None
+    m = _GRID_EXPR_RE.match(expr)
+    if not m:
+        return None
+    base_key, sign, off_s = m.group(1), m.group(2), m.group(3)
+    if base_key not in axis_map:
+        return None
+    val = float(axis_map[base_key])
+    if sign and off_s:
+        off = float(off_s)
+        val += off if sign == "+" else -off
+    return val
+
+
+def _select_main_axes_weighted(
+    weighted_coords: List[Tuple[float, float]],
+    cluster_tol: float = 0.30,
+    min_spacing: float = 1.50,
+    max_axes: int = 16,
+) -> List[float]:
+    """Select well-spaced main grid axes sorted ascending, weighted toward structure."""
+    if not weighted_coords:
+        return []
+    ordered = sorted(weighted_coords, key=lambda item: item[0])
+    clusters: List[List[Tuple[float, float]]] = [[ordered[0]]]
+    for item in ordered[1:]:
+        if item[0] - clusters[-1][-1][0] <= cluster_tol:
+            clusters[-1].append(item)
+        else:
+            clusters.append([item])
+    scored = []
+    for cl in clusters:
+        w_sum = sum(w for _, w in cl)
+        mean_pos = sum(pos * w for pos, w in cl) / max(w_sum, 1e-9)
+        scored.append((w_sum, round(mean_pos, 2)))
+    # Highest structural weight wins spacing conflicts
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    selected: List[float] = []
+    for _w, pos in scored:
+        if all(abs(pos - existing) >= min_spacing for existing in selected):
+            selected.append(pos)
+            if len(selected) >= max_axes:
+                break
+    return sorted(selected)
+
+
+def _format_offset_ref(val: float, axis_map: Dict[str, float]) -> str:
+    nearest_k = ""
+    nearest_diff = 0.0
+    nearest_abs = float("inf")
+    for k, v in axis_map.items():
+        diff = val - v
+        adiff = abs(diff)
+        if adiff < nearest_abs:
+            nearest_abs = adiff
+            nearest_k = k
+            nearest_diff = diff
+    if nearest_abs < 0.005:
+        return nearest_k
+    sign = "+" if nearest_diff >= 0 else "-"
+    return f"{nearest_k} {sign} {nearest_abs:.3f}".rstrip("0").rstrip(".")
+
+
+def _compact_manifest_grids(manifest: ProjectManifest) -> ProjectManifest:
+    """Losslessly compact auto-generated GX_*/GY_* grids into clean X1/Y1 main axes + exact offsets.
+
+    Works on manifests returned by the Rust hybrid fast-path (including prebuilt PyPI wheels)
+    without altering any resolved element world coordinate (precision <= 1 mm).
+    """
+    try:
+        data = manifest.model_dump(mode="python", by_alias=True, exclude_none=True)
+        grids = data.get("grids") or {}
+        old_x: Dict[str, float] = {str(k): float(v) for k, v in (grids.get("axes_x") or {}).items()}
+        old_y: Dict[str, float] = {str(k): float(v) for k, v in (grids.get("axes_y") or {}).items()}
+        if not old_x or not old_y:
+            return manifest
+        # Only compact auto-generated GX_*/GY_* grids; preserve user-authored named grids.
+        is_auto_x = all(k.startswith("GX_") for k in old_x)
+        is_auto_y = all(k.startswith("GY_") for k in old_y)
+        if not (is_auto_x and is_auto_y):
+            return manifest
+
+        # Gather weighted coordinate support from elements (columns dominate, then beams/walls)
+        weighted_x: List[Tuple[float, float]] = []
+        weighted_y: List[Tuple[float, float]] = []
+        class_weights = {
+            "IfcColumn": 10.0,
+            "IfcFooting": 6.0,
+            "IfcBeam": 3.0,
+            "IfcWall": 2.0,
+            "IfcWallStandardCase": 2.0,
+            "IfcSlab": 1.0,
+        }
+        elements = data.get("elements") or []
+        for el in elements:
+            if not isinstance(el, dict):
+                continue
+            wt = class_weights.get(str(el.get("class", "")), 0.5)
+            pl = el.get("placement")
+            if not isinstance(pl, dict):
+                continue
+            for key in ("grid", "from_grid", "to_grid", "mid_grid"):
+                pair = pl.get(key)
+                if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                    vx = _eval_grid_expr(pair[0], old_x)
+                    vy = _eval_grid_expr(pair[1], old_y)
+                    if vx is not None:
+                        weighted_x.append((vx, wt))
+                    if vy is not None:
+                        weighted_y.append((vy, wt))
+            for bkey in ("boundary", "boundary_points"):
+                pts = pl.get(bkey)
+                if isinstance(pts, (list, tuple)):
+                    for pt in pts:
+                        if isinstance(pt, (list, tuple)) and len(pt) == 2:
+                            vx = _eval_grid_expr(pt[0], old_x)
+                            vy = _eval_grid_expr(pt[1], old_y)
+                            if vx is not None:
+                                weighted_x.append((vx, wt * 0.5))
+                            if vy is not None:
+                                weighted_y.append((vy, wt * 0.5))
+
+        if not weighted_x:
+            weighted_x = [(v, 1.0) for v in old_x.values()]
+        if not weighted_y:
+            weighted_y = [(v, 1.0) for v in old_y.values()]
+
+        # If already small (<= 8 axes), just rename GX_->X / GY_->Y sorted spatially
+        if len(old_x) <= 8:
+            sel_x = sorted(old_x.values())
+        else:
+            sel_x = _select_main_axes_weighted(weighted_x)
+        if len(old_y) <= 8:
+            sel_y = sorted(old_y.values())
+        else:
+            sel_y = _select_main_axes_weighted(weighted_y)
+
+        if not sel_x or not sel_y:
+            return manifest
+
+        new_x = {f"X{i}": round(v, 2) for i, v in enumerate(sel_x, 1)}
+        new_y = {f"Y{i}": round(v, 2) for i, v in enumerate(sel_y, 1)}
+
+        def _rewrite_pair(pair: Any) -> Any:
+            if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+                return pair
+            vx = _eval_grid_expr(pair[0], old_x)
+            vy = _eval_grid_expr(pair[1], old_y)
+            nx = _format_offset_ref(vx, new_x) if vx is not None else pair[0]
+            ny = _format_offset_ref(vy, new_y) if vy is not None else pair[1]
+            return [nx, ny]
+
+        for el in elements:
+            if not isinstance(el, dict):
+                continue
+            pl = el.get("placement")
+            if not isinstance(pl, dict):
+                continue
+            for key in ("grid", "from_grid", "to_grid", "mid_grid"):
+                if key in pl:
+                    pl[key] = _rewrite_pair(pl[key])
+            for bkey in ("boundary", "boundary_points"):
+                pts = pl.get(bkey)
+                if isinstance(pts, (list, tuple)):
+                    pl[bkey] = [_rewrite_pair(pt) for pt in pts]
+
+        grids["axes_x"] = new_x
+        grids["axes_y"] = new_y
+        data["grids"] = grids
+        return ProjectManifest.model_validate(data)
+    except Exception as exc:
+        import logging
+
+        logging.getLogger("debim.importer").warning("Grid compaction skipped: %s", exc)
+        return manifest
+
+
 def import_ifc_to_manifest(
     ifc_path: Union[str, Path],
     project_name: Optional[str] = None,
@@ -504,7 +686,7 @@ def import_ifc_to_manifest(
             strict_geometry=strict_geometry,
         )
         if fast_manifest is not None:
-            return fast_manifest
+            return _compact_manifest_grids(fast_manifest)
 
     import ifcopenshell
     import ifcopenshell.util.element

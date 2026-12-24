@@ -4141,8 +4141,8 @@ class SpatialResolver:
                     z = float(pt.z) if pt.z is not None else (z_base + pt.offset_z)
                 elif pt.grid:
                     gx, gy = pt.grid
-                    x = self.axes_x[gx] + pt.offset_x
-                    y = self.axes_y[gy] + pt.offset_y
+                    x = self._resolve_grid_coord(gx, is_x=True) + pt.offset_x
+                    y = self._resolve_grid_coord(gy, is_x=False) + pt.offset_y
                     z = z_base + pt.offset_z
                 else:
                     x, y, z = (0.0, 0.0, z_base + pt.offset_z)
@@ -4152,8 +4152,16 @@ class SpatialResolver:
             gx2, gy2 = railing.placement.to_grid or ("1", "A")
             fo = railing.placement.from_offset
             to = railing.placement.to_offset
-            p1 = (self.axes_x[gx1] + fo[0], self.axes_y[gy1] + fo[1], z_base + fo[2])
-            p2 = (self.axes_x[gx2] + to[0], self.axes_y[gy2] + to[1], z_base + to[2])
+            p1 = (
+                self._resolve_grid_coord(gx1, is_x=True) + fo[0],
+                self._resolve_grid_coord(gy1, is_x=False) + fo[1],
+                z_base + fo[2],
+            )
+            p2 = (
+                self._resolve_grid_coord(gx2, is_x=True) + to[0],
+                self._resolve_grid_coord(gy2, is_x=False) + to[1],
+                z_base + to[2],
+            )
             waypoints = [p1, p2]
 
         rh = railing.height
