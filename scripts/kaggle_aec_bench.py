@@ -30,9 +30,9 @@ Usage examples:
   python scripts/kaggle_aec_bench.py \
       --dataset-dir /kaggle/input/debim-qto-anti-hallucination-benchmark \
       --output-dir /kaggle/working/aec_bench \
-      --run-id gemini_25_flash \
+      --run-id gemini_35_flash_lite \
       --generator-provider gemini \
-      --generator-model gemini-2.5-flash \
+      --generator-model gemini-3.5-flash-lite \
       --cadcraft-bin /tmp/cadcraft/cadcraft-cli \
       --limit 10
 """
@@ -1133,7 +1133,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--predictions-jsonl", default=None, help="JSONL with {case_id, debim_yaml|response}.")
     p.add_argument("--use-reference-debim", action="store_true", help="Fallback to reference_debim column if present.")
     p.add_argument("--generator-provider", choices=["none", "gemini"], default="none", help="Optional LLM generator.")
-    p.add_argument("--generator-model", default="gemini-2.5-flash", help="Model ID for --generator-provider gemini.")
+    p.add_argument("--generator-model", default="gemini-3.5-flash-lite", help="Model ID for --generator-provider gemini.")
     p.add_argument("--decision-model", default="gemini-decision-2", help="Decisions API model for Layer 4.")
     p.add_argument("--style", default=None, help="Path to dxf_style_v2.yaml.")
     p.add_argument("--sheets", default=None, help="Comma-separated sheet IDs (default: auto-select per model).")
