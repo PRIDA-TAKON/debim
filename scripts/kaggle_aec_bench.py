@@ -394,9 +394,50 @@ def load_benchmark_cases(dataset_path: Path, limit: int = 0) -> Tuple[List[Dict[
 
         normalized: List[Dict[str, Any]] = []
         for idx, rec in enumerate(rows, 1):
-            norm = _normalize_case_record(rec, idx)
-            if norm is not None:
-                normalized.append(norm)
+            p_th = str(rec.get("prompt_th") or "").strip()
+            p_en = str(rec.get("prompt_en") or "").strip()
+            if p_th and p_en:
+                base_id = str(
+                    rec.get("case_id")
+                    or rec.get("id")
+                    or rec.get("scenario_id")
+                    or rec.get("task_id")
+                    or f"CASE_{idx:03d}"
+                ).strip()
+                gt_shared: Dict[str, float] = {}
+                for nested_key in ("ground_truth", "expected_qto", "expected", "qto_ground_truth", "gt_qto", "answers"):
+                    if nested_key in rec and rec[nested_key]:
+                        gt_shared.update(_normalize_gt_dict(rec[nested_key]))
+                gt_shared.update(_normalize_gt_dict(rec))
+                category = str(rec.get("category") or rec.get("type") or rec.get("domain") or "general").strip()
+                difficulty = str(rec.get("difficulty") or rec.get("tier") or rec.get("complexity") or "").strip()
+                ref_debim = str(rec.get("reference_debim") or rec.get("debim_yaml") or "").strip()
+                normalized.append(
+                    {
+                        "case_id": f"{base_id}_th",
+                        "prompt": p_th,
+                        "lang": "th",
+                        "category": category,
+                        "difficulty": difficulty,
+                        "ground_truth": dict(gt_shared),
+                        "reference_debim": ref_debim,
+                    }
+                )
+                normalized.append(
+                    {
+                        "case_id": f"{base_id}_en",
+                        "prompt": p_en,
+                        "lang": "en",
+                        "category": category,
+                        "difficulty": difficulty,
+                        "ground_truth": dict(gt_shared),
+                        "reference_debim": ref_debim,
+                    }
+                )
+            else:
+                norm = _normalize_case_record(rec, idx)
+                if norm is not None:
+                    normalized.append(norm)
 
         if normalized:
             if limit > 0:

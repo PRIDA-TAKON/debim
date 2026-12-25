@@ -123,6 +123,19 @@ def test_load_benchmark_cases_jsonl_and_csv(tmp_path: Path):
         "total_rebar_kg": 120.0,
     }
 
+    # Bilingual CSV with both prompt_th and prompt_en expands into 2 cases per row
+    bi_dir = tmp_path / "bi_ds"
+    bi_dir.mkdir()
+    bi_path = bi_dir / "building_qto_benchmark_100_bilingual.csv"
+    with open(bi_path, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["id", "type", "ground_truth_m3", "prompt_th", "prompt_en"])
+        w.writeheader()
+        w.writerow({"id": "1", "type": "House", "ground_truth_m3": "7.81", "prompt_th": "โจทย์ไทย", "prompt_en": "English prompt"})
+    cases_bi, _ = bench.load_benchmark_cases(bi_dir)
+    assert len(cases_bi) == 2
+    assert [(c["case_id"], c["lang"]) for c in cases_bi] == [("1_th", "th"), ("1_en", "en")]
+    assert cases_bi[0]["ground_truth"] == cases_bi[1]["ground_truth"] == {"total_concrete_m3": 7.81}
+
 
 def test_smoke_run_layers_1_to_3_on_house_fixture(tmp_path: Path):
     house_path = REPO_ROOT / "house.debim"
