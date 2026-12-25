@@ -1,0 +1,17 @@
+{
+  "id": "pridatakon/debim-aec-bench-qwen25-coder-14b",
+  "title": "deBIM-AEC-Bench Qwen2.5-Coder-14B",
+  "code_file": "02_qwen25_coder_14b_bilingual_200.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "pridatakon/debim-qto-anti-hallucination-benchmark"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
