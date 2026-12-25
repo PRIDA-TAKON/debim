@@ -1,0 +1,17 @@
+{
+  "id": "pridatakon/debim-aec-bench-text-to-dxf",
+  "title": "deBIM-AEC-Bench Text-to-Construction-DXF",
+  "code_file": "00_debim_aec_bench_runner.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "pridatakon/debim-qto-anti-hallucination-benchmark"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
