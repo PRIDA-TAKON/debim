@@ -1,5 +1,5 @@
 {
-  "id": "pridatakon/debim-aec-bench-qwen25-coder-14b",
+  "id": "pridatakon/debim-aec-bench-qwen2-5-coder-14b",
   "title": "deBIM-AEC-Bench Qwen2.5-Coder-14B",
   "code_file": "02_qwen25_coder_14b_bilingual_200.ipynb",
   "language": "python",
