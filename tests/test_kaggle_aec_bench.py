@@ -57,6 +57,16 @@ def test_compare_qto_tolerance_and_mape():
     assert res["score_l2"] == pytest.approx(2 / 3, abs=1e-3)
     assert res["mape_pct"] == pytest.approx((1.0 + 10.0 + 1.0) / 3.0, abs=0.05)
 
+    # Also support nested `quantities.*` schema returned by debim qto CLI on Linux/Kaggle
+    nested_res = bench.compare_qto(
+        {"total_concrete_m3": 7.81},
+        {"status": "ok", "quantities": {"concrete_volume_m3": 7.8075}},
+        rel_tol=0.02,
+    )
+    assert nested_res["pass_l2"] is True
+    assert nested_res["score_l2"] == 1.0
+    assert nested_res["pred_subset"]["total_concrete_m3"] == 7.8075
+
 
 def test_compute_composite_score_with_and_without_l4():
     assert bench.compute_composite_score(1.0, 1.0, 1.0, 1.0) == 100.0

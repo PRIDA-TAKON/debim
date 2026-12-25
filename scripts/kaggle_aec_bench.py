@@ -406,6 +406,15 @@ def load_benchmark_cases(dataset_path: Path, limit: int = 0) -> Tuple[List[Dict[
     return [], None
 
 
+NESTED_QTO_FALLBACKS: Dict[str, Tuple[str, ...]] = {
+    "total_concrete_m3": ("concrete_volume_m3", "concrete_m3"),
+    "total_formwork_m2": ("formwork_area_m2", "formwork_m2"),
+    "total_rebar_kg": ("rebar_weight_kg", "rebar_kg"),
+    "total_steel_kg": ("structural_steel_weight_kg", "steel_kg"),
+    "total_roof_area_m2": ("roof_covering_area_m2", "roof_area_m2"),
+}
+
+
 def compare_qto(
     gt: Dict[str, float],
     pred_qto: Dict[str, Any],
@@ -428,9 +437,17 @@ def compare_qto(
     pred_subset: Dict[str, float] = {}
     passed = 0
     ape_list: List[float] = []
+    nested_q = pred_qto.get("quantities") if isinstance(pred_qto, dict) and isinstance(pred_qto.get("quantities"), dict) else {}
 
     for key, gt_val in gt.items():
-        raw_pred = pred_qto.get(key, 0.0) if isinstance(pred_qto, dict) else 0.0
+        raw_pred = pred_qto.get(key) if isinstance(pred_qto, dict) else None
+        if raw_pred is None and nested_q:
+            for alt_key in NESTED_QTO_FALLBACKS.get(key, (key,)):
+                if alt_key in nested_q and nested_q[alt_key] is not None:
+                    raw_pred = nested_q[alt_key]
+                    break
+        if raw_pred is None:
+            raw_pred = 0.0
         try:
             pred_val = float(raw_pred or 0.0)
         except (TypeError, ValueError):
