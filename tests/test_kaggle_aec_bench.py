@@ -103,13 +103,13 @@ def test_load_benchmark_cases_jsonl_and_csv(tmp_path: Path):
     csv_dir.mkdir()
     csv_path = csv_dir / "benchmark_cases.csv"
     with open(csv_path, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["id", "prompt", "gt_concrete_m3", "gt_rebar_kg"])
+        w = csv.DictWriter(f, fieldnames=["id", "prompt", "ground_truth_m3", "gt_rebar_kg"])
         w.writeheader()
-        w.writerow({"id": "C1", "prompt": "Test beam", "gt_concrete_m3": "1.2", "gt_rebar_kg": "120"})
+        w.writerow({"id": "C1", "prompt": "Test beam", "ground_truth_m3": "7.81", "gt_rebar_kg": "120"})
     cases_csv, _ = bench.load_benchmark_cases(csv_dir)
     assert len(cases_csv) == 1
     assert cases_csv[0]["ground_truth"] == {
-        "total_concrete_m3": 1.2,
+        "total_concrete_m3": 7.81,
         "total_rebar_kg": 120.0,
     }
 

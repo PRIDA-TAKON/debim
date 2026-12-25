@@ -107,6 +107,8 @@ QTO_KEY_ALIASES: Dict[str, str] = {
     "concrete": "total_concrete_m3",
     "gt_concrete_m3": "total_concrete_m3",
     "expected_concrete_m3": "total_concrete_m3",
+    "ground_truth_m3": "total_concrete_m3",
+    "total_m3": "total_concrete_m3",
     "formwork_m2": "total_formwork_m2",
     "formwork": "total_formwork_m2",
     "gt_formwork_m2": "total_formwork_m2",
@@ -563,14 +565,49 @@ def _generate_debim_with_gemini(
     client: Any,
     schema_hint: str,
 ) -> str:
+    few_shot_example = """schema: "IFC4-Minimal"
+project:
+  id: "PRJ-01"
+  name: "Single Storey House"
+  units: { length: "METER", area: "SQUARE_METER", volume: "CUBIC_METER" }
+spatial_structure:
+  storeys:
+    - { id: "L1", name: "Ground Floor", elevation: 0.0, height: 3.0 }
+grids:
+  axes_x: { "1": 0.0, "2": 3.0, "3": 6.0 }
+  axes_y: { "A": 0.0, "B": 3.0, "C": 6.0 }
+materials:
+  - { id: "CONC_240", name: "Concrete 240 ksc", category: "concrete" }
+elements:
+  - class: IfcColumn
+    tag: "C1"
+    material: "CONC_240"
+    profile: { shape: BOX, width: 0.25, depth: 0.25 }
+    placement: { grid: ["1", "A"], base_storey: "L1", top_storey: "L1" }
+  - class: IfcBeam
+    tag: "B1"
+    material: "CONC_240"
+    profile: { shape: BOX, width: 0.20, depth: 0.40 }
+    placement: { from_grid: ["1", "A"], to_grid: ["2", "A"], storey: "L1", elevation_offset: 0.0 }
+  - class: IfcSlab
+    tag: "S1"
+    material: "CONC_240"
+    thickness: 0.10
+    placement: { boundary: [["1", "A"], ["3", "A"], ["3", "C"], ["1", "C"]], storey: "L1" }
+"""
     system_prompt = (
-        "You are an expert BIM engineer authoring declarative `.debim` YAML manifests.\n"
+        "You are an expert BIM engineer authoring valid `.debim` YAML manifests.\n"
         "Output ONLY a single valid `.debim` YAML manifest inside a ```yaml block.\n"
-        "Rules:\n"
-        "- Follow valid buildingSMART IFC4 entity classes (IfcFooting, IfcColumn, IfcBeam, IfcWall, IfcSlab, IfcDoor, IfcWindow, IfcRoof, IfcSpace).\n"
-        "- Ensure every structural element has valid ground/load-path support (no floating elements).\n"
-        "- Match exact dimensions, counts, elevations, and materials stated in the prompt.\n"
-        f"\nCompact schema reference:\n{schema_hint[:6000]}"
+        "CRITICAL field names (do NOT invent `type:`, `id:`, `geometry:`, `axis_x:` on elements):\n"
+        "- Every item in `elements:` MUST have `class:`, `tag:`, `material:`, and `placement:`.\n"
+        "- `IfcColumn`: `profile: {shape: BOX, width: <m>, depth: <m>}`, `placement: {grid: [\"X\", \"Y\"], base_storey: \"L1\", top_storey: \"L1\"}`.\n"
+        "- `IfcBeam`: `profile: {shape: BOX, width: <m>, depth: <m>}`, `placement: {from_grid: [\"X1\", \"Y1\"], to_grid: [\"X2\", \"Y2\"], storey: \"L1\"}`.\n"
+        "- `IfcWall`: `height: <m>`, `thickness: <m>`, `placement: {from_grid: [\"X1\", \"Y1\"], to_grid: [\"X2\", \"Y2\"], storey: \"L1\"}`.\n"
+        "- `IfcSlab`: `thickness: <m>`, `placement: {boundary: [[\"X1\",\"Y1\"], ...], storey: \"L1\"}` (CCW polygon).\n"
+        "- Include ONLY the structural elements described in the prompt so `debim qto` matches exact ground truth.\n"
+        "- Grid keys in `axes_x` / `axes_y` MUST be strings quoted like \"1\", \"2\", \"A\", \"B\".\n"
+        f"\nValid minimal example:\n```yaml\n{few_shot_example}```\n"
+        f"\nCompact schema reference:\n{schema_hint[:4000]}"
     )
     resp = client.models.generate_content(
         model=model_name,
