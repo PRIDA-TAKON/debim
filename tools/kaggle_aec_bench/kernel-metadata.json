@@ -1,5 +1,5 @@
 {
-  "id": "pridatakon/debim-aec-bench-text-to-dxf",
+  "id": "pridatakon/debim-aec-bench-text-to-construction-dxf",
   "title": "deBIM-AEC-Bench Text-to-Construction-DXF",
   "code_file": "00_debim_aec_bench_runner.ipynb",
   "language": "python",
