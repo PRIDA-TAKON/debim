@@ -590,6 +590,17 @@ Empirically evaluating whether LLMs and Small Language Models (SLMs) hallucinate
 
 📦 **Kaggle Public Benchmark Dataset:** [debim-qto-anti-hallucination-benchmark](https://www.kaggle.com/datasets/pridatakon/debim-qto-anti-hallucination-benchmark)
 
+#### 🏗️ deBIM-AEC-Bench: 4-Layer Text-to-Construction-DXF Benchmark (200 Bilingual Cases, 1,134 Sheets)
+
+Extending the 100 QTO scenarios into **100 TH + 100 EN = 200 paired cases** evaluated end-to-end across 4 layers (`validate`+`physics`, `qto` vs ground truth ≤2% tol, DXF + `verify_dxf.py --strict-layers`, Linux `cadcraft-cli` PNG + `gemini-decision-2` Decisions API) on [Kaggle](https://www.kaggle.com/code/pridatakon/debim-aec-bench-text-to-construction-dxf):
+
+| Model | Overall Score | L1 (Schema+Physics) | L2 (QTO ≤2% / MAPE) | L3 (DXF Strict) | L4 (`gemini-decision-2`) | All 4 Pass | TH vs EN (L4 / MAPE) |
+|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---|
+| **`gemini-3.5-flash-lite`** | **82.33 / 100** | **94.0%** | **83.0%** (`10.93%`) | **94.5%** (`0` L0 / `0` audit) | **37.5%** (`427/1,134` PASS) | **31.0%** | TH `62%` / `19.89%` · EN `13%` / `1.27%` |
+
+- **By Category (`n=40` each):** `Single-Storey House` **`91.43`** (L2 `100%`, MAPE `0.00%`) · `Small Office Building` **`85.13`** · `Garage with Workshop` **`84.59`** · `Warehouse Facility` **`82.28`** · `Two-Storey House` **`68.21`** (L2 `42.5%`, MAPE `53.95%`).
+- **Details & Runner:** [`tools/kaggle_aec_bench/README.md`](tools/kaggle_aec_bench/README.md) · [`scripts/kaggle_aec_bench.py`](scripts/kaggle_aec_bench.py).
+
 ---
 
 ### 4. 📐 3-Way Mesh Parity & Embedded IFC QTO Benchmark (378 Real-World & Adversarial IFCs)

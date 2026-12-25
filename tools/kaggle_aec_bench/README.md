@@ -13,6 +13,33 @@ Extends [`pridatakon/debim-qto-anti-hallucination-benchmark`](https://www.kaggle
 
 *(If Layer 4 is skipped via `--skip-layer4`, composite score weights renormalize across L1–L3.)*
 
+## Verified Benchmark Results (`gemini-3.5-flash-lite` + `gemini-decision-2`, `n = 200`)
+
+Evaluated across `building_qto_benchmark_100_bilingual.csv` (**100 TH + 100 EN = 200 paired cases**, **`1,134` DXF/PNG sheets**, `0` Layer `"0"` violations, `0` audit errors, ~67 min on Kaggle):
+
+| Metric | Overall (`n=200`) | TH (`n=100`) | EN (`n=100`) |
+|---|---:|---:|---:|
+| **`mean_aec_bench_score`** | **`82.33 / 100`** | **82.64** | 82.01 |
+| `has_debim_rate` | **94.5%** | **98.0%** | 91.0% |
+| **L1** (`validate` + `physics`) | **94.0%** | **97.0%** | 91.0% |
+| **L2** (`qto` ≤ 2% tol) | **83.0%** | 78.0% | **88.0%** |
+| **L2** `mean_qto_mape_pct` | 10.93% | 19.89% | **1.27%** |
+| **L3** (DXF + `--strict-layers`) | **94.5%** | **98.0%** | 91.0% |
+| **L4** (`gemini-decision-2` ≥50% PASS) | **37.5%** | **62.0%** | 13.0% |
+| **`all_4_layers_pass_rate`** | **31.0%** | **49.0%** | 13.0% |
+
+**Decisions API Verdicts (`1,134` sheets, 100% PNG rendered OK):** `PASS: 427 (37.7%)` · `MINOR_FIX: 309 (27.2%)` · `FAIL: 389 (34.3%)` · `MAJOR_FIX: 9 (0.8%)`
+
+### Breakdown by Building Category (40 cases each: 20 TH + 20 EN)
+
+| Category | Score | L1 | L2 (MAPE) | L3 | L4 | All 4 |
+|---|---:|---:|---:|---:|---:|---:|
+| **Single-Storey House** | **91.43** | 100.0% | **100.0% (0.00%)** | 100.0% | 32.5% | 32.5% |
+| **Small Office Building** | **85.13** | 95.0% | 90.0% (0.37%) | 95.0% | 40.0% | 40.0% |
+| **Garage with Workshop** | **84.59** | 92.5% | 92.5% (0.01%) | 92.5% | 35.0% | 35.0% |
+| **Warehouse Facility** | **82.28** | 90.0% | 90.0% (0.01%) | 90.0% | 42.5% | 42.5% |
+| **Two-Storey House** | **68.21** | 92.5% | **42.5% (53.95%)** | 95.0% | 37.5% | 5.0% |
+
 ## Files
 - [`scripts/kaggle_aec_bench.py`](../../scripts/kaggle_aec_bench.py) — Standalone 4-layer CLI runner
 - [`00_debim_aec_bench_runner.ipynb`](00_debim_aec_bench_runner.ipynb) — Turnkey Kaggle notebook (auto-installs Rust `_core`, Linux `cadcraft-cli`, and `google-genai>=3.2.0`)
