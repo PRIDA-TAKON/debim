@@ -667,12 +667,26 @@ elements:
         f"\nValid minimal example:\n```yaml\n{few_shot_example}```\n"
         f"\nCompact schema reference:\n{schema_hint[:4000]}"
     )
-    resp = client.models.generate_content(
-        model=model_name,
-        contents=f"{system_prompt}\n\nConstruction Scenario:\n{prompt}",
-    )
-    text = getattr(resp, "text", "") or ""
-    return extract_debim_yaml(text)
+    last_exc: Optional[Exception] = None
+    for attempt in range(4):
+        try:
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=f"{system_prompt}\n\nConstruction Scenario:\n{prompt}",
+            )
+            text = getattr(resp, "text", "") or ""
+            return extract_debim_yaml(text)
+        except Exception as exc:
+            last_exc = exc
+            msg = str(exc)
+            retryable = any(code in msg for code in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "500", "408", "Timeout", "timed out"))
+            if not retryable or attempt >= 3:
+                raise
+            sleep_sec = min(30.0, 3.0 * (2 ** attempt))
+            logger.warning("Generator API retry %d/3 after %.1fs: %s", attempt + 1, sleep_sec, msg[:120])
+            time.sleep(sleep_sec)
+    assert last_exc is not None
+    raise last_exc
 
 
 # ---------------------------------------------------------------------------
