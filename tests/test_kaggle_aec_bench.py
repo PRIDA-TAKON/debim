@@ -184,3 +184,47 @@ def test_smoke_run_layers_1_to_3_on_house_fixture(tmp_path: Path):
     assert summary["sheets_audit_errors"] == 0
     assert (out_dir / "runs" / "smoke_test" / "cases_eval.csv").exists()
     assert (out_dir / "runs" / "smoke_test" / "sheets_eval.csv").exists()
+    assert summary["meta"]["generator_model"] is None
+    assert summary["meta"]["l4_workers"] == 4
+
+
+def test_generator_model_explicit_and_l4_workers_flag(tmp_path: Path):
+    house_path = REPO_ROOT / "house.debim"
+    if not house_path.exists():
+        pytest.skip("house.debim fixture not found")
+
+    ds_path = tmp_path / "cases.jsonl"
+    ds_path.write_text(
+        json.dumps(
+            {
+                "case_id": "META_1",
+                "prompt": "4-column single-bay slab",
+                "lang": "en",
+                "ground_truth": {"total_concrete_m3": 4.6375},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    preds_dir = tmp_path / "preds"
+    preds_dir.mkdir()
+    (preds_dir / "META_1.debim").write_text(house_path.read_text(encoding="utf-8"), encoding="utf-8")
+
+    out_dir = tmp_path / "out"
+    args = bench.parse_args(
+        [
+            "--dataset-dir", str(ds_path),
+            "--predictions-dir", str(preds_dir),
+            "--output-dir", str(out_dir),
+            "--run-id", "meta_test",
+            "--generator-provider", "none",
+            "--generator-model", "google/gemma-4-26b-a4b",
+            "--l4-workers", "6",
+            "--sheets", "A-101",
+            "--skip-layer4",
+        ]
+    )
+    summary = bench.run_benchmark(args)
+    assert summary["meta"]["generator_model"] == "google/gemma-4-26b-a4b"
+    assert summary["meta"]["l4_workers"] == 6
+

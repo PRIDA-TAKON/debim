@@ -51,6 +51,7 @@ import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -810,6 +811,12 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
     matrix = load_sheet_matrix()
     fixed_sheets = [s.strip() for s in args.sheets.split(",") if s.strip()] if args.sheets else []
 
+    effective_generator_model = (
+        args.generator_model
+        if args.generator_model is not None
+        else ("gemini-3.5-flash-lite" if args.generator_provider == "gemini" else None)
+    )
+
     gen_client = None
     schema_hint = ""
     if args.generator_provider == "gemini":
@@ -911,7 +918,7 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
             if not yaml_text and gen_client is not None:
                 try:
                     yaml_text = _generate_debim_with_gemini(
-                        case["prompt"], args.generator_model, gen_client, schema_hint
+                        case["prompt"], effective_generator_model or "gemini-3.5-flash-lite", gen_client, schema_hint
                     )
                 except Exception as exc:
                     crow["error"] = f"gen: {exc}"[:300]
@@ -988,7 +995,14 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
             case_sheet_rows: List[Dict[str, Any]] = []
 
             try:
-                manifest_raw = yaml.safe_load(yaml_text) or {}
+                manifest_raw: Any = {}
+                try:
+                    manifest_raw = yaml.safe_load(yaml_text) or {}
+                except yaml.YAMLError as yexc:
+                    f_errors.write(
+                        json.dumps({"case_id": cid, "stage": "yaml_safe_load_warn", "error": str(yexc)[:500]}) + "\n"
+                    )
+                    manifest_raw = {}
                 stats = _collect_manifest_stats(manifest_raw) if isinstance(manifest_raw, dict) else {}
                 expected_tags = set(stats.get("expected_tags", []))
                 target_sheets = fixed_sheets or _auto_select_sheets_for_model(stats, matrix) or ["A-101"]
@@ -996,6 +1010,7 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
                 dxf_dir.mkdir(parents=True, exist_ok=True)
                 dxf_errors = 0
 
+                exported_sheets: List[Dict[str, Any]] = []
                 for sid in target_sheets:
                     spec = matrix.get(sid, {})
                     discipline = str(spec.get("discipline", ""))
@@ -1025,23 +1040,6 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
                     crow["l3_audit_errors"] += audit_err
                     verify_passed = bool(vrep.get("passed", False)) and layer_zero == 0 and audit_err == 0
 
-                    # -------------------------------------------------------
-                    # Layer 4: Render PNG (cadcraft-cli) + gemini-decision-2
-                    # -------------------------------------------------------
-                    render_status = "skipped"
-                    png_w, png_h = 0, 0
-                    if cadcraft_bin:
-                        ok_r, err_r = _render_dxf_with_cadcraft(
-                            cadcraft_bin, sheet_dxf, sheet_png, args.png_width, args.png_height, timeout_sec=args.render_timeout
-                        )
-                        if ok_r:
-                            render_status = "ok"
-                            crow["l4_png_rendered"] += 1
-                            png_w, png_h = _safe_png_dimensions(sheet_png)
-                        else:
-                            render_status = "failed"
-                            f_errors.write(json.dumps({"case_id": cid, "sheet_id": sid, "stage": "cadcraft_render", "error": err_r}) + "\n")
-
                     srow: Dict[str, Any] = {
                         "case_id": cid,
                         "run_id": run_id,
@@ -1053,9 +1051,9 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
                         "layer_zero_count": layer_zero,
                         "audit_error_count": audit_err,
                         "verify_passed": verify_passed,
-                        "render_status": render_status,
-                        "png_width": png_w,
-                        "png_height": png_h,
+                        "render_status": "skipped",
+                        "png_width": 0,
+                        "png_height": 0,
                         "evaluator_model": args.decision_model if dec_client else "",
                         "latency_ms": "",
                         "input_tokens": "",
@@ -1077,32 +1075,70 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
                         "p_empty_sheet": "",
                         "p_too_small": "",
                         "dxf_path": str(sheet_dxf.relative_to(run_dir)).replace("\\", "/"),
-                        "png_path": str(sheet_png.relative_to(run_dir)).replace("\\", "/") if render_status == "ok" else "",
+                        "png_path": "",
                     }
+                    exported_sheets.append(
+                        {
+                            "sid": sid,
+                            "discipline": discipline,
+                            "sheet_dxf": sheet_dxf,
+                            "sheet_png": sheet_png,
+                            "srow": srow,
+                            "vrep": vrep,
+                        }
+                    )
 
-                    if dec_client is not None and render_status == "ok":
+                # -----------------------------------------------------------
+                # Layer 4: Render PNG (cadcraft-cli) + gemini-decision-2 (parallel)
+                # -----------------------------------------------------------
+                def _run_l4_for_sheet(item: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict[str, Any]], bool, bool]:
+                    sid_ = item["sid"]
+                    disc_ = item["discipline"]
+                    dxf_p = item["sheet_dxf"]
+                    png_p = item["sheet_png"]
+                    sr = item["srow"]
+                    errs: List[Dict[str, Any]] = []
+                    rendered_ok = False
+                    decided_ok = False
+
+                    if cadcraft_bin:
+                        ok_r, err_r = _render_dxf_with_cadcraft(
+                            cadcraft_bin, dxf_p, png_p, args.png_width, args.png_height, timeout_sec=args.render_timeout
+                        )
+                        if ok_r:
+                            sr["render_status"] = "ok"
+                            rendered_ok = True
+                            pw, ph = _safe_png_dimensions(png_p)
+                            sr["png_width"] = pw
+                            sr["png_height"] = ph
+                            sr["png_path"] = str(png_p.relative_to(run_dir)).replace("\\", "/")
+                        else:
+                            sr["render_status"] = "failed"
+                            errs.append({"case_id": cid, "sheet_id": sid_, "stage": "cadcraft_render", "error": err_r})
+
+                    if dec_client is not None and sr["render_status"] == "ok":
                         meta_text = (
                             f"Inspect this rendered 2D CAD construction drawing sheet generated from a text prompt.\n"
-                            f"case_id={cid}, lang={case['lang']}, sheet_id={sid}, discipline={discipline}."
+                            f"case_id={cid}, lang={case['lang']}, sheet_id={sid_}, discipline={disc_}."
                         )
                         td0 = time.perf_counter()
                         try:
-                            img_part = _make_image_part(sheet_png, resolution=args.resolution)
+                            img_part = _make_image_part(png_p, resolution=args.resolution)
                             resp = _call_decisions_with_retry(
                                 dec_client,
                                 args.decision_model,
                                 [{"type": "text", "text": meta_text}, img_part],
                                 rubric_questions,
                             )
-                            srow["latency_ms"] = round((time.perf_counter() - td0) * 1000.0, 2)
-                            srow["input_tokens"] = _extract_input_tokens(resp)
+                            sr["latency_ms"] = round((time.perf_counter() - td0) * 1000.0, 2)
+                            sr["input_tokens"] = _extract_input_tokens(resp)
                             answers = getattr(resp, "answers", None) or {}
                             fit, fit_c = _extract_score(answers.get("fit_framing"))
                             leg, leg_c = _extract_score(answers.get("legibility"))
                             linew, linew_c = _extract_score(answers.get("lineweight_symbols"))
                             comp, comp_c = _extract_score(answers.get("completeness"))
                             verdict, verdict_c, _ = _extract_choice(answers.get("overall_verdict"))
-                            srow.update(
+                            sr.update(
                                 {
                                     "fit_framing": fit,
                                     "fit_framing_conf": fit_c,
@@ -1123,14 +1159,30 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
                                     "p_too_small": _extract_noul(answers.get("p_too_small")),
                                 }
                             )
-                            crow["l4_decisions_count"] += 1
+                            decided_ok = True
                         except Exception as exc:
-                            f_errors.write(json.dumps({"case_id": cid, "sheet_id": sid, "stage": "decisions_api", "error": str(exc)[:500]}) + "\n")
+                            errs.append({"case_id": cid, "sheet_id": sid_, "stage": "decisions_api", "error": str(exc)[:500]})
 
-                    case_sheet_rows.append(srow)
-                    sheet_rows.append(srow)
-                    sheets_writer.writerow(srow)
-                    sheet_reports.append({"sheet_id": sid, "verify": vrep})
+                    return item, errs, rendered_ok, decided_ok
+
+                l4_workers = max(1, int(getattr(args, "l4_workers", 1) or 1))
+                if exported_sheets and (cadcraft_bin or dec_client is not None) and l4_workers > 1:
+                    with ThreadPoolExecutor(max_workers=min(l4_workers, len(exported_sheets))) as pool:
+                        l4_results = list(pool.map(_run_l4_for_sheet, exported_sheets))
+                else:
+                    l4_results = [_run_l4_for_sheet(item) for item in exported_sheets]
+
+                for item, errs, rendered_ok, decided_ok in l4_results:
+                    if rendered_ok:
+                        crow["l4_png_rendered"] += 1
+                    if decided_ok:
+                        crow["l4_decisions_count"] += 1
+                    for err_obj in errs:
+                        f_errors.write(json.dumps(err_obj) + "\n")
+                    case_sheet_rows.append(item["srow"])
+                    sheet_rows.append(item["srow"])
+                    sheets_writer.writerow(item["srow"])
+                    sheet_reports.append({"sheet_id": item["sid"], "verify": item["vrep"]})
 
                 crow["l3_sheets_generated"] = len(case_sheet_rows)
                 if expected_tags:
@@ -1221,9 +1273,10 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
             "total_cases": len(cases),
             "qto_tol": args.qto_tol,
             "generator_provider": args.generator_provider,
-            "generator_model": args.generator_model,
+            "generator_model": effective_generator_model,
             "decision_model": args.decision_model if dec_client else None,
             "cadcraft_bin": cadcraft_bin,
+            "l4_workers": max(1, int(getattr(args, "l4_workers", 1) or 1)),
         },
     )
     summary_json.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1242,7 +1295,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--predictions-jsonl", default=None, help="JSONL with {case_id, debim_yaml|response}.")
     p.add_argument("--use-reference-debim", action="store_true", help="Fallback to reference_debim column if present.")
     p.add_argument("--generator-provider", choices=["none", "gemini"], default="none", help="Optional LLM generator.")
-    p.add_argument("--generator-model", default="gemini-3.5-flash-lite", help="Model ID for --generator-provider gemini.")
+    p.add_argument("--generator-model", default=None, help="Generator model ID recorded in summary.json (defaults to gemini-3.5-flash-lite only when --generator-provider gemini).")
     p.add_argument("--decision-model", default="gemini-decision-2", help="Decisions API model for Layer 4.")
     p.add_argument("--style", default=None, help="Path to dxf_style_v2.yaml.")
     p.add_argument("--sheets", default=None, help="Comma-separated sheet IDs (default: auto-select per model).")
@@ -1252,6 +1305,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--png-width", type=int, default=2400)
     p.add_argument("--png-height", type=int, default=1600)
     p.add_argument("--render-timeout", type=int, default=120)
+    p.add_argument("--l4-workers", type=int, default=4, help="Concurrent workers for Layer 4 PNG render & Decisions API (default: 4).")
     p.add_argument("--resolution", default="medium", choices=["low", "medium", "high", "ultra_high"])
     p.add_argument("--timeout", type=int, default=60, help="Subprocess timeout per debim CLI call.")
     p.add_argument("--skip-layer4", action="store_true", help="Skip PNG render and Decisions API evaluation.")
