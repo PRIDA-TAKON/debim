@@ -1,7 +1,8 @@
 use colored::Colorize;
 use debim_core::{
-    compile_all_storeys_to_dxf, compile_storey_to_dxf, load_manifest, resolve_manifest,
-    validate_manifest_with_options, DiagnosticLevel, DxfOptions, DxfUnits,
+    compile_all_storeys_to_dxf, compile_default_sheets_to_dxf, compile_sheet_to_dxf,
+    compile_storey_to_dxf, load_manifest, resolve_manifest, validate_manifest_with_options,
+    DiagnosticLevel, DxfOptions, DxfUnits,
 };
 use std::fs;
 use std::path::Path;
@@ -63,6 +64,7 @@ pub fn execute_dxf(
     manifest_path: &Path,
     output_path: &Path,
     storey: Option<&str>,
+    sheet: Option<&str>,
     units: &str,
     font_file: &str,
     font_family: Option<&str>,
@@ -155,7 +157,79 @@ pub fn execute_dxf(
         opts.scale
     );
 
-    if let Some(st_id) = storey {
+    if let Some(sheet_id) = sheet {
+        if sheet_id.trim().eq_ignore_ascii_case("all") {
+            let out_dir = if output_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("dxf"))
+                .unwrap_or(false)
+            {
+                output_path.parent().unwrap_or_else(|| Path::new("."))
+            } else {
+                output_path
+            };
+            fs::create_dir_all(out_dir)
+                .map_err(|e| format!("Failed to create output directory {}: {}", out_dir.display(), e))?;
+            let prefix = sanitize_filename(&resolved.project_name);
+            for res in compile_default_sheets_to_dxf(&resolved, &opts) {
+                let file_path = out_dir.join(format!("{}_{}.dxf", prefix, sanitize_filename(&res.sheet_id)));
+                fs::write(&file_path, &res.dxf_content)
+                    .map_err(|e| format!("Failed to write {}: {}", file_path.display(), e))?;
+                println!(
+                    "  • [{}] {} -> {} (walls: {}, cols: {}, beams: {}, slabs: {}, footings: {}, roofs: {}, dims: {}, wipeouts: {})",
+                    res.sheet_id.bold().green(),
+                    res.title_en,
+                    file_path.display().to_string().cyan(),
+                    res.stats.walls,
+                    res.stats.columns,
+                    res.stats.beams,
+                    res.stats.slabs,
+                    res.stats.footings,
+                    res.stats.roofs,
+                    res.stats.dimensions,
+                    res.stats.wipeouts,
+                );
+            }
+        } else {
+            let res = compile_sheet_to_dxf(&resolved, sheet_id, &opts)?;
+            let out_file = if output_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("dxf"))
+                .unwrap_or(false)
+            {
+                output_path.to_path_buf()
+            } else {
+                fs::create_dir_all(output_path)
+                    .map_err(|e| format!("Failed to create output directory: {}", e))?;
+                let prefix = sanitize_filename(&resolved.project_name);
+                output_path.join(format!("{}_{}.dxf", prefix, sanitize_filename(&res.sheet_id)))
+            };
+            if let Some(parent) = out_file.parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("Failed to create output directory: {}", e))?;
+                }
+            }
+            fs::write(&out_file, &res.dxf_content)
+                .map_err(|e| format!("Failed to write {}: {}", out_file.display(), e))?;
+            println!(
+                "  • [{}] {} -> {} (walls: {}, cols: {}, beams: {}, slabs: {}, footings: {}, roofs: {}, dims: {}, wipeouts: {})",
+                res.sheet_id.bold().green(),
+                res.title_en,
+                out_file.display().to_string().cyan(),
+                res.stats.walls,
+                res.stats.columns,
+                res.stats.beams,
+                res.stats.slabs,
+                res.stats.footings,
+                res.stats.roofs,
+                res.stats.dimensions,
+                res.stats.wipeouts,
+            );
+        }
+    } else if let Some(st_id) = storey {
         if !resolved.storeys.is_empty() && !resolved.storeys.iter().any(|s| s.id == st_id) {
             let valid: Vec<&str> = resolved.storeys.iter().map(|s| s.id.as_str()).collect();
             return Err(format!(

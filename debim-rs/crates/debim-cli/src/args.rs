@@ -153,6 +153,10 @@ pub enum Commands {
         #[arg(short = 's', long = "storey")]
         storey: Option<String>,
 
+        /// Export a named sheet (A-101, A-102, S-101, A-201..A-204, A-301, A-302, or 'all')
+        #[arg(long = "sheet")]
+        sheet: Option<String>,
+
         /// Drawing units: mm (default) or m
         #[arg(long = "units", default_value = "mm")]
         units: String,

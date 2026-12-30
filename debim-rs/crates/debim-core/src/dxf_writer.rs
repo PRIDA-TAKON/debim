@@ -117,9 +117,9 @@ const STANDARD_LAYERS: &[LayerDef] = &[
     LayerDef { name: "S-SLAB", color: 9, linetype: "CONTINUOUS", lineweight: 18 },
     LayerDef { name: "A-SLAB", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
     LayerDef { name: "S-FOOTING", color: 5, linetype: "DASHED", lineweight: 25 },
-    LayerDef { name: "A-ROOF", color: 6, linetype: "DASHED", lineweight: 18 },
+    LayerDef { name: "A-ROOF", color: 30, linetype: "DASHED", lineweight: 18 },
     LayerDef { name: "A-GUTTER", color: 4, linetype: "CONTINUOUS", lineweight: 18 },
-    LayerDef { name: "A-RAIL", color: 8, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "A-RAIL", color: 4, linetype: "CONTINUOUS", lineweight: 18 },
     LayerDef { name: "A-STAIR", color: 7, linetype: "CONTINUOUS", lineweight: 25 },
     LayerDef { name: "A-DOOR-WIND", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
     LayerDef { name: "ID-FURN", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
@@ -127,7 +127,51 @@ const STANDARD_LAYERS: &[LayerDef] = &[
     LayerDef { name: "A-HATCH", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
     LayerDef { name: "A-ANNO-TEXT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
     LayerDef { name: "A-ANNO-DIMS", color: 6, linetype: "CONTINUOUS", lineweight: 18 },
+    // Structural sheet layers (S-101)
+    LayerDef { name: "S-GRID", color: 8, linetype: "CENTER", lineweight: 15 },
+    LayerDef { name: "S-FNDN", color: 5, linetype: "CONTINUOUS", lineweight: 35 },
+    LayerDef { name: "S-PILE", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "S-ANNO-TEXT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "S-ANNO-DIMS", color: 6, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "S-TRUSS", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "S-SOIL", color: 8, linetype: "CONTINUOUS", lineweight: 15 },
+    LayerDef { name: "S-REBR", color: 1, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "S-STRS", color: 7, linetype: "CONTINUOUS", lineweight: 35 },
+    // Ceiling & Electrical lighting/power layers (A-121/122, E-101..112)
+    LayerDef { name: "A-CLNG", color: 8, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "E-LIGHT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "E-POWER", color: 1, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "E-WIRE", color: 3, linetype: "DASHED", lineweight: 18 },
+    LayerDef { name: "E-PANEL", color: 6, linetype: "CONTINUOUS", lineweight: 35 },
+    LayerDef { name: "E-DIAG", color: 7, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "E-ANNO-TEXT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "G-ANNO-TTLB", color: 7, linetype: "CONTINUOUS", lineweight: 25 },
+    // Sanitary & Plumbing layers (SN-111..122)
+    LayerDef { name: "SN-SUPPLY", color: 5, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "SN-DRAIN", color: 30, linetype: "DASHED", lineweight: 25 },
+    LayerDef { name: "SN-VENT", color: 3, linetype: "DASHED", lineweight: 18 },
+    LayerDef { name: "SN-STORM", color: 140, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "SN-ANNO-TEXT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
+    // HVAC / Air Conditioning layers (AC-101/102)
+    LayerDef { name: "AC-EQUIP", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "AC-PIPE", color: 3, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "AC-COND", color: 5, linetype: "DASHED", lineweight: 18 },
+    LayerDef { name: "AC-ANNO-TEXT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
+    // Elevation & Section sheet layers (A-201..204, A-301/302)
+    LayerDef { name: "A-ELEV-CUT", color: 7, linetype: "CONTINUOUS", lineweight: 35 },
+    LayerDef { name: "A-ELEV", color: 7, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "A-ELEV-FINE", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
+    LayerDef { name: "A-SECT-CUT", color: 7, linetype: "CONTINUOUS", lineweight: 50 },
+    LayerDef { name: "A-SECT-BEYOND", color: 8, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "A-SECT-HATCH", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
+    LayerDef { name: "A-TRUSS", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "A-GL", color: 7, linetype: "CONTINUOUS", lineweight: 50 },
+    LayerDef { name: "A-SOIL", color: 8, linetype: "CONTINUOUS", lineweight: 15 },
 ];
+
+#[path = "dxf_sheets.rs"]
+mod dxf_sheets;
+pub use dxf_sheets::*;
 
 /// Summary statistics for a single exported storey DXF file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1778,6 +1822,174 @@ pub fn compile_storey_to_dxf(
     }
 }
 
+/// Well-known structural handles shared by sheet renderers (`S-101`, `A-201..204`, `A-301/302`).
+struct DxfDocHandles {
+    root_dict_h: String,
+    group_dict_h: String,
+    plotstyle_dict_h: String,
+    plotstyle_placeholder_h: String,
+    vport_table_h: String,
+    ltype_table_h: String,
+    layer_table_h: String,
+    style_table_h: String,
+    view_table_h: String,
+    ucs_table_h: String,
+    appid_table_h: String,
+    dimstyle_table_h: String,
+    block_record_table_h: String,
+    model_space_br_h: String,
+    paper_space_br_h: String,
+    thai_style_h: String,
+    std_style_h: String,
+    door_block_br_h: String,
+    window_block_br_h: String,
+}
+
+impl DxfDocHandles {
+    fn new(hgen: &mut HandleGen) -> Self {
+        Self {
+            root_dict_h: "C".to_string(),
+            group_dict_h: "D".to_string(),
+            plotstyle_dict_h: "E".to_string(),
+            plotstyle_placeholder_h: "F".to_string(),
+            vport_table_h: "8".to_string(),
+            ltype_table_h: "5".to_string(),
+            layer_table_h: "2".to_string(),
+            style_table_h: "3".to_string(),
+            view_table_h: "6".to_string(),
+            ucs_table_h: "7".to_string(),
+            appid_table_h: "9".to_string(),
+            dimstyle_table_h: "A".to_string(),
+            block_record_table_h: "1".to_string(),
+            model_space_br_h: "1F".to_string(),
+            paper_space_br_h: "1B".to_string(),
+            thai_style_h: hgen.alloc(),
+            std_style_h: hgen.alloc(),
+            door_block_br_h: hgen.alloc(),
+            window_block_br_h: hgen.alloc(),
+        }
+    }
+}
+
+/// Assembles a complete DXF R2010 (`AC1024`) UTF-8 document with `CLASSES`/`WIPEOUT` support.
+fn assemble_dxf_document(
+    opts: &DxfOptions,
+    hgen: &mut HandleGen,
+    handles: &DxfDocHandles,
+    bbox: &BBox2D,
+    entities: &str,
+    dim_blocks: &[DimBlockDef],
+    anno_scale: f64,
+) -> String {
+    let mut out = String::with_capacity(entities.len() + 16384);
+    let mut tables = String::with_capacity(8192);
+    write_tables_section(
+        &mut tables,
+        hgen,
+        opts,
+        bbox,
+        &handles.vport_table_h,
+        &handles.ltype_table_h,
+        &handles.layer_table_h,
+        &handles.style_table_h,
+        &handles.view_table_h,
+        &handles.ucs_table_h,
+        &handles.appid_table_h,
+        &handles.dimstyle_table_h,
+        &handles.block_record_table_h,
+        &handles.model_space_br_h,
+        &handles.paper_space_br_h,
+        &handles.door_block_br_h,
+        &handles.window_block_br_h,
+        &handles.std_style_h,
+        &handles.thai_style_h,
+        &handles.plotstyle_placeholder_h,
+        dim_blocks,
+        anno_scale,
+    );
+
+    let mut blocks = String::with_capacity(4096);
+    write_blocks_section(
+        &mut blocks,
+        hgen,
+        &handles.model_space_br_h,
+        &handles.paper_space_br_h,
+        &handles.door_block_br_h,
+        &handles.window_block_br_h,
+        dim_blocks,
+    );
+
+    let mut objects = String::with_capacity(1024);
+    write_objects_section(
+        &mut objects,
+        &handles.root_dict_h,
+        &handles.group_dict_h,
+        &handles.plotstyle_dict_h,
+        &handles.plotstyle_placeholder_h,
+    );
+
+    write_header_section(&mut out, opts, bbox, &hgen.seed());
+    pair(&mut out, 0, "SECTION");
+    pair(&mut out, 2, "CLASSES");
+    pair(&mut out, 0, "CLASS");
+    pair(&mut out, 1, "WIPEOUT");
+    pair(&mut out, 2, "AcDbWipeout");
+    pair(&mut out, 3, "WipeOut");
+    pair_i(&mut out, 90, 127);
+    pair_i(&mut out, 91, 0);
+    pair_i(&mut out, 280, 0);
+    pair_i(&mut out, 281, 1);
+    pair(&mut out, 0, "ENDSEC");
+    out.push_str(&tables);
+    out.push_str(&blocks);
+
+    pair(&mut out, 0, "SECTION");
+    pair(&mut out, 2, "ENTITIES");
+    out.push_str(entities);
+    pair(&mut out, 0, "ENDSEC");
+
+    out.push_str(&objects);
+    pair(&mut out, 0, "EOF");
+    out
+}
+
+/// Emits a `TEXT` entity with explicit DXF horizontal (`halign`: 0=left, 1=center, 2=right)
+/// and vertical (`valign`: 0=baseline, 1=bottom, 2=middle, 3=top) alignment.
+#[allow(clippy::too_many_arguments)]
+fn write_text_aligned(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    style: &str,
+    x: f64,
+    y: f64,
+    height: f64,
+    text: &str,
+    halign: i32,
+    valign: i32,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "TEXT");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbText");
+    pair_f(out, 10, x);
+    pair_f(out, 20, y);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 40, height);
+    pair(out, 1, text);
+    pair(out, 7, style);
+    pair_i(out, 72, halign);
+    pair_f(out, 11, x);
+    pair_f(out, 21, y);
+    pair_f(out, 31, 0.0);
+    pair(out, 100, "AcDbText");
+    pair_i(out, 73, valign);
+}
+
 // ===========================================================================
 // SECTION WRITERS
 // ===========================================================================
@@ -2679,6 +2891,41 @@ fn emit_linear_dimension(
     anno_scale: f64,
     units: DxfUnits,
 ) {
+    emit_linear_dimension_text(
+        entities,
+        dim_blocks,
+        hgen,
+        owner,
+        layer,
+        style,
+        dim_idx,
+        p1,
+        p2,
+        dim_line_pt,
+        vertical,
+        anno_scale,
+        units,
+        None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_linear_dimension_text(
+    entities: &mut String,
+    dim_blocks: &mut Vec<DimBlockDef>,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    style: &str,
+    dim_idx: usize,
+    p1: (f64, f64),
+    p2: (f64, f64),
+    dim_line_pt: (f64, f64),
+    vertical: bool,
+    anno_scale: f64,
+    units: DxfUnits,
+    text_override: Option<&str>,
+) {
     let block_name = format!("*D{}", dim_idx);
     let block_br_h = hgen.alloc();
 
@@ -2698,10 +2945,11 @@ fn emit_linear_dimension(
         (d1, d2, mid, val, 0.0)
     };
 
-    let label = match units {
+    let default_label = match units {
         DxfUnits::Mm => format!("{:.2}", value / 1000.0),
         DxfUnits::M => format!("{:.2}", value),
     };
+    let label = text_override.unwrap_or(&default_label);
 
     // Build pre-rendered geometry inside *D<n> block
     let mut blk_body = String::with_capacity(512);
@@ -2724,7 +2972,7 @@ fn emit_linear_dimension(
         mid.0,
         mid.1,
         180.0 * anno_scale,
-        &label,
+        label,
     );
 
     dim_blocks.push(DimBlockDef {
@@ -2750,6 +2998,9 @@ fn emit_linear_dimension(
     pair_f(entities, 31, 0.0);
     pair_i(entities, 70, 32); // Rotated/linear dimension + unique block flag
     pair_i(entities, 71, 5); // Middle center attachment
+    if let Some(txt) = text_override {
+        pair(entities, 1, txt);
+    }
     pair(entities, 3, "DEBIM_DIM");
     pair(entities, 100, "AcDbAlignedDimension");
     pair_f(entities, 13, p1.0);
