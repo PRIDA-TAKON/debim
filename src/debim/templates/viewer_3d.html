@@ -6,35 +6,153 @@
   <title>deBIM v2.0 3D Viewer — __PROJECT_NAME__</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; overflow: hidden; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #1a1a1e; color: #e0e0e0; overflow: hidden; }
     #canvas-container { width: 100vw; height: 100vh; }
-    #hud {
-      position: fixed; top: 16px; left: 16px; width: 300px;
-      background: rgba(15, 23, 42, 0.90); border: 1px solid #334155;
-      border-radius: 10px; padding: 14px; backdrop-filter: blur(8px);
+
+    /* Top Toolbar */
+    #top-toolbar {
+      position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
+      background: rgba(25, 27, 31, 0.90); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; padding: 5px 8px; backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45); z-index: 20; white-space: nowrap;
+      max-width: calc(100vw - 24px); overflow-x: auto;
+    }
+    .tb-btn {
+      font-size: 11px; color: #cbd5e1; background: #262930; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 6px; padding: 4px 9px; cursor: pointer; transition: all 0.15s;
+    }
+    .tb-btn:hover { background: #334155; color: #f8fafc; }
+    .tb-btn.active { background: #3b82f6; border-color: #60a5fa; color: #fff; font-weight: 600; }
+    .tb-sep { width: 1px; height: 18px; background: rgba(255,255,255,0.16); margin: 0 4px; }
+    .tb-label { font-size: 11px; color: #94a3b8; margin-right: 2px; }
+
+    /* Panels positioned cleanly below toolbar */
+    .panel {
+      position: fixed; background: rgba(25, 27, 31, 0.88); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; padding: 12px; backdrop-filter: blur(8px);
       box-shadow: 0 10px 30px rgba(0,0,0,0.45); z-index: 10;
     }
-    #hud h1 { font-size: 15px; color: #38bdf8; margin-bottom: 4px; }
-    #hud .sub { font-size: 12px; color: #94a3b8; margin-bottom: 10px; }
-    .badge { display: inline-block; font-size: 10px; background: #0284c7; color: #fff; padding: 1px 6px; border-radius: 4px; margin-left: 6px; vertical-align: middle; }
-    .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
-    .metric { background: #1e293b; border-radius: 6px; padding: 6px 8px; }
-    .metric .label { font-size: 10px; color: #94a3b8; text-transform: uppercase; }
-    .metric .val { font-size: 13px; font-weight: 700; color: #f8fafc; }
-    .section-title { font-size: 11px; font-weight: 600; color: #cbd5e1; margin: 8px 0 4px; text-transform: uppercase; }
-    .toggles { display: flex; flex-wrap: wrap; gap: 6px; }
-    .toggles label { font-size: 12px; display: flex; align-items: center; gap: 4px; background: #1e293b; padding: 3px 8px; border-radius: 4px; cursor: pointer; }
-    #inspector { margin-top: 10px; padding-top: 8px; border-top: 1px solid #334155; font-size: 12px; color: #cbd5e1; min-height: 36px; }
+    #hud {
+      top: 58px; left: 14px; width: 278px; max-height: calc(100vh - 76px);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    #hud h1 { font-size: 14px; color: #38bdf8; margin-bottom: 2px; }
+    #hud .sub { font-size: 11px; color: #94a3b8; margin-bottom: 8px; }
+    .badge { display: inline-block; font-size: 9px; background: #0284c7; color: #fff; padding: 1px 5px; border-radius: 4px; margin-left: 5px; vertical-align: middle; }
+    .search-input {
+      width: 100%; background: #1e293b; border: 1px solid #334155; color: #f8fafc;
+      border-radius: 6px; padding: 5px 8px; font-size: 11px; margin-bottom: 6px; outline: none;
+    }
+    .search-input:focus { border-color: #38bdf8; }
+    .panel-actions { display: flex; gap: 5px; margin-bottom: 6px; }
+    .panel-actions button {
+      flex: 1; font-size: 10px; background: #1e293b; color: #cbd5e1;
+      border: 1px solid #334155; border-radius: 5px; padding: 3px 6px; cursor: pointer;
+    }
+    .panel-actions button:hover { background: #334155; color: #fff; }
+    .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 8px; }
+    .metric { background: #1e293b; border-radius: 6px; padding: 5px 7px; }
+    .metric .label { font-size: 9px; color: #94a3b8; text-transform: uppercase; }
+    .metric .val { font-size: 12px; font-weight: 700; color: #f8fafc; }
+    .section-title { font-size: 10px; font-weight: 600; color: #94a3b8; margin: 6px 0 4px; text-transform: uppercase; letter-spacing: 0.4px; }
+    #layer-scroll { overflow-y: auto; flex: 1; padding-right: 2px; }
+    .toggles { display: flex; flex-direction: column; gap: 2px; }
+    .tree-row {
+      font-size: 11px; display: flex; align-items: center; justify-content: space-between;
+      padding: 3px 6px; border-radius: 5px; cursor: pointer; user-select: none;
+    }
+    .tree-row:hover { background: rgba(255,255,255,0.06); }
+    .tree-left { display: flex; align-items: center; gap: 5px; min-width: 0; }
+    .tree-caret { width: 12px; text-align: center; color: #94a3b8; font-size: 9px; flex-shrink: 0; }
+    .tree-icon { font-size: 11px; flex-shrink: 0; }
+    .tree-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e2e8f0; }
+    .tree-children { margin-left: 14px; border-left: 1px solid rgba(255,255,255,0.08); padding-left: 4px; }
+    .tree-children.collapsed { display: none; }
+    .layer-count { font-size: 10px; color: #64748b; flex-shrink: 0; margin-left: 4px; }
+
+    /* Right Element Inspector */
+    #inspector-panel { top: 58px; right: 14px; width: 256px; }
+    #inspector-panel h2 { font-size: 13px; color: #38bdf8; margin-bottom: 4px; }
+    #inspector { font-size: 11px; color: #cbd5e1; line-height: 1.5; }
+    .insp-row { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #1e293b; padding: 3px 0; }
+    .insp-k { color: #94a3b8; }
+    .insp-v { color: #f8fafc; font-weight: 500; text-align: right; word-break: break-word; }
+    .insp-tag-badge { display: inline-block; background: #3b82f6; color: #fff; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px; margin-bottom: 6px; }
+
+    /* Section Slider */
+    #section-bar {
+      position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%);
+      display: none; align-items: center; gap: 8px;
+      background: rgba(25, 27, 31, 0.92); border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 8px; padding: 6px 12px; z-index: 20; font-size: 11px;
+    }
+    #section-bar input[type=range] { width: 180px; }
+
+    /* Bottom Hint & Axis Legend */
+    #bottom-hint {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      background: rgba(25, 27, 31, 0.82); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 20px; padding: 5px 14px; font-size: 11px; color: #cbd5e1;
+      z-index: 10; pointer-events: none; white-space: nowrap;
+    }
+    #axis-legend {
+      position: fixed; bottom: 14px; right: 14px;
+      background: rgba(25, 27, 31, 0.88); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px; padding: 7px 10px; font-size: 10px; color: #cbd5e1;
+      z-index: 10; line-height: 1.5;
+    }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
   </style>
 </head>
 <body>
-  <div id="hud">
-    <h1>deBIM v2.0 3D Viewer <span class="badge">InstancedMesh</span></h1>
+  <div id="top-toolbar">
+    <button class="tb-btn" data-view="top">Top</button>
+    <button class="tb-btn active" data-view="iso">Isometric</button>
+    <button class="tb-btn" data-view="front">Front</button>
+    <button class="tb-btn" data-view="side">Side</button>
+    <div class="tb-sep"></div>
+    <button class="tb-btn" id="btn-xray">X-Ray</button>
+    <button class="tb-btn" id="btn-section">Section</button>
+    <div class="tb-sep"></div>
+    <span class="tb-label">Storey:</span>
+    <span id="storey-buttons"></span>
+  </div>
+
+  <div id="hud" class="panel">
+    <h1>Hierarchical Layer Explorer</h1>
     <div class="sub" id="proj-title">__PROJECT_NAME__</div>
-    <div class="metric-grid" id="qto-metrics"></div>
-    <div class="section-title">Layers</div>
-    <div class="toggles" id="layer-toggles"></div>
-    <div id="inspector">Click any element to inspect its tag &amp; dimensions.</div>
+    <input class="search-input" id="layer-search" placeholder="Search layers..." />
+    <div class="panel-actions">
+      <button id="btn-show-all">Show All</button>
+      <button id="btn-hide-all">Hide All</button>
+      <button id="btn-expand-all">Expand</button>
+      <button id="btn-collapse-all">Collapse</button>
+    </div>
+    <div id="layer-scroll">
+      <div class="section-title">Layers</div>
+      <div class="toggles" id="layer-toggles"></div>
+      <div class="section-title" style="margin-top:10px;">Storeys</div>
+      <div id="storey-list" style="font-size:11px; color:#cbd5e1; line-height:1.6;"></div>
+    </div>
+  </div>
+
+  <div id="inspector-panel" class="panel">
+    <h2>Element Inspector</h2>
+    <div id="inspector" style="color:#94a3b8;">Click any 3D element to inspect its tag, class &amp; dimensions.</div>
+  </div>
+
+  <div id="section-bar">
+    <span>Section Cut Z:</span>
+    <input type="range" id="section-slider" min="-2" max="12" step="0.1" value="12" />
+    <span id="section-val">12.0m</span>
+  </div>
+
+  <div id="bottom-hint">Rotate: Left Click + Drag | Pan: Right Click + Drag | Zoom: Scroll</div>
+  <div id="axis-legend">
+    <div><span class="dot" style="background:#ef4444;"></span>Axis X: Width (E-W)</div>
+    <div><span class="dot" style="background:#22c55e;"></span>Axis Y: Depth (N-S)</div>
+    <div><span class="dot" style="background:#3b82f6;"></span>Axis Z: Elevation</div>
   </div>
   <div id="canvas-container"></div>
 
@@ -53,27 +171,11 @@
 
     const IR = __IR_JSON__;
     const resolved = IR.resolved || IR;
-    const qto = IR.qto || {};
-
-    // Populate QTO metrics
-    const metricsEl = document.getElementById('qto-metrics');
-    const metrics = [
-      ['Concrete', `${(qto.total_concrete_m3 || 0).toFixed(2)} m³`],
-      ['Formwork', `${(qto.total_formwork_m2 || 0).toFixed(1)} m²`],
-      ['Rebar', `${(qto.total_rebar_kg || 0).toFixed(0)} kg`],
-      ['Slab Area', `${(qto.total_slab_area_m2 || 0).toFixed(1)} m²`],
-    ];
-    metrics.forEach(([k, v]) => {
-      const div = document.createElement('div');
-      div.className = 'metric';
-      div.innerHTML = `<div class="label">${k}</div><div class="val">${v}</div>`;
-      metricsEl.appendChild(div);
-    });
 
     // Scene setup (Z-up BIM -> Three.js Y-up mapping: (x, y, z) -> (x, z, -y))
     const container = document.getElementById('canvas-container');
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0f172a);
+    scene.background = new THREE.Color(0x1a1a1e);
 
     const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 3000);
     camera.position.set(16, 14, 18);
@@ -86,11 +188,18 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+    // Match Python viewer 4-point lighting rig
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x444455, 0.6));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
     dirLight.position.set(25, 40, 20);
     scene.add(dirLight);
-    scene.add(new THREE.GridHelper(60, 60, 0x334155, 0x1e293b));
+    const dirLight2 = new THREE.DirectionalLight(0xaaccff, 0.4);
+    dirLight2.position.set(-20, 25, -20);
+    scene.add(dirLight2);
+    const gridHelper = new THREE.GridHelper(60, 20, 0x223046, 0x15202e);
+    gridHelper.position.y = -0.005;
+    scene.add(gridHelper);
 
     const groups = {
       Columns: new THREE.Group(),
@@ -111,17 +220,17 @@
     Object.values(groups).forEach(g => scene.add(g));
     const gltfLoader = new GLTFLoader();
 
-    const matCol = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 });
-    const matBeam = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 });
-    const matWall = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
-    const matSlab = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 });
-    const matRoof = new THREE.MeshStandardMaterial({ color: 0x9e4734, roughness: 0.6, side: THREE.DoubleSide });
-    const matRoofCap = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.65, side: THREE.DoubleSide });
-    const matFascia = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.7 });
+    const matCol = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 });
+    const matBeam = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 });
+    const matWall = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
+    const matSlab = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    const matRoof = new THREE.MeshStandardMaterial({ color: 0xe07a47, roughness: 0.55, side: THREE.DoubleSide });
+    const matRoofCap = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.6, side: THREE.DoubleSide });
+    const matFascia = new THREE.MeshStandardMaterial({ color: 0x6d4c41, roughness: 0.7 });
     const matRafter = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.5 });
     const matPurlin = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 });
     const matHipRafter = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 });
-    const matPost = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.55 });
+    const matPost = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.55 });
     const matRail = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.55 });
     const matCable = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.6 });
     const matRailingGlass = new THREE.MeshStandardMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.35, roughness: 0.15, side: THREE.DoubleSide, depthWrite: false });
@@ -136,7 +245,7 @@
     const matProxy = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65, transparent: true, opacity: 0.85 });
 
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
-    const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 10);
+    const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 16);
     const unitSphere = new THREE.SphereGeometry(1, 10, 8);
     const UP_Y = new THREE.Vector3(0, 1, 0);
     const dummy = new THREE.Object3D();
@@ -148,12 +257,14 @@
       ? createDebimLowPolyFactory(THREE, { upAxis: 'Y', showEdges: false })
       : null;
 
-    // 1. InstancedMesh for Columns (1 draw call for thousands of columns)
+    // 1. InstancedMesh for Columns (separate BOX and CIRCLE columns for Python LOD parity)
     const columns = resolved.columns || [];
-    if (columns.length > 0) {
-      const imCols = new THREE.InstancedMesh(unitBox, matCol, columns.length);
+    const boxCols = columns.filter(c => !c.is_circle);
+    const cylCols = columns.filter(c => c.is_circle);
+    if (boxCols.length > 0) {
+      const imCols = new THREE.InstancedMesh(unitBox, matCol, boxCols.length);
       const meta = [];
-      columns.forEach((c, idx) => {
+      boxCols.forEach((c, idx) => {
         dummy.position.set(c.x, c.z + c.height / 2, -c.y);
         dummy.rotation.set(0, THREE.MathUtils.degToRad(c.rotation_deg || 0), 0);
         dummy.scale.set(c.width, c.height, c.depth);
@@ -167,13 +278,38 @@
       groups.Columns.add(imCols);
       pickables.push(imCols);
     }
-
-    // 2. InstancedMesh for Beams (1 draw call)
-    const beams = (resolved.beams || []).filter(b => Math.hypot(b.end[0] - b.start[0], b.end[1] - b.start[1]) >= 1e-4);
-    if (beams.length > 0) {
-      const imBeams = new THREE.InstancedMesh(unitBox, matBeam, beams.length);
+    if (cylCols.length > 0) {
+      const matPole = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.75 });
+      const imCylCols = new THREE.InstancedMesh(unitCyl, matPole, cylCols.length);
       const meta = [];
-      beams.forEach((b, idx) => {
+      cylCols.forEach((c, idx) => {
+        const r = Math.max(0.02, c.width / 2);
+        dummy.position.set(c.x, c.z + c.height / 2, -c.y);
+        dummy.rotation.set(0, THREE.MathUtils.degToRad(c.rotation_deg || 0), 0);
+        dummy.scale.set(r, c.height, r);
+        dummy.updateMatrix();
+        imCylCols.setMatrixAt(idx, dummy.matrix);
+        meta.push({ class: 'IfcColumn', tag: c.tag, info: `Ø${c.width}x${c.height}m (${c.storey})` });
+      });
+      imCylCols.instanceMatrix.needsUpdate = true;
+      imCylCols.computeBoundingSphere();
+      imCylCols.userData = { instancedMeta: meta };
+      groups.Columns.add(imCylCols);
+      pickables.push(imCylCols);
+    }
+
+    // 2. InstancedMesh for Beams (concrete box beams + 3-part steel H/I-beams for Python LOD parity)
+    const beams = (resolved.beams || []).filter(b => Math.hypot(b.end[0] - b.start[0], b.end[1] - b.start[1]) >= 1e-4);
+    const isSteelBeam = (b) => {
+      const mat = (b.material || '').toUpperCase();
+      return mat.includes('STEEL') || (b.tag || '').toUpperCase().startsWith('SB-');
+    };
+    const boxBeams = beams.filter(b => !isSteelBeam(b));
+    const hBeams = beams.filter(isSteelBeam);
+    if (boxBeams.length > 0) {
+      const imBeams = new THREE.InstancedMesh(unitBox, matBeam, boxBeams.length);
+      const meta = [];
+      boxBeams.forEach((b, idx) => {
         const dx = b.end[0] - b.start[0];
         const dy = b.end[1] - b.start[1];
         const len = Math.hypot(dx, dy);
@@ -189,6 +325,49 @@
       imBeams.userData = { instancedMeta: meta };
       groups.Beams.add(imBeams);
       pickables.push(imBeams);
+    }
+    if (hBeams.length > 0) {
+      const matSteelBeam = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.55 });
+      const imH = new THREE.InstancedMesh(unitBox, matSteelBeam, hBeams.length * 3);
+      const meta = [];
+      let hi = 0;
+      hBeams.forEach(b => {
+        const dx = b.end[0] - b.start[0];
+        const dy = b.end[1] - b.start[1];
+        const len = Math.hypot(dx, dy);
+        const cx = (b.start[0] + b.end[0]) / 2;
+        const cz = -(b.start[1] + b.end[1]) / 2;
+        const yaw = Math.atan2(dy, dx);
+        const tf = Math.max(0.006, b.depth * 0.08);
+        const tw = Math.max(0.005, b.width * 0.12);
+        const info = { class: 'IfcBeam', tag: b.tag, info: `H-Beam ${b.width}x${b.depth}m L=${len.toFixed(2)}m (${b.storey})` };
+        // Top flange
+        dummy.position.set(cx, b.start[2] - tf / 2, cz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(len, tf, b.width);
+        dummy.updateMatrix();
+        imH.setMatrixAt(hi++, dummy.matrix);
+        meta.push(info);
+        // Bottom flange
+        dummy.position.set(cx, b.start[2] - b.depth + tf / 2, cz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(len, tf, b.width);
+        dummy.updateMatrix();
+        imH.setMatrixAt(hi++, dummy.matrix);
+        meta.push(info);
+        // Web
+        dummy.position.set(cx, b.start[2] - b.depth / 2, cz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(len, Math.max(0.01, b.depth - 2 * tf), tw);
+        dummy.updateMatrix();
+        imH.setMatrixAt(hi++, dummy.matrix);
+        meta.push(info);
+      });
+      imH.instanceMatrix.needsUpdate = true;
+      imH.computeBoundingSphere();
+      imH.userData = { instancedMeta: meta };
+      groups.Beams.add(imH);
+      pickables.push(imH);
     }
 
     // 3. InstancedMesh for Straight Walls without openings + Extruded Straight Walls with openings + Curved Walls
@@ -565,23 +744,37 @@
     function toThree(p) { return new THREE.Vector3(p[0], p[2], -p[1]); }
 
     const roofBeamBatches = new Map();
-    function addRoofBeam(p1, p2, w, h, mat, infoObj) {
+    function addRoofBeam(p1, p2, w, h, mat, infoObj, upVec = null) {
       const a = toThree(p1), b = toThree(p2);
       const dir = new THREE.Vector3().subVectors(b, a);
       const len = dir.length();
       if (len < 1e-4) return;
       let list = roofBeamBatches.get(mat);
       if (!list) { list = []; roofBeamBatches.set(mat, list); }
-      list.push({ a, b, dir, len, w, h, info: infoObj });
+      list.push({ a, b, dir, len, w, h, info: infoObj, upVec });
     }
     function flushRoofBeams() {
+      const tmpX = new THREE.Vector3();
+      const tmpY = new THREE.Vector3();
+      const tmpZ = new THREE.Vector3();
+      const basis = new THREE.Matrix4();
       roofBeamBatches.forEach((items, mat) => {
         if (items.length === 0) return;
         const im = new THREE.InstancedMesh(unitBox, mat, items.length);
         const meta = [];
         items.forEach((it, idx) => {
           dummy.position.copy(it.a).addScaledVector(it.dir, 0.5);
-          dummy.lookAt(it.b);
+          tmpZ.copy(it.dir).normalize();
+          tmpY.copy(it.upVec ? it.upVec : UP_Y).normalize();
+          tmpX.crossVectors(tmpY, tmpZ);
+          if (tmpX.lengthSq() < 1e-6) {
+            tmpY.set(0, 1, 0);
+            tmpX.crossVectors(tmpY, tmpZ);
+          }
+          tmpX.normalize();
+          tmpY.crossVectors(tmpZ, tmpX).normalize();
+          basis.makeBasis(tmpX, tmpY, tmpZ);
+          dummy.quaternion.setFromRotationMatrix(basis);
           dummy.scale.set(it.w, it.h, it.len);
           dummy.updateMatrix();
           im.setMatrixAt(idx, dummy.matrix);
@@ -718,17 +911,22 @@
         eaves.push([c1, c2], [c2, c3], [c3, c4], [c4, c1]);
       }
 
+      const rafterSpacing = (r.rafter_spacing && r.rafter_spacing > 0.05) ? r.rafter_spacing : 1.0;
+      const purlinSpacing = (r.purlin_spacing && r.purlin_spacing > 0.05) ? r.purlin_spacing : 0.32;
+
       planes.forEach(p => {
         addRoofSlope(p, 0.025, 0.055, matRoof, info);
-        // Rafters & Purlins along slope
+        // Rafters & Purlins along slope (driven by .debim framing.rafter_spacing / purlin_spacing)
         const pxs = p.map(pt => pt[0]), pys = p.map(pt => pt[1]), pzs = p.map(pt => pt[2]);
         const minX = Math.min(...pxs), maxX = Math.max(...pxs);
         const minY = Math.min(...pys), maxY = Math.max(...pys);
         const minZ = Math.min(...pzs), maxZ = Math.max(...pzs);
         const v0 = toThree(p[0]), v1 = toThree(p[1]), v2 = toThree(p[2]);
         const n = new THREE.Vector3().crossVectors(new THREE.Vector3().subVectors(v1, v0), new THREE.Vector3().subVectors(v2, v0));
+        const slopeNormal = n.clone().normalize();
+        if (slopeNormal.y < 0) slopeNormal.negate();
         if (Math.abs(n.x) > Math.abs(n.z)) {
-          for (let yc = minY + 1.0; yc < maxY - 0.2; yc += 1.0) {
+          for (let yc = minY + rafterSpacing; yc < maxY - 0.2; yc += rafterSpacing) {
             const xpts = [];
             for (let i = 0; i < p.length; i++) {
               const a = p[i], bp = p[(i + 1) % p.length];
@@ -739,10 +937,10 @@
                 }
               }
             }
-            if (xpts.length >= 2) { xpts.sort((u, v) => u[0] - v[0]); addRoofBeam(xpts[0], xpts[xpts.length-1], 0.05, 0.10, matRafter, info); }
+            if (xpts.length >= 2) { xpts.sort((u, v) => u[0] - v[0]); addRoofBeam(xpts[0], xpts[xpts.length-1], 0.05, 0.10, matRafter, info, slopeNormal); }
           }
         } else {
-          for (let xc = minX + 1.0; xc < maxX - 0.2; xc += 1.0) {
+          for (let xc = minX + rafterSpacing; xc < maxX - 0.2; xc += rafterSpacing) {
             const ypts = [];
             for (let i = 0; i < p.length; i++) {
               const a = p[i], bp = p[(i + 1) % p.length];
@@ -753,27 +951,33 @@
                 }
               }
             }
-            if (ypts.length >= 2) { ypts.sort((u, v) => u[1] - v[1]); addRoofBeam(ypts[0], ypts[ypts.length-1], 0.05, 0.10, matRafter, info); }
+            if (ypts.length >= 2) { ypts.sort((u, v) => u[1] - v[1]); addRoofBeam(ypts[0], ypts[ypts.length-1], 0.05, 0.10, matRafter, info, slopeNormal); }
           }
         }
-        const dzP = 0.50 * Math.sin(pitchRad);
-        if (dzP > 0.03) {
-          for (let zc = minZ + dzP; zc < maxZ - 0.05; zc += dzP) {
+        const dzP = purlinSpacing * Math.sin(pitchRad);
+        if (dzP > 0.02) {
+          for (let zc = minZ + 0.04; zc <= maxZ - 0.02; zc += dzP) {
             const zpts = [];
             for (let i = 0; i < p.length; i++) {
               const a = p[i], bp = p[(i + 1) % p.length];
               if ((a[2] <= zc && zc <= bp[2]) || (bp[2] <= zc && zc <= a[2])) {
                 if (Math.abs(bp[2] - a[2]) > 1e-4) {
                   const t = (zc - a[2]) / (bp[2] - a[2]);
-                  zpts.push([a[0] + t * (bp[0] - a[0]), a[1] + t * (bp[1] - a[1]), zc + 0.03]);
+                  zpts.push([a[0] + t * (bp[0] - a[0]), a[1] + t * (bp[1] - a[1]), zc + 0.015]);
                 }
               }
             }
-            if (zpts.length >= 2) addRoofBeam(zpts[0], zpts[zpts.length-1], 0.03, 0.05, matPurlin, info);
+            if (zpts.length >= 2) {
+              if (Math.abs(maxY - minY) >= Math.abs(maxX - minX)) zpts.sort((u, v) => u[1] - v[1]);
+              else zpts.sort((u, v) => u[0] - v[0]);
+              addRoofBeam(zpts[0], zpts[zpts.length - 1], 0.03, 0.05, matPurlin, info, slopeNormal);
+            }
           }
         }
       });
 
+      // Add ridge beams under ridge caps
+      ridges.forEach(([a, bp]) => addRoofBeam([a[0], a[1], a[2] - 0.05], [bp[0], bp[1], bp[2] - 0.05], 0.06, 0.12, matHipRafter, info));
       verges.forEach(([a, bp]) => addRoofBeam([a[0], a[1], a[2] - 0.05], [bp[0], bp[1], bp[2] - 0.05], 0.05, 0.10, matRafter, info));
       eaves.forEach(([a, bp]) => addRoofBeam([a[0], a[1], a[2] - 0.08], [bp[0], bp[1], bp[2] - 0.08], 0.025, 0.18, matFascia, info));
       hips.forEach(([a, bp]) => {
@@ -1029,6 +1233,24 @@
           mesh.userData = { class: 'IfcStairFlight', tag: fl.tag, info: info.info };
           groups.Stairs.add(mesh);
           pickables.push(mesh);
+          // Finish tread slabs (IfcStairStep) matching Python viewer LOD
+          const treadH = 0.03;
+          const treadGeom = new THREE.BoxGeometry(tread + 0.02, treadH, fl.width + 0.02);
+          const treadEdgeGeo = new THREE.EdgesGeometry(treadGeom, 25);
+          const yawStair = Math.atan2(uy, ux);
+          for (let i = 0; i < n; i++) {
+            const sc = [
+              fl.start_point[0] + (i + 0.5) * tread * ux,
+              fl.start_point[1] + (i + 0.5) * tread * uy,
+              z0 + (i + 1) * riser + treadH / 2,
+            ];
+            const tm = new THREE.Mesh(treadGeom, matStairStep);
+            tm.position.copy(toThree(sc));
+            tm.rotation.y = yawStair;
+            tm.add(new THREE.LineSegments(treadEdgeGeo, new THREE.LineBasicMaterial({ color: 0x111111 })));
+            tm.userData = { class: 'IfcStairStep', tag: `${fl.tag}-STEP-${i + 1}`, info: info.info };
+            groups.Stairs.add(tm);
+          }
         } else {
           for (let i = 0; i < n; i++) {
             const sc = [fl.start_point[0] + (i + 0.5) * tread * ux, fl.start_point[1] + (i + 0.5) * tread * uy, z0 + (i + 0.5) * riser];
@@ -1216,47 +1438,481 @@
       groups.Pipes.add(obj);
     });
 
-    // Layer toggles
+    // SketchUp-style edge outlines for all solid meshes & InstancedMesh objects
+    const edgeMat = new THREE.LineBasicMaterial({ color: 0x111827, transparent: true, opacity: 0.72 });
+    const edgeGeomCache = new Map();
+    const tmpInstMat = new THREE.Matrix4();
+    const tmpEdgePos = new THREE.Vector3();
+    Object.entries(groups).forEach(([gName, grp]) => {
+      if (gName === 'Spaces' || gName === 'Pipes') return;
+      const toAdd = [];
+      grp.traverse(obj => {
+        if (obj.isLineSegments || obj.isLine) return;
+        if (obj.isInstancedMesh && obj.geometry && obj.count > 0) {
+          if (!edgeGeomCache.has(obj.geometry)) {
+            edgeGeomCache.set(obj.geometry, new THREE.EdgesGeometry(obj.geometry, 25));
+          }
+          const eGeo = edgeGeomCache.get(obj.geometry);
+          const posAttr = eGeo.getAttribute('position');
+          if (!posAttr || posAttr.count === 0) return;
+          const totalVerts = obj.count * posAttr.count;
+          const merged = new Float32Array(totalVerts * 3);
+          let cursor = 0;
+          for (let i = 0; i < obj.count; i++) {
+            obj.getMatrixAt(i, tmpInstMat);
+            for (let v = 0; v < posAttr.count; v++) {
+              tmpEdgePos.fromBufferAttribute(posAttr, v).applyMatrix4(tmpInstMat);
+              merged[cursor++] = tmpEdgePos.x;
+              merged[cursor++] = tmpEdgePos.y;
+              merged[cursor++] = tmpEdgePos.z;
+            }
+          }
+          const lineGeo = new THREE.BufferGeometry();
+          lineGeo.setAttribute('position', new THREE.BufferAttribute(merged, 3));
+          const lines = new THREE.LineSegments(lineGeo, edgeMat);
+          lines.raycast = () => {};
+          toAdd.push({ parent: grp, child: lines });
+        } else if (obj.isMesh && obj.geometry && !obj.userData._hasEdge) {
+          const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+          if (mat && mat.transparent && (mat.opacity ?? 1) < 0.3) return;
+          if (!edgeGeomCache.has(obj.geometry)) {
+            edgeGeomCache.set(obj.geometry, new THREE.EdgesGeometry(obj.geometry, 25));
+          }
+          const lines = new THREE.LineSegments(edgeGeomCache.get(obj.geometry), edgeMat);
+          lines.raycast = () => {};
+          obj.userData._hasEdge = true;
+          toAdd.push({ parent: obj, child: lines });
+        }
+      });
+      toAdd.forEach(({ parent, child }) => parent.add(child));
+    });
+
+    // Column Grid Lines & Axis Bubble Sprites (from resolved.grids)
+    const gridsGroup = new THREE.Group();
+    const axesX = (resolved.grids && resolved.grids.axes_x) || {};
+    const axesY = (resolved.grids && resolved.grids.axes_y) || {};
+    const xVals = Object.values(axesX).map(Number).filter(Number.isFinite);
+    const yVals = Object.values(axesY).map(Number).filter(Number.isFinite);
+    function makeGridBubble(label, borderColor) {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(20, 24, 34, 0.92)';
+      ctx.beginPath(); ctx.arc(64, 64, 52, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = borderColor; ctx.lineWidth = 7; ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = label.length > 3 ? 'bold 34px system-ui, sans-serif' : 'bold 42px system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, 64, 66);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
+      sp.scale.set(0.85, 0.85, 1);
+      return sp;
+    }
+    if (xVals.length > 0 && yVals.length > 0) {
+      const pad = 2.0;
+      const minX = Math.min(...xVals) - pad, maxX = Math.max(...xVals) + pad;
+      const minY = Math.min(...yVals) - pad, maxY = Math.max(...yVals) + pad;
+      const gridLineMatX = new THREE.LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.4, gapSize: 0.2, transparent: true, opacity: 0.55 });
+      const gridLineMatY = new THREE.LineDashedMaterial({ color: 0x34d399, dashSize: 0.4, gapSize: 0.2, transparent: true, opacity: 0.55 });
+      Object.entries(axesX).forEach(([name, x]) => {
+        const xv = Number(x);
+        const lg = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(xv, 0.015, -minY),
+          new THREE.Vector3(xv, 0.015, -maxY),
+        ]);
+        const line = new THREE.Line(lg, gridLineMatX);
+        line.computeLineDistances();
+        gridsGroup.add(line);
+        const b1 = makeGridBubble(name, '#38bdf8'); b1.position.set(xv, 0.35, -minY + 0.5); gridsGroup.add(b1);
+        const b2 = makeGridBubble(name, '#38bdf8'); b2.position.set(xv, 0.35, -maxY - 0.5); gridsGroup.add(b2);
+      });
+      Object.entries(axesY).forEach(([name, y]) => {
+        const yv = Number(y);
+        const lg = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(minX, 0.015, -yv),
+          new THREE.Vector3(maxX, 0.015, -yv),
+        ]);
+        const line = new THREE.Line(lg, gridLineMatY);
+        line.computeLineDistances();
+        gridsGroup.add(line);
+        const b1 = makeGridBubble(name, '#34d399'); b1.position.set(minX - 0.5, 0.35, -yv); gridsGroup.add(b1);
+        const b2 = makeGridBubble(name, '#34d399'); b2.position.set(maxX + 0.5, 0.35, -yv); gridsGroup.add(b2);
+      });
+      scene.add(gridsGroup);
+      groups.Grids = gridsGroup;
+    }
+
+    // Hierarchical Layer Explorer tree (matching Python viewer structure)
+    const countOf = (name) => {
+      const grp = groups[name];
+      if (!grp) return 0;
+      if (name === 'Grids') return Object.keys(axesX).length + Object.keys(axesY).length;
+      return grp.children.reduce((acc, obj) => acc + (obj.isInstancedMesh ? obj.count : (obj.isLineSegments ? 0 : 1)), 0);
+    };
+    const layerTreeDef = [
+      { name: 'architecture', children: [
+        { name: 'finishes', children: [
+          { name: 'coverings', group: 'Coverings' },
+          { name: 'spaces', group: 'Spaces' },
+        ]},
+        { name: 'openings', group: 'Openings' },
+        { name: 'railings', group: 'Railings' },
+        { name: 'roofs', group: 'Roofs' },
+        { name: 'stairs', group: 'Stairs' },
+        { name: 'walls', group: 'Walls' },
+      ]},
+      { name: 'structure', children: [
+        { name: 'framing', children: [
+          { name: 'columns', group: 'Columns' },
+          { name: 'beams', group: 'Beams' },
+        ]},
+        { name: 'slabs', group: 'Slabs' },
+      ]},
+      { name: 'mep', children: [
+        { name: 'plumbing', children: [
+          { name: 'pipes', group: 'Pipes' },
+          { name: 'sanitary', group: 'Sanitary' },
+        ]},
+        { name: 'equipment', group: 'Proxies' },
+      ]},
+      { name: 'furniture', group: 'Furniture' },
+      { name: 'annotations', children: [
+        { name: 'grids', group: 'Grids' },
+      ]},
+    ];
+
     const togglesEl = document.getElementById('layer-toggles');
-    Object.entries(groups).forEach(([name, grp]) => {
-      const lbl = document.createElement('label');
+    const allNodes = [];
+    const folderContainers = [];
+
+    function calcNodeCount(node) {
+      if (node.group) return countOf(node.group);
+      return (node.children || []).reduce((s, c) => s + calcNodeCount(c), 0);
+    }
+    function setNodeChecked(node, checked) {
+      if (node._cb) { node._cb.checked = checked; node._cb.indeterminate = false; }
+      if (node.group && groups[node.group]) groups[node.group].visible = checked;
+      (node.children || []).forEach(c => setNodeChecked(c, checked));
+    }
+    function syncParentChecks() {
+      const update = (node) => {
+        if (!node.children || node.children.length === 0) return node._cb ? node._cb.checked : true;
+        const states = node.children.map(update);
+        const allTrue = states.every(Boolean);
+        const allFalse = states.every(s => s === false);
+        if (node._cb) {
+          node._cb.checked = allTrue;
+          node._cb.indeterminate = !allTrue && !allFalse;
+        }
+        return allTrue ? true : (allFalse ? false : null);
+      };
+      layerTreeDef.forEach(update);
+    }
+    function renderNode(node, parentEl, depth) {
+      const hasChildren = Array.isArray(node.children) && node.children.length > 0;
+      const cnt = calcNodeCount(node);
+      if (cnt === 0 && !hasChildren) return;
+      const wrap = document.createElement('div');
+      wrap.dataset.label = node.name.toLowerCase();
+      const row = document.createElement('div');
+      row.className = 'tree-row';
+      const left = document.createElement('span');
+      left.className = 'tree-left';
+
+      const caret = document.createElement('span');
+      caret.className = 'tree-caret';
+      caret.textContent = hasChildren ? '▾' : '';
+      left.appendChild(caret);
+
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = true;
-      cb.addEventListener('change', () => { grp.visible = cb.checked; });
-      lbl.appendChild(cb);
-      lbl.appendChild(document.createTextNode(name));
-      togglesEl.appendChild(lbl);
+      cb.addEventListener('click', (e) => e.stopPropagation());
+      cb.addEventListener('change', () => {
+        setNodeChecked(node, cb.checked);
+        syncParentChecks();
+      });
+      node._cb = cb;
+      left.appendChild(cb);
+
+      const icon = document.createElement('span');
+      icon.className = 'tree-icon';
+      icon.textContent = hasChildren ? '📁' : '📄';
+      left.appendChild(icon);
+
+      const lbl = document.createElement('span');
+      lbl.className = 'tree-label';
+      lbl.textContent = node.name;
+      left.appendChild(lbl);
+
+      const cntEl = document.createElement('span');
+      cntEl.className = 'layer-count';
+      cntEl.textContent = `(${cnt})`;
+
+      row.appendChild(left);
+      row.appendChild(cntEl);
+      wrap.appendChild(row);
+
+      if (hasChildren) {
+        const kidsEl = document.createElement('div');
+        kidsEl.className = 'tree-children';
+        if (depth >= 1) {
+          kidsEl.classList.add('collapsed');
+          caret.textContent = '▸';
+        }
+        node.children.forEach(c => renderNode(c, kidsEl, depth + 1));
+        row.addEventListener('click', () => {
+          const isCollapsed = kidsEl.classList.toggle('collapsed');
+          caret.textContent = isCollapsed ? '▸' : '▾';
+        });
+        folderContainers.push({ kidsEl, caret });
+        wrap.appendChild(kidsEl);
+      }
+      parentEl.appendChild(wrap);
+      allNodes.push({ node, wrap });
+    }
+    layerTreeDef.forEach(n => renderNode(n, togglesEl, 0));
+
+    document.getElementById('layer-search').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      allNodes.forEach(({ node, wrap }) => {
+        if (!q) {
+          wrap.style.display = '';
+          return;
+        }
+        const matchSelf = node.name.toLowerCase().includes(q);
+        const matchChild = (node.children || []).some(c =>
+          c.name.toLowerCase().includes(q) || (c.children || []).some(gc => gc.name.toLowerCase().includes(q))
+        );
+        wrap.style.display = (matchSelf || matchChild) ? '' : 'none';
+      });
+      if (q) {
+        folderContainers.forEach(({ kidsEl, caret }) => { kidsEl.classList.remove('collapsed'); caret.textContent = '▾'; });
+      }
+    });
+    document.getElementById('btn-show-all').addEventListener('click', () => {
+      layerTreeDef.forEach(n => setNodeChecked(n, true));
+      syncParentChecks();
+    });
+    document.getElementById('btn-hide-all').addEventListener('click', () => {
+      layerTreeDef.forEach(n => setNodeChecked(n, false));
+      syncParentChecks();
+    });
+    document.getElementById('btn-expand-all').addEventListener('click', () => {
+      folderContainers.forEach(({ kidsEl, caret }) => { kidsEl.classList.remove('collapsed'); caret.textContent = '▾'; });
+    });
+    document.getElementById('btn-collapse-all').addEventListener('click', () => {
+      folderContainers.forEach(({ kidsEl, caret }) => { kidsEl.classList.add('collapsed'); caret.textContent = '▸'; });
     });
 
-    // Auto-frame camera
-    const box = new THREE.Box3().setFromObject(scene);
+    // Storeys list + top toolbar Storey filter buttons
+    const storeys = resolved.storeys || IR.storeys || [];
+    const storeyListEl = document.getElementById('storey-list');
+    const storeyBtnsEl = document.getElementById('storey-buttons');
+    const sectionPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 999);
+    renderer.localClippingEnabled = true;
+
+    function applyCutElevation(zCut) {
+      const isActive = zCut < 900;
+      sectionPlane.constant = zCut;
+      Object.values(groups).forEach(g => {
+        g.traverse(obj => {
+          if (obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach(m => {
+              m.clippingPlanes = isActive ? [sectionPlane] : [];
+              m.needsUpdate = true;
+            });
+          }
+        });
+      });
+    }
+
+    const storeyBtns = [];
+    function makeStoreyBtn(label, cutZ, active) {
+      const btn = document.createElement('button');
+      btn.className = 'tb-btn' + (active ? ' active' : '');
+      btn.textContent = label;
+      btn.addEventListener('click', () => {
+        storeyBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        applyCutElevation(cutZ);
+      });
+      storeyBtnsEl.appendChild(btn);
+      storeyBtns.push(btn);
+    }
+    makeStoreyBtn('All Storeys', 999, true);
+    storeys.forEach(s => {
+      const elev = Number(s.elevation ?? 0);
+      const h = Number(s.height ?? 3.0);
+      const lbl = `${s.id} (${elev >= 0 ? '+' : ''}${elev.toFixed(1)}m)`;
+      const row = document.createElement('div');
+      row.textContent = `${s.name || s.id}: ${elev >= 0 ? '+' : ''}${elev.toFixed(2)}m (h: ${h.toFixed(2)}m)`;
+      storeyListEl.appendChild(row);
+      makeStoreyBtn(lbl, elev + h + 0.05, false);
+    });
+
+    // Auto-frame camera around building geometry (exclude ground GridHelper)
+    const box = new THREE.Box3();
+    Object.values(groups).forEach(g => {
+      if (g.children.length > 0) box.expandByObject(g);
+    });
+    const modelCenter = new THREE.Vector3();
+    let modelSize = 20;
     if (!box.isEmpty()) {
-      const center = box.getCenter(new THREE.Vector3());
-      const size = box.getSize(new THREE.Vector3()).length();
-      controls.target.copy(center);
-      camera.position.copy(center).add(new THREE.Vector3(size * 0.9, size * 0.7, size * 0.9));
+      box.getCenter(modelCenter);
+      modelSize = box.getSize(new THREE.Vector3()).length();
+      controls.target.copy(modelCenter);
+      camera.position.copy(modelCenter).add(new THREE.Vector3(modelSize * 0.72, modelSize * 0.52, modelSize * 0.78));
       controls.update();
     }
 
-    // Raycaster inspector (supports both InstancedMesh & regular Mesh)
+    // View presets (Top / Isometric / Front / Side)
+    const viewButtons = Array.from(document.querySelectorAll('#top-toolbar .tb-btn[data-view]'));
+    function setCameraPreset(mode) {
+      viewButtons.forEach(b => b.classList.toggle('active', b.dataset.view === mode));
+      controls.target.copy(modelCenter);
+      const d = modelSize * 1.1;
+      if (mode === 'top') camera.position.copy(modelCenter).add(new THREE.Vector3(0, d, 0.01));
+      else if (mode === 'front') camera.position.copy(modelCenter).add(new THREE.Vector3(0, modelSize * 0.12, d));
+      else if (mode === 'side') camera.position.copy(modelCenter).add(new THREE.Vector3(d, modelSize * 0.12, 0));
+      else camera.position.copy(modelCenter).add(new THREE.Vector3(modelSize * 0.72, modelSize * 0.52, modelSize * 0.78));
+      controls.update();
+    }
+    viewButtons.forEach(btn => btn.addEventListener('click', () => setCameraPreset(btn.dataset.view)));
+
+    // X-Ray toggle
+    let xrayOn = false;
+    const savedOpacity = new Map();
+    document.getElementById('btn-xray').addEventListener('click', (e) => {
+      xrayOn = !xrayOn;
+      e.target.classList.toggle('active', xrayOn);
+      Object.values(groups).forEach(g => {
+        g.traverse(obj => {
+          if (obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach(m => {
+              if (!savedOpacity.has(m)) savedOpacity.set(m, { opacity: m.opacity, transparent: m.transparent });
+              if (xrayOn) {
+                m.transparent = true;
+                m.opacity = Math.min(m.opacity, 0.25);
+              } else {
+                const orig = savedOpacity.get(m);
+                m.transparent = orig.transparent;
+                m.opacity = orig.opacity;
+              }
+              m.needsUpdate = true;
+            });
+          }
+        });
+      });
+    });
+
+    // Section cut slider toggle
+    const sectionBar = document.getElementById('section-bar');
+    const sectionSlider = document.getElementById('section-slider');
+    const sectionVal = document.getElementById('section-val');
+    if (!box.isEmpty()) {
+      sectionSlider.min = Math.floor(box.min.y - 1);
+      sectionSlider.max = Math.ceil(box.max.y + 1);
+      sectionSlider.value = sectionSlider.max;
+      sectionVal.textContent = `${Number(sectionSlider.value).toFixed(1)}m`;
+    }
+    let sectionOn = false;
+    document.getElementById('btn-section').addEventListener('click', (e) => {
+      sectionOn = !sectionOn;
+      e.target.classList.toggle('active', sectionOn);
+      sectionBar.style.display = sectionOn ? 'flex' : 'none';
+      applyCutElevation(sectionOn ? Number(sectionSlider.value) : 999);
+    });
+    sectionSlider.addEventListener('input', () => {
+      const z = Number(sectionSlider.value);
+      sectionVal.textContent = `${z.toFixed(1)}m`;
+      if (sectionOn) applyCutElevation(z);
+    });
+
+    // Raycaster inspector (supports both InstancedMesh & regular Mesh + visual highlight overlay)
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     const inspector = document.getElementById('inspector');
+    const highlightMat = new THREE.MeshBasicMaterial({
+      color: 0xffaa00, transparent: true, opacity: 0.45,
+      depthTest: true, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const highlightEdgeMat = new THREE.LineBasicMaterial({ color: 0xffaa00, depthTest: false });
+    let highlightGroup = null;
+    function clearHighlight() {
+      if (highlightGroup) {
+        scene.remove(highlightGroup);
+        highlightGroup.traverse(o => { if (o.isLineSegments && o.geometry) o.geometry.dispose(); });
+        highlightGroup = null;
+      }
+    }
+    function isEffectivelyVisible(obj) {
+      let cur = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    }
+    function showHighlight(hit) {
+      clearHighlight();
+      const obj = hit.object;
+      if (!obj || !obj.geometry) return;
+      obj.updateWorldMatrix(true, false);
+      const worldMat = obj.matrixWorld.clone();
+      if (obj.isInstancedMesh && hit.instanceId !== undefined) {
+        const instMat = new THREE.Matrix4();
+        obj.getMatrixAt(hit.instanceId, instMat);
+        worldMat.multiply(instMat);
+      }
+      highlightGroup = new THREE.Group();
+      const hlMesh = new THREE.Mesh(obj.geometry, highlightMat);
+      hlMesh.applyMatrix4(worldMat);
+      hlMesh.renderOrder = 998;
+      hlMesh.raycast = () => {};
+      highlightGroup.add(hlMesh);
+      const hlEdge = new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry, 25), highlightEdgeMat);
+      hlEdge.applyMatrix4(worldMat);
+      hlEdge.renderOrder = 999;
+      hlEdge.raycast = () => {};
+      highlightGroup.add(hlEdge);
+      scene.add(highlightGroup);
+    }
+
     window.addEventListener('click', (e) => {
-      if (e.target.closest('#hud')) return;
+      if (e.target.closest('.panel') || e.target.closest('#top-toolbar') || e.target.closest('#section-bar')) return;
       pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
       pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(pickables, false);
+      const visPickables = pickables.filter(isEffectivelyVisible);
+      const hits = raycaster.intersectObjects(visPickables, false);
       if (hits.length > 0) {
         const hit = hits[0];
         const ud = hit.object.userData;
         const d = (ud.instancedMeta && hit.instanceId !== undefined) ? ud.instancedMeta[hit.instanceId] : ud;
         if (d && d.tag) {
-          inspector.innerHTML = `<strong>${d.class}</strong> <code>${d.tag}</code><br/>${d.info}`;
+          showHighlight(hit);
+          const p = hit.point;
+          inspector.innerHTML =
+            `<div class="insp-tag-badge">${d.class || 'Element'}</div>` +
+            `<div class="insp-row"><span class="insp-k">Tag</span><span class="insp-v">${d.tag} <button id="btn-copy-tag" style="margin-left:4px;font-size:9px;padding:1px 5px;background:#334155;color:#fff;border:1px solid #475569;border-radius:3px;cursor:pointer;">Copy</button></span></div>` +
+            `<div class="insp-row"><span class="insp-k">Details</span><span class="insp-v">${d.info || '-'}</span></div>` +
+            `<div class="insp-row"><span class="insp-k">Point (X,Y,Z)</span><span class="insp-v">(${p.x.toFixed(2)}, ${(-p.z).toFixed(2)}, ${p.y.toFixed(2)})</span></div>`;
+          const copyBtn = document.getElementById('btn-copy-tag');
+          if (copyBtn) {
+            copyBtn.addEventListener('click', () => {
+              if (navigator.clipboard) navigator.clipboard.writeText(d.tag).catch(() => {});
+              copyBtn.textContent = 'Copied!';
+              setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1000);
+            });
+          }
+          return;
         }
       }
+      clearHighlight();
+      inspector.innerHTML = '<span style="color:#94a3b8;">Click any 3D element to inspect its tag, class &amp; dimensions.</span>';
     });
 
     window.addEventListener('resize', () => {

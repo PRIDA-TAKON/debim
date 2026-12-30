@@ -295,6 +295,10 @@ pub struct ResolvedRoof {
     pub overhang_edges: Option<ResolvedOverhangEdges>,
     #[serde(default)]
     pub ridge_orientation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rafter_spacing: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purlin_spacing: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1360,14 +1364,26 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     } else {
                         (elem.width.unwrap_or(0.3), elem.depth.unwrap_or(0.3))
                     };
-                    let h = elem.height.unwrap_or(storey_h);
+                    let base_dx = placement.offset_base.as_ref().and_then(|v| v.first().copied()).unwrap_or(0.0);
+                    let base_dy = placement.offset_base.as_ref().and_then(|v| v.get(1).copied()).unwrap_or(0.0);
+                    let base_dz = placement.offset_base.as_ref().and_then(|v| v.get(2).copied()).unwrap_or(0.0);
+                    let base_z = storey_elev + placement.offset_z + pos_z + base_dz;
+                    let h = if let Some(eh) = elem.height.or(placement.height) {
+                        eh
+                    } else if let Some(top_st) = placement.top_storey.as_deref() {
+                        let top_elev = storey_map.get(top_st).map(|s| s.elevation).unwrap_or(storey_elev + storey_h);
+                        let diff = top_elev - base_z;
+                        if diff > 1e-4 { diff } else { storey_h }
+                    } else {
+                        storey_h
+                    };
 
                     resolved.columns.push(ResolvedColumn {
                         tag,
                         storey: storey_id.to_string(),
-                        x: point[0] + placement.offset_x,
-                        y: point[1] + placement.offset_y,
-                        z: storey_elev + placement.offset_z + pos_z,
+                        x: point[0] + placement.offset_x + base_dx,
+                        y: point[1] + placement.offset_y + base_dy,
+                        z: base_z,
                         width: w,
                         depth: d,
                         height: h,
@@ -1395,7 +1411,24 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     let storey_elev = storey_map.get(storey_id).map(|s| s.elevation).unwrap_or(0.0);
 
                     let (w, d) = if let Some(prof) = &elem.profile {
-                        (prof.width.unwrap_or(0.2), prof.depth.unwrap_or(0.4))
+                        let parsed = prof.section.as_deref().and_then(|sec| {
+                            let s = sec.trim().to_ascii_uppercase().replace(' ', "").replace('-', "");
+                            let rest = s.strip_prefix(['H', 'I', 'W', 'C', 'U', 'L'])?;
+                            let nums: Vec<f64> = rest
+                                .split(['X', '*'])
+                                .filter_map(|p| p.parse::<f64>().ok())
+                                .collect();
+                            if nums.len() >= 2 {
+                                // Section format: Depth x Width (in mm) -> (width_m, depth_m)
+                                Some((nums[1] / 1000.0, nums[0] / 1000.0))
+                            } else {
+                                None
+                            }
+                        });
+                        (
+                            prof.width.or_else(|| parsed.map(|p| p.0)).unwrap_or(0.2),
+                            prof.depth.or_else(|| parsed.map(|p| p.1)).unwrap_or(0.4),
+                        )
                     } else {
                         (elem.width.unwrap_or(0.2), elem.depth.unwrap_or(0.4))
                     };
@@ -1408,8 +1441,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     resolved.beams.push(ResolvedBeam {
                         tag,
                         storey: storey_id.to_string(),
-                        start: [p1[0], p1[1], storey_elev + z1_pos],
-                        end: [p2[0], p2[1], storey_elev + z2_pos],
+                        start: [p1[0] + placement.offset_x, p1[1] + placement.offset_y, storey_elev + z1_pos + placement.offset_z],
+                        end: [p2[0] + placement.offset_x, p2[1] + placement.offset_y, storey_elev + z2_pos + placement.offset_z],
                         width: w,
                         depth: d,
                         length,
@@ -1708,6 +1741,8 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         overhang: overhang_scalar,
                         overhang_edges,
                         ridge_orientation: placement.ridge_orientation.clone(),
+                        rafter_spacing: elem.framing.as_ref().and_then(|f| f.rafter_spacing),
+                        purlin_spacing: elem.framing.as_ref().and_then(|f| f.purlin_spacing),
                     });
 
                     for (cidx, child) in elem.children.iter().enumerate() {
@@ -2153,7 +2188,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 let mut rotation_deg = 0.0;
                 if let Some(p) = &elem.placement {
                     offset_z = p.offset_z;
-                    rotation_deg = p.rotation_deg;
+                    rotation_deg = p.effective_rotation_deg();
                     if let Some(pos) = &p.position {
                         pos_xy = [pos.first().copied().unwrap_or(0.0), pos.get(1).copied().unwrap_or(0.0)];
                         if let Some(pz) = pos.get(2) {
@@ -2647,13 +2682,16 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     pos_xy[0] += p.offset_x;
                     pos_xy[1] += p.offset_y;
                 }
-                let thickness = elem.thickness.unwrap_or(0.20);
+                let thickness = elem.thickness
+                    .or_else(|| elem.extra.get("pavement_surface_thickness").and_then(|v| v.as_f64()))
+                    .unwrap_or(0.20);
                 let width = span_len
                     .or(elem.width)
                     .or_else(|| elem.dimensions.as_ref().and_then(|d| d.width))
                     .or_else(|| elem.profile.as_ref().and_then(|pr| pr.width))
                     .unwrap_or(1.0);
                 let depth = elem.depth
+                    .or_else(|| elem.extra.get("road_width").and_then(|v| v.as_f64()))
                     .or_else(|| elem.dimensions.as_ref().and_then(|d| d.depth))
                     .or_else(|| elem.profile.as_ref().and_then(|pr| pr.depth))
                     .or_else(|| if span_len.is_none() { elem.extra.get("length").and_then(|v| v.as_f64()) } else { None })

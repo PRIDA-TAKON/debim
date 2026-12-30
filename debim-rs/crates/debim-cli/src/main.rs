@@ -38,6 +38,11 @@ fn main() {
             scale,
             no_hatch,
             no_dims,
+            arch_only,
+            blocks_dir,
+            grid_ext_mm,
+            dim_offset_1_mm,
+            dim_offset_2_mm,
             strict,
         } => commands::execute_dxf(
             &manifest,
@@ -49,6 +54,11 @@ fn main() {
             scale,
             no_hatch,
             no_dims,
+            arch_only,
+            blocks_dir.as_deref(),
+            grid_ext_mm,
+            dim_offset_1_mm,
+            dim_offset_2_mm,
             strict,
         ),
         Commands::Diff { base, target, prices, format } => {

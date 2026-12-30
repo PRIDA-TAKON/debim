@@ -69,6 +69,11 @@ pub fn execute_dxf(
     scale: f64,
     no_hatch: bool,
     no_dims: bool,
+    arch_only: bool,
+    blocks_dir: Option<&Path>,
+    grid_ext_mm: f64,
+    dim_offset_1_mm: f64,
+    dim_offset_2_mm: f64,
     strict: bool,
 ) -> Result<(), String> {
     let t0 = Instant::now();
@@ -113,6 +118,11 @@ pub fn execute_dxf(
         scale: scale.max(1.0),
         include_hatches: !no_hatch,
         include_dimensions: !no_dims,
+        arch_only,
+        blocks_dir: blocks_dir.map(|p| p.to_path_buf()),
+        grid_ext_mm: grid_ext_mm.max(0.0),
+        dim_offset_1_mm: dim_offset_1_mm.max(0.0),
+        dim_offset_2_mm: dim_offset_2_mm.max(dim_offset_1_mm.max(0.0)),
         ..DxfOptions::default()
     };
 

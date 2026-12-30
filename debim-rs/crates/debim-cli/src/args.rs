@@ -177,6 +177,26 @@ pub enum Commands {
         #[arg(long = "no-dims", default_value_t = false)]
         no_dims: bool,
 
+        /// Omit structural slab/beam overlays (S-SLAB, S-BEAM) for clean architectural floor plans (A-101/A-102)
+        #[arg(long = "arch-only", default_value_t = false)]
+        arch_only: bool,
+
+        /// Optional directory of external DXF block files (<fixture_type>.dxf or <tag>.dxf) overriding built-in procedural symbols
+        #[arg(long = "blocks-dir")]
+        blocks_dir: Option<PathBuf>,
+
+        /// Grid line extension beyond outer axes in mm at 1:100 (default 1500)
+        #[arg(long = "grid-ext-mm", default_value_t = 1500.0)]
+        grid_ext_mm: f64,
+
+        /// Inner (bay) grid dimension line offset from outer axis in mm at 1:100 (default 1125)
+        #[arg(long = "dim-offset-1-mm", default_value_t = 1125.0)]
+        dim_offset_1_mm: f64,
+
+        /// Outer (overall) grid dimension line offset from outer axis in mm at 1:100 (default 2175)
+        #[arg(long = "dim-offset-2-mm", default_value_t = 2175.0)]
+        dim_offset_2_mm: f64,
+
         /// Strict mode: abort export if any validation warnings are present
         #[arg(long = "strict", default_value_t = false)]
         strict: bool,

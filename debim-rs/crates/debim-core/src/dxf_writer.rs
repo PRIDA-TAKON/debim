@@ -66,6 +66,16 @@ pub struct DxfOptions {
     pub include_hatches: bool,
     /// Include linear grid dimensions (`DIMENSION` entities with pre-rendered blocks).
     pub include_dimensions: bool,
+    /// Omit structural slab/beam overlays (`S-SLAB`, `S-BEAM`) for clean architectural floor plans.
+    pub arch_only: bool,
+    /// Optional directory containing external DXF block files (`<fixture_type>.dxf` or `<tag>.dxf`) overriding built-in procedural symbols.
+    pub blocks_dir: Option<std::path::PathBuf>,
+    /// Grid line extension beyond outer grid axes in mm at 1:100 (default `1500.0`, scaled by `anno_scale`).
+    pub grid_ext_mm: f64,
+    /// Inner (bay) grid dimension line offset from outer grid axis in mm at 1:100 (default `1125.0`, scaled by `anno_scale`).
+    pub dim_offset_1_mm: f64,
+    /// Outer (overall) grid dimension line offset from outer grid axis in mm at 1:100 (default `2175.0`, scaled by `anno_scale`).
+    pub dim_offset_2_mm: f64,
 }
 
 impl Default for DxfOptions {
@@ -78,6 +88,11 @@ impl Default for DxfOptions {
             scale: 100.0,
             include_hatches: true,
             include_dimensions: true,
+            arch_only: false,
+            blocks_dir: None,
+            grid_ext_mm: 1500.0,
+            dim_offset_1_mm: 1125.0,
+            dim_offset_2_mm: 2175.0,
         }
     }
 }
@@ -100,11 +115,15 @@ const STANDARD_LAYERS: &[LayerDef] = &[
     LayerDef { name: "S-COLS", color: 1, linetype: "CONTINUOUS", lineweight: 50 },
     LayerDef { name: "S-BEAM", color: 3, linetype: "DASHED", lineweight: 25 },
     LayerDef { name: "S-SLAB", color: 9, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "A-SLAB", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
     LayerDef { name: "S-FOOTING", color: 5, linetype: "DASHED", lineweight: 25 },
     LayerDef { name: "A-ROOF", color: 6, linetype: "DASHED", lineweight: 18 },
+    LayerDef { name: "A-GUTTER", color: 4, linetype: "CONTINUOUS", lineweight: 18 },
+    LayerDef { name: "A-RAIL", color: 8, linetype: "CONTINUOUS", lineweight: 18 },
     LayerDef { name: "A-STAIR", color: 7, linetype: "CONTINUOUS", lineweight: 25 },
     LayerDef { name: "A-DOOR-WIND", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
-    LayerDef { name: "A-FURN", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
+    LayerDef { name: "ID-FURN", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
+    LayerDef { name: "SN-FIXT", color: 5, linetype: "CONTINUOUS", lineweight: 18 },
     LayerDef { name: "A-HATCH", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
     LayerDef { name: "A-ANNO-TEXT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
     LayerDef { name: "A-ANNO-DIMS", color: 6, linetype: "CONTINUOUS", lineweight: 18 },
@@ -301,16 +320,22 @@ pub fn compile_storey_to_dxf(
     // -----------------------------------------------------------------------
     // 1. GRIDS (Cartesian + sub_grids + Radial) & GRID DIMENSIONS
     // -----------------------------------------------------------------------
-    let axes_x = resolved.grids.merged_axes_x();
-    let axes_y = resolved.grids.merged_axes_y();
+    let axes_x = &resolved.grids.axes_x;
+    let axes_y = &resolved.grids.axes_y;
 
     let bubble_r = 350.0 * anno_scale;
     let bubble_text_h = 250.0 * anno_scale;
-    let grid_ext = 1500.0 * anno_scale;
+    let grid_ext = opts.grid_ext_mm.max(0.0) * anno_scale;
+    let dim_off_1 = opts.dim_offset_1_mm.max(0.0) * anno_scale;
+    let dim_off_2 = opts.dim_offset_2_mm.max(opts.dim_offset_1_mm.max(0.0)) * anno_scale;
+
+    let mut xs: Vec<(String, f64)> = Vec::new();
+    let mut ys: Vec<(String, f64)> = Vec::new();
+    let mut grid_bounds: Option<(f64, f64, f64, f64)> = None;
 
     if !axes_x.is_empty() && !axes_y.is_empty() {
-        let mut xs: Vec<(String, f64)> = axes_x.iter().map(|(k, &v)| (k.clone(), v * u)).collect();
-        let mut ys: Vec<(String, f64)> = axes_y.iter().map(|(k, &v)| (k.clone(), v * u)).collect();
+        xs = axes_x.iter().map(|(k, &v)| (k.clone(), v * u)).collect();
+        ys = axes_y.iter().map(|(k, &v)| (k.clone(), v * u)).collect();
         xs.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
         ys.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -318,147 +343,8 @@ pub fn compile_storey_to_dxf(
         let max_x = xs.last().unwrap().1;
         let min_y = ys.first().unwrap().1;
         let max_y = ys.last().unwrap().1;
-
-        for (label, x) in &xs {
-            let y1 = min_y - grid_ext;
-            let y2 = max_y + grid_ext;
-            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", *x, y1, *x, y2);
-            let cy = y2 + bubble_r;
-            write_circle(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", *x, cy, bubble_r);
-            write_text_centered(
-                &mut entities,
-                &mut hgen,
-                &model_space_br_h,
-                "A-GRID",
-                &opts.text_style_name,
-                *x,
-                cy,
-                bubble_text_h,
-                label,
-            );
-            bbox.include(*x - bubble_r, y1);
-            bbox.include(*x + bubble_r, cy + bubble_r);
-        }
-
-        for (label, y) in &ys {
-            let x1 = min_x - grid_ext;
-            let x2 = max_x + grid_ext;
-            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", x1, *y, x2, *y);
-            let cx = x1 - bubble_r;
-            write_circle(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", cx, *y, bubble_r);
-            write_text_centered(
-                &mut entities,
-                &mut hgen,
-                &model_space_br_h,
-                "A-GRID",
-                &opts.text_style_name,
-                cx,
-                *y,
-                bubble_text_h,
-                label,
-            );
-            bbox.include(cx - bubble_r, *y - bubble_r);
-            bbox.include(x2, *y + bubble_r);
-        }
-
-        // Linear grid dimensions (sub-spans + overall)
-        if opts.include_dimensions {
-            let dim_offset_1 = min_y - grid_ext * 0.75;
-            let dim_offset_2 = min_y - grid_ext * 1.45;
-            if xs.len() >= 2 {
-                // Individual bay dimensions along X (bottom)
-                for w in xs.windows(2) {
-                    if (w[1].1 - w[0].1).abs() > 1e-3 {
-                        dim_counter += 1;
-                        emit_linear_dimension(
-                            &mut entities,
-                            &mut dim_blocks,
-                            &mut hgen,
-                            &model_space_br_h,
-                            "A-ANNO-DIMS",
-                            &opts.text_style_name,
-                            dim_counter,
-                            (w[0].1, min_y),
-                            (w[1].1, min_y),
-                            (w[0].1, dim_offset_1),
-                            false,
-                            anno_scale,
-                            opts.units,
-                        );
-                        stats.dimensions += 1;
-                    }
-                }
-                // Overall X dimension (if >2 axes)
-                if xs.len() > 2 && (max_x - min_x).abs() > 1e-3 {
-                    dim_counter += 1;
-                    emit_linear_dimension(
-                        &mut entities,
-                        &mut dim_blocks,
-                        &mut hgen,
-                        &model_space_br_h,
-                        "A-ANNO-DIMS",
-                        &opts.text_style_name,
-                        dim_counter,
-                        (min_x, min_y),
-                        (max_x, min_y),
-                        (min_x, dim_offset_2),
-                        false,
-                        anno_scale,
-                        opts.units,
-                    );
-                    stats.dimensions += 1;
-                    bbox.include(min_x, dim_offset_2 - 300.0 * anno_scale);
-                }
-            }
-
-            let dim_x_1 = max_x + grid_ext * 0.75;
-            let dim_x_2 = max_x + grid_ext * 1.45;
-            if ys.len() >= 2 {
-                // Individual bay dimensions along Y (right)
-                for w in ys.windows(2) {
-                    if (w[1].1 - w[0].1).abs() > 1e-3 {
-                        dim_counter += 1;
-                        emit_linear_dimension(
-                            &mut entities,
-                            &mut dim_blocks,
-                            &mut hgen,
-                            &model_space_br_h,
-                            "A-ANNO-DIMS",
-                            &opts.text_style_name,
-                            dim_counter,
-                            (max_x, w[0].1),
-                            (max_x, w[1].1),
-                            (dim_x_1, w[0].1),
-                            true,
-                            anno_scale,
-                            opts.units,
-                        );
-                        stats.dimensions += 1;
-                    }
-                }
-                // Overall Y dimension
-                if ys.len() > 2 && (max_y - min_y).abs() > 1e-3 {
-                    dim_counter += 1;
-                    emit_linear_dimension(
-                        &mut entities,
-                        &mut dim_blocks,
-                        &mut hgen,
-                        &model_space_br_h,
-                        "A-ANNO-DIMS",
-                        &opts.text_style_name,
-                        dim_counter,
-                        (max_x, min_y),
-                        (max_x, max_y),
-                        (dim_x_2, min_y),
-                        true,
-                        anno_scale,
-                        opts.units,
-                    );
-                    stats.dimensions += 1;
-                    bbox.include(dim_x_2 + 300.0 * anno_scale, max_y);
-                }
-            }
-        }
+        grid_bounds = Some((min_x, max_x, min_y, max_y));
+        // (Grid lines, bubbles, and linear grid dimensions emitted after ROOFS in section 9c so roof WIPEOUT never hides them)
     }
 
     // Radial grids
@@ -472,18 +358,57 @@ pub fn compile_storey_to_dxf(
     }
 
     // -----------------------------------------------------------------------
-    // 2. SLABS (S-SLAB)
+    // 2. SLABS (S-SLAB for structural, A-SLAB for architectural exterior/steps)
     // -----------------------------------------------------------------------
-    for slab in &resolved.slabs {
-        if slab.storey != storey_id || slab.boundary.len() < 3 {
-            continue;
+    if !opts.arch_only {
+        for slab in &resolved.slabs {
+            if slab.storey != storey_id || slab.boundary.len() < 3 {
+                continue;
+            }
+            let pts: Vec<(f64, f64)> = slab.boundary.iter().map(|p| (p[0] * u, p[1] * u)).collect();
+            for &(x, y) in &pts {
+                bbox.include(x, y);
+            }
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "S-SLAB", &pts, true);
+            stats.slabs += 1;
         }
-        let pts: Vec<(f64, f64)> = slab.boundary.iter().map(|p| (p[0] * u, p[1] * u)).collect();
-        for &(x, y) in &pts {
-            bbox.include(x, y);
+    } else {
+        let is_first_floor = storey_id.eq_ignore_ascii_case("FL1") || storey_id.eq_ignore_ascii_case("L1");
+        for slab in &resolved.slabs {
+            if slab.boundary.len() < 3 {
+                continue;
+            }
+            let tag_u = slab.tag.to_ascii_uppercase();
+            if tag_u.starts_with("STR-") || tag_u.contains("ROAD") {
+                continue;
+            }
+            let same_storey = slab.storey == storey_id;
+            let ground_ext_for_fl1 = is_first_floor
+                && slab.storey.eq_ignore_ascii_case("Ground")
+                && (tag_u.contains("PARK")
+                    || tag_u.contains("APRON")
+                    || tag_u.contains("STEP")
+                    || tag_u.contains("PORCH")
+                    || tag_u.contains("REAR"));
+            if !same_storey && !ground_ext_for_fl1 {
+                continue;
+            }
+            let is_arch_ext = tag_u.contains("PARK")
+                || tag_u.contains("APRON")
+                || tag_u.contains("STEP")
+                || tag_u.contains("PORCH")
+                || tag_u.contains("REAR")
+                || tag_u.contains("BALC");
+            if !is_arch_ext {
+                continue;
+            }
+            let pts: Vec<(f64, f64)> = slab.boundary.iter().map(|p| (p[0] * u, p[1] * u)).collect();
+            for &(x, y) in &pts {
+                bbox.include(x, y);
+            }
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-SLAB", &pts, true);
+            stats.slabs += 1;
         }
-        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "S-SLAB", &pts, true);
-        stats.slabs += 1;
     }
 
     // -----------------------------------------------------------------------
@@ -505,36 +430,25 @@ pub fn compile_storey_to_dxf(
         stats.footings += 1;
     }
 
-    // -----------------------------------------------------------------------
-    // 4. ROOFS (A-ROOF)
-    // -----------------------------------------------------------------------
-    for roof in &resolved.roofs {
-        if roof.storey != storey_id || roof.boundary.len() < 3 {
-            continue;
-        }
-        let pts: Vec<(f64, f64)> = roof.boundary.iter().map(|p| (p[0] * u, p[1] * u)).collect();
-        for &(x, y) in &pts {
-            bbox.include(x, y);
-        }
-        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", &pts, true);
-        stats.roofs += 1;
-    }
+    // (ROOFS moved to section 9b after Columns so gable roofs mask lower carport columns/walls)
 
     // -----------------------------------------------------------------------
     // 5. BEAMS OVERHEAD (S-BEAM)
     // -----------------------------------------------------------------------
-    for beam in &resolved.beams {
-        if beam.storey != storey_id {
-            continue;
+    if !opts.arch_only {
+        for beam in &resolved.beams {
+            if beam.storey != storey_id {
+                continue;
+            }
+            let x1 = beam.start[0] * u;
+            let y1 = beam.start[1] * u;
+            let x2 = beam.end[0] * u;
+            let y2 = beam.end[1] * u;
+            bbox.include(x1, y1);
+            bbox.include(x2, y2);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "S-BEAM", x1, y1, x2, y2);
+            stats.beams += 1;
         }
-        let x1 = beam.start[0] * u;
-        let y1 = beam.start[1] * u;
-        let x2 = beam.end[0] * u;
-        let y2 = beam.end[1] * u;
-        bbox.include(x1, y1);
-        bbox.include(x2, y2);
-        write_line(&mut entities, &mut hgen, &model_space_br_h, "S-BEAM", x1, y1, x2, y2);
-        stats.beams += 1;
     }
 
     // -----------------------------------------------------------------------
@@ -543,6 +457,10 @@ pub fn compile_storey_to_dxf(
     let mut wall_lookup: HashMap<&str, &crate::spatial::ResolvedWall> = HashMap::new();
     for wall in &resolved.walls {
         if wall.storey != storey_id {
+            continue;
+        }
+        // Skip thin horizontal gable siding planks / trim boards in floor-plan cut plane
+        if wall.height < 0.50 || wall.tag.to_ascii_uppercase().contains("SIDING") {
             continue;
         }
         wall_lookup.insert(wall.tag.as_str(), wall);
@@ -635,31 +553,73 @@ pub fn compile_storey_to_dxf(
     }
 
     // -----------------------------------------------------------------------
-    // 8. COLUMNS (S-COLS) & SOLID HATCH (A-HATCH)
+    // 7b. WALL-TO-WALL JUNCTION CAPS (A-WALL) — WIPEOUT + min-thickness square
     // -----------------------------------------------------------------------
-    for col in &resolved.columns {
-        if col.storey != storey_id {
-            continue;
+    {
+        let mut wall_segs: Vec<(f64, f64, f64, f64, f64)> = Vec::new();
+        for wall in &resolved.walls {
+            if wall.storey != storey_id || wall.is_curved {
+                continue;
+            }
+            let tag_u = wall.tag.to_ascii_uppercase();
+            if wall.height < 0.50 || tag_u.contains("SIDING") {
+                continue;
+            }
+            let t = wall.thickness.max(0.05) * u;
+            wall_segs.push((wall.start[0] * u, wall.start[1] * u, wall.end[0] * u, wall.end[1] * u, t));
         }
-        let cx = col.x * u;
-        let cy = col.y * u;
-        let w = col.width.max(0.1) * u;
-        let d = col.depth.max(0.1) * u;
-        let pts = rect_corners(cx, cy, w, d, col.rotation_deg);
-        for &(px, py) in &pts {
-            bbox.include(px, py);
+        let mut junctions: Vec<(f64, f64, f64)> = Vec::new();
+        for i in 0..wall_segs.len() {
+            let (x1, y1, x2, y2, t1) = wall_segs[i];
+            let dx1 = x2 - x1;
+            let dy1 = y2 - y1;
+            let len1 = (dx1 * dx1 + dy1 * dy1).sqrt();
+            if len1 < 1e-3 {
+                continue;
+            }
+            for j in (i + 1)..wall_segs.len() {
+                let (x3, y3, x4, y4, t2) = wall_segs[j];
+                let dx2 = x4 - x3;
+                let dy2 = y4 - y3;
+                let len2 = (dx2 * dx2 + dy2 * dy2).sqrt();
+                if len2 < 1e-3 {
+                    continue;
+                }
+                let denom = dx1 * dy2 - dy1 * dx2;
+                // Skip nearly parallel/collinear walls
+                if denom.abs() < 1e-3 * len1 * len2 {
+                    continue;
+                }
+                let s_min = t1.min(t2);
+                let tol_u = (0.5 * t1.max(t2) + 0.02 * u) / len1;
+                let tol_v = (0.5 * t1.max(t2) + 0.02 * u) / len2;
+                let p = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / denom;
+                let q = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / denom;
+                if p >= -tol_u && p <= 1.0 + tol_u && q >= -tol_v && q <= 1.0 + tol_v {
+                    let ix = x1 + p * dx1;
+                    let iy = y1 + p * dy1;
+                    if !junctions.iter().any(|&(jx, jy, _)| (jx - ix).hypot(jy - iy) < s_min * 0.6) {
+                        junctions.push((ix, iy, s_min));
+                    }
+                }
+            }
         }
-        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "S-COLS", &pts, true);
-        if opts.include_hatches {
-            write_solid_hatch(&mut entities, &mut hgen, &model_space_br_h, "A-HATCH", &pts);
+        for (jx, jy, s) in junctions {
+            let sq_pts = rect_corners(jx, jy, s, s, 0.0);
+            let pad = 0.005 * u;
+            let mask_pts = rect_corners(jx, jy, s + pad * 2.0, s + pad * 2.0, 0.0);
+            write_wipeout(&mut entities, &mut hgen, &model_space_br_h, "A-WALL", &mask_pts);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-WALL", &sq_pts, true);
         }
-        stats.columns += 1;
     }
 
     // -----------------------------------------------------------------------
-    // 9. OPENINGS: DOORS & WINDOWS (A-DOOR-WIND via BLOCK INSERT)
+    // 8. OPENINGS: DOORS & WINDOWS (A-DOOR-WIND) — WIPEOUT + visible jambs
+    //    Drawn BEFORE columns so columns ALWAYS sit on top.
     // -----------------------------------------------------------------------
-    let tag_text_h = 150.0 * anno_scale;
+    let mut opening_code_map: HashMap<String, String> = HashMap::new();
+    let mut door_code_counter: usize = 0;
+    let mut win_code_counter: usize = 0;
     for op in &resolved.openings {
         if op.storey != storey_id {
             continue;
@@ -684,99 +644,569 @@ pub fn compile_storey_to_dxf(
 
         bbox.include(ox, oy);
         let rad = rot.to_radians();
+        let ca = rad.cos();
+        let sa = rad.sin();
+        let xform = |lx: f64, ly: f64| -> (f64, f64) {
+            (ox + lx * ca - ly * sa, oy + lx * sa + ly * ca)
+        };
+        let rect_loc = |x0: f64, y0: f64, x1: f64, y1: f64| -> Vec<(f64, f64)> {
+            vec![xform(x0, y0), xform(x1, y0), xform(x1, y1), xform(x0, y1)]
+        };
+
+        let hw = 0.5 * ow;
+        let ht = 0.5 * thick;
+        let fw = (0.05 * u).min(ow * 0.08);
+        let ix0 = -hw + fw;
+        let ix1 = hw - fw;
+        let iw = (ow - 2.0 * fw).max(0.1 * u);
+
+        // 1) WIPEOUT full opening width (plus tiny pad) to mask wall lines underneath
+        let mask_pad = (thick * 0.08).max(0.005 * u);
+        let mask_pts = rect_loc(-hw, -(ht + mask_pad), hw, ht + mask_pad);
+        write_wipeout(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &mask_pts);
+
+        // 2) Visible left & right jamb frames (วงกบ)
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &rect_loc(-hw, -ht, ix0, ht), true);
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &rect_loc(ix1, -ht, hw, ht), true);
+
+        let op_up = op.operation_type.as_deref().unwrap_or("").to_ascii_uppercase();
+        let tag_up = op.tag.to_ascii_uppercase();
 
         if op.class == "IfcDoor" {
-            // Shift origin from center to hinge end along wall axis
-            let hx = ox - 0.5 * ow * rad.cos();
-            let hy = oy - 0.5 * ow * rad.sin();
-            write_insert(
-                &mut entities,
-                &mut hgen,
-                &model_space_br_h,
-                "A-DOOR-WIND",
-                "DEBIM_DOOR_1M",
-                hx,
-                hy,
-                ow,
-                ow,
-                rot,
-            );
+            let is_sliding = op_up.contains("SLID") || (op_up.is_empty() && (tag_up.contains("SLID") || tag_up.contains("BALC") || tag_up.contains("GATE")));
+            let is_double = !is_sliding && (op_up.contains("DOUBLE") || tag_up.contains("DOUBLE"));
+            if is_sliding {
+                // Outer rail box + two staggered overlapping panels + slide direction half-arrow
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &rect_loc(-hw, -ht, hw, ht), true);
+                let panel_w = iw * 0.54;
+                let panel_t = (ht * 0.42).max(0.015 * u);
+                write_lwpolyline(
+                    &mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND",
+                    &rect_loc(ix0, -panel_t * 1.1, ix0 + panel_w, -panel_t * 0.1), true,
+                );
+                write_lwpolyline(
+                    &mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND",
+                    &rect_loc(ix1 - panel_w, panel_t * 0.1, ix1, panel_t * 1.1), true,
+                );
+                let dir_sign = if op_up.contains("LEFT") { -1.0 } else { 1.0 };
+                let ar_y = -(ht + 0.16 * u);
+                let ar_l = (iw * 0.22).min(0.45 * u);
+                let ah = ar_l * 0.25;
+                let (a0x, a0y) = xform(-dir_sign * ar_l * 0.5, ar_y);
+                let (a1x, a1y) = xform(dir_sign * ar_l * 0.5, ar_y);
+                write_line(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", a0x, a0y, a1x, a1y);
+                let head = vec![
+                    xform(dir_sign * (ar_l * 0.5 - ah), ar_y + ah * 0.55),
+                    xform(dir_sign * ar_l * 0.5, ar_y),
+                    xform(dir_sign * (ar_l * 0.5 - ah), ar_y - ah * 0.55),
+                ];
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &head, false);
+            } else if is_double {
+                let leaf_w = iw * 0.5;
+                let leaf_t = (0.04 * u).min(thick * 0.3);
+                // Left leaf hinged at ix0
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &rect_loc(ix0, 0.0, ix0 + leaf_t, leaf_w), true);
+                let (hc1x, hc1y) = xform(ix0, 0.0);
+                write_arc(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", hc1x, hc1y, leaf_w, rot, rot + 90.0);
+                // Right leaf hinged at ix1
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &rect_loc(ix1 - leaf_t, 0.0, ix1, leaf_w), true);
+                let (hc2x, hc2y) = xform(ix1, 0.0);
+                write_arc(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", hc2x, hc2y, leaf_w, rot + 90.0, rot + 180.0);
+            } else {
+                // Strictly follow door swing side specified in .debim (Single Source of Truth)
+                let is_right = op_up.contains("RIGHT");
+                let leaf_t = (0.04 * u).min(thick * 0.3);
+                if is_right {
+                    write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &rect_loc(ix1 - leaf_t, 0.0, ix1, iw), true);
+                    let (hcx, hcy) = xform(ix1, 0.0);
+                    write_arc(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", hcx, hcy, iw, rot + 90.0, rot + 180.0);
+                } else {
+                    write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &rect_loc(ix0, 0.0, ix0 + leaf_t, iw), true);
+                    let (hcx, hcy) = xform(ix0, 0.0);
+                    write_arc(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", hcx, hcy, iw, rot, rot + 90.0);
+                }
+            }
         } else {
-            // Window block is centered at (0,0) with width=1.0, thickness=1.0
-            write_insert(
-                &mut entities,
-                &mut hgen,
-                &model_space_br_h,
-                "A-DOOR-WIND",
-                "DEBIM_WINDOW_1M",
-                ox,
-                oy,
-                ow,
-                thick,
-                rot,
-            );
+            // Window: outer frame + jambs + glazing lines (or sliding panels)
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", &rect_loc(-hw, -ht, hw, ht), true);
+            if op_up.contains("SLID") {
+                let panel_w = iw * 0.54;
+                let panel_t = (ht * 0.38).max(0.012 * u);
+                write_lwpolyline(
+                    &mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND",
+                    &rect_loc(ix0, -panel_t * 1.1, ix0 + panel_w, -panel_t * 0.1), true,
+                );
+                write_lwpolyline(
+                    &mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND",
+                    &rect_loc(ix1 - panel_w, panel_t * 0.1, ix1, panel_t * 1.1), true,
+                );
+            } else {
+                let (c0x, c0y) = xform(ix0, 0.0);
+                let (c1x, c1y) = xform(ix1, 0.0);
+                write_line(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", c0x, c0y, c1x, c1y);
+                let (g0x, g0y) = xform(ix0, ht * 0.35);
+                let (g1x, g1y) = xform(ix1, ht * 0.35);
+                write_line(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", g0x, g0y, g1x, g1y);
+                let (h0x, h0y) = xform(ix0, -ht * 0.35);
+                let (h1x, h1y) = xform(ix1, -ht * 0.35);
+                write_line(&mut entities, &mut hgen, &model_space_br_h, "A-DOOR-WIND", h0x, h0y, h1x, h1y);
+            }
         }
 
         if !op.tag.is_empty() {
+            let prefix = if op.class == "IfcDoor" { "D" } else { "W" };
+            let key = format!("{}:{:.0}:{:.0}", prefix, op.width * 1000.0, op.height * 1000.0);
+            let code = if let Some(existing) = opening_code_map.get(&key) {
+                existing.clone()
+            } else {
+                let next_idx = if op.class == "IfcDoor" {
+                    door_code_counter += 1;
+                    door_code_counter
+                } else {
+                    win_code_counter += 1;
+                    win_code_counter
+                };
+                let c = format!("{}{}", prefix, next_idx);
+                opening_code_map.insert(key, c.clone());
+                c
+            };
+            let bubble_r_op = 190.0 * anno_scale;
+            let op_text_h = 130.0 * anno_scale;
+            let off = thick * 0.5 + bubble_r_op + 120.0 * anno_scale;
+            let bx = ox - rad.sin() * off;
+            let by = oy + rad.cos() * off;
+            write_circle(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", bx, by, bubble_r_op);
             write_text_centered(
                 &mut entities,
                 &mut hgen,
                 &model_space_br_h,
                 "A-ANNO-TEXT",
                 &opts.text_style_name,
-                ox,
-                oy,
-                tag_text_h,
-                &op.tag,
+                bx,
+                by,
+                op_text_h,
+                &code,
             );
         }
         stats.openings += 1;
     }
 
     // -----------------------------------------------------------------------
-    // 10. STAIRS (A-STAIR)
+    // 9. COLUMNS (S-COLS) & SOLID HATCH (A-HATCH)
+    //    Drawn AFTER walls, wall junctions, and openings so columns ALWAYS sit on top.
     // -----------------------------------------------------------------------
-    for st in &resolved.stairs {
-        if st.storey != storey_id {
+    for col in &resolved.columns {
+        if col.storey != storey_id {
             continue;
         }
-        let w = st.width.max(0.9) * u;
-        let risers = st.total_risers.max(2);
-        let tread_depth = 0.28 * u;
-        let run_len = (risers as f64) * tread_depth;
-        let sx = st.position[0] * u;
-        let sy = st.position[1] * u;
-
-        let pts = vec![
-            (sx, sy),
-            (sx + run_len, sy),
-            (sx + run_len, sy + w),
-            (sx, sy + w),
-        ];
+        let cx = col.x * u;
+        let cy = col.y * u;
+        let w = col.width.max(0.1) * u;
+        let d = col.depth.max(0.1) * u;
+        let pts = rect_corners(cx, cy, w, d, col.rotation_deg);
         for &(px, py) in &pts {
             bbox.include(px, py);
         }
-        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", &pts, true);
-        for i in 1..risers {
-            let tx = sx + (i as f64) * tread_depth;
-            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", tx, sy, tx, sy + w);
+        write_wipeout(&mut entities, &mut hgen, &model_space_br_h, "S-COLS", &pts);
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "S-COLS", &pts, true);
+        if opts.include_hatches {
+            write_solid_hatch(&mut entities, &mut hgen, &model_space_br_h, "A-HATCH", &pts);
         }
-        // Center direction line
-        write_line(
-            &mut entities,
-            &mut hgen,
-            &model_space_br_h,
-            "A-STAIR",
-            sx + tread_depth * 0.5,
-            sy + w * 0.5,
-            sx + run_len - tread_depth * 0.5,
-            sy + w * 0.5,
-        );
+        stats.columns += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 9b. ROOFS (A-ROOF) & GUTTERS (A-GUTTER) — drawn AFTER columns with WIPEOUT
+    //     so lower carport columns & gable walls under the roof plane stay hidden.
+    // -----------------------------------------------------------------------
+    for roof in &resolved.roofs {
+        if roof.storey != storey_id || roof.boundary.len() < 3 {
+            continue;
+        }
+        let min_x = roof.boundary.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+        let max_x = roof.boundary.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+        let min_y = roof.boundary.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+        let max_y = roof.boundary.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        let (ol, or_, of, ob) = if let Some(oe) = &roof.overhang_edges {
+            (oe.left, oe.right, oe.front, oe.rear)
+        } else {
+            (roof.overhang, roof.overhang, roof.overhang, roof.overhang)
+        };
+        let x0 = (min_x - ol) * u;
+        let x1 = (max_x + or_) * u;
+        let y0 = (min_y - of) * u;
+        let y1 = (max_y + ob) * u;
+        let pts = vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        for &(x, y) in &pts {
+            bbox.include(x, y);
+        }
+
+        // WIPEOUT mask to hide carport columns/walls underneath the roof plane.
+        // Keep a 0.15m margin along the rear edge if adjoining an upper-floor wall (e.g. FL2 Y8).
+        let is_roof_level = storey_id.to_ascii_uppercase().contains("ROOF");
+        if opts.arch_only && !is_roof_level {
+            let wy1 = y1 - 0.15 * u;
+            if wy1 > y0 {
+                let mask_pts = vec![(x0, y0), (x1, y0), (x1, wy1), (x0, wy1)];
+                write_wipeout(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", &mask_pts);
+            }
+        }
+
+        // Roof outline (solid for clean architectural plan appearance)
+        write_lwpolyline_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", &pts, true, "CONTINUOUS");
+
+        // Ridge centerline + gutters along eaves + slope arrows
+        let orient = roof.ridge_orientation.as_deref().unwrap_or("").to_ascii_uppercase();
+        let along_y = orient == "Y" || (orient.is_empty() && (y1 - y0) >= (x1 - x0));
+        let gutter_w = 0.15 * u;
+        let slope_lbl = format!("SLOPE {:.0}°", roof.pitch_deg.max(0.0));
+        let ah = 0.25 * u;
+        if along_y {
+            let xm = 0.5 * (x0 + x1);
+            let ym = 0.5 * (y0 + y1);
+            write_line_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", xm, y0, xm, y1, "CONTINUOUS");
+            // Double-ridge line accent
+            let rw = 0.04 * u;
+            write_line_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", xm - rw, y0, xm - rw, y1, "CONTINUOUS");
+            write_line_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", xm + rw, y0, xm + rw, y1, "CONTINUOUS");
+            // Gutters on left and right eaves
+            let gl = vec![(x0 - gutter_w, y0), (x0, y0), (x0, y1), (x0 - gutter_w, y1)];
+            let gr = vec![(x1, y0), (x1 + gutter_w, y0), (x1 + gutter_w, y1), (x1, y1)];
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-GUTTER", &gl, true);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-GUTTER", &gr, true);
+            // Left slope arrow (pointing -X)
+            let sx_l1 = xm - 0.5 * u;
+            let sx_l2 = x0 + 0.6 * u;
+            if sx_l1 > sx_l2 {
+                write_line_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", sx_l1, ym, sx_l2, ym, "CONTINUOUS");
+                let h_l = vec![(sx_l2 + ah, ym + ah * 0.5), (sx_l2, ym), (sx_l2 + ah, ym - ah * 0.5)];
+                write_lwpolyline_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", &h_l, false, "CONTINUOUS");
+                write_text_centered(
+                    &mut entities, &mut hgen, &model_space_br_h,
+                    "A-ROOF", &opts.text_style_name, 0.5 * (sx_l1 + sx_l2), ym + 0.25 * u, 160.0 * anno_scale, &slope_lbl,
+                );
+            }
+            // Right slope arrow (pointing +X)
+            let sx_r1 = xm + 0.5 * u;
+            let sx_r2 = x1 - 0.6 * u;
+            if sx_r2 > sx_r1 {
+                write_line_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", sx_r1, ym, sx_r2, ym, "CONTINUOUS");
+                let h_r = vec![(sx_r2 - ah, ym + ah * 0.5), (sx_r2, ym), (sx_r2 - ah, ym - ah * 0.5)];
+                write_lwpolyline_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", &h_r, false, "CONTINUOUS");
+                write_text_centered(
+                    &mut entities, &mut hgen, &model_space_br_h,
+                    "A-ROOF", &opts.text_style_name, 0.5 * (sx_r1 + sx_r2), ym + 0.25 * u, 160.0 * anno_scale, &slope_lbl,
+                );
+            }
+        } else {
+            let ym = 0.5 * (y0 + y1);
+            write_line_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ROOF", x0, ym, x1, ym, "CONTINUOUS");
+            let gb = vec![(x0, y0 - gutter_w), (x1, y0 - gutter_w), (x1, y0), (x0, y0)];
+            let gt = vec![(x0, y1), (x1, y1), (x1, y1 + gutter_w), (x0, y1 + gutter_w)];
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-GUTTER", &gb, true);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-GUTTER", &gt, true);
+        }
+        stats.roofs += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 9c. GRIDS (A-GRID) & LINEAR GRID DIMENSIONS (A-ANNO-DIMS) — emitted AFTER
+    //     ROOFS so roof WIPEOUT never hides grid lines or dimension text.
+    // -----------------------------------------------------------------------
+    if let Some((min_x, max_x, min_y, max_y)) = grid_bounds {
+        for (label, x) in &xs {
+            let y1 = min_y - grid_ext;
+            let y2 = max_y + grid_ext;
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", *x, y1, *x, y2);
+            let cy = y2 + bubble_r;
+            write_circle_lt(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", *x, cy, bubble_r, "CONTINUOUS");
+            write_text_centered(
+                &mut entities,
+                &mut hgen,
+                &model_space_br_h,
+                "A-GRID",
+                &opts.text_style_name,
+                *x,
+                cy,
+                bubble_text_h,
+                label,
+            );
+            bbox.include(*x - bubble_r, y1);
+            bbox.include(*x + bubble_r, cy + bubble_r);
+        }
+
+        for (label, y) in &ys {
+            let x1 = min_x - grid_ext;
+            let x2 = max_x + grid_ext;
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", x1, *y, x2, *y);
+            let cx = x1 - bubble_r;
+            write_circle_lt(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", cx, *y, bubble_r, "CONTINUOUS");
+            write_text_centered(
+                &mut entities,
+                &mut hgen,
+                &model_space_br_h,
+                "A-GRID",
+                &opts.text_style_name,
+                cx,
+                *y,
+                bubble_text_h,
+                label,
+            );
+            bbox.include(cx - bubble_r, *y - bubble_r);
+            bbox.include(x2, *y + bubble_r);
+        }
+    }
+
+    if opts.include_dimensions {
+        if let Some((min_x, max_x, min_y, max_y)) = grid_bounds {
+            let dim_offset_1 = min_y - dim_off_1;
+            let dim_offset_2 = min_y - dim_off_2;
+            if xs.len() >= 2 {
+                // Individual bay dimensions along X (bottom)
+                for w in xs.windows(2) {
+                    if (w[1].1 - w[0].1).abs() > 1e-3 {
+                        dim_counter += 1;
+                        emit_linear_dimension(
+                            &mut entities,
+                            &mut dim_blocks,
+                            &mut hgen,
+                            &model_space_br_h,
+                            "A-ANNO-DIMS",
+                            &opts.text_style_name,
+                            dim_counter,
+                            (w[0].1, min_y),
+                            (w[1].1, min_y),
+                            (w[0].1, dim_offset_1),
+                            false,
+                            anno_scale,
+                            opts.units,
+                        );
+                        stats.dimensions += 1;
+                    }
+                }
+                // Overall X dimension (if >2 axes)
+                if xs.len() > 2 && (max_x - min_x).abs() > 1e-3 {
+                    dim_counter += 1;
+                    emit_linear_dimension(
+                        &mut entities,
+                        &mut dim_blocks,
+                        &mut hgen,
+                        &model_space_br_h,
+                        "A-ANNO-DIMS",
+                        &opts.text_style_name,
+                        dim_counter,
+                        (min_x, min_y),
+                        (max_x, min_y),
+                        (min_x, dim_offset_2),
+                        false,
+                        anno_scale,
+                        opts.units,
+                    );
+                    stats.dimensions += 1;
+                    bbox.include(min_x, dim_offset_2 - 300.0 * anno_scale);
+                }
+            }
+
+            let dim_x_1 = max_x + dim_off_1;
+            let dim_x_2 = max_x + dim_off_2;
+            if ys.len() >= 2 {
+                // Individual bay dimensions along Y (right)
+                for w in ys.windows(2) {
+                    if (w[1].1 - w[0].1).abs() > 1e-3 {
+                        dim_counter += 1;
+                        emit_linear_dimension(
+                            &mut entities,
+                            &mut dim_blocks,
+                            &mut hgen,
+                            &model_space_br_h,
+                            "A-ANNO-DIMS",
+                            &opts.text_style_name,
+                            dim_counter,
+                            (max_x, w[0].1),
+                            (max_x, w[1].1),
+                            (dim_x_1, w[0].1),
+                            true,
+                            anno_scale,
+                            opts.units,
+                        );
+                        stats.dimensions += 1;
+                    }
+                }
+                // Overall Y dimension
+                if ys.len() > 2 && (max_y - min_y).abs() > 1e-3 {
+                    dim_counter += 1;
+                    emit_linear_dimension(
+                        &mut entities,
+                        &mut dim_blocks,
+                        &mut hgen,
+                        &model_space_br_h,
+                        "A-ANNO-DIMS",
+                        &opts.text_style_name,
+                        dim_counter,
+                        (max_x, min_y),
+                        (max_x, max_y),
+                        (dim_x_2, min_y),
+                        true,
+                        anno_scale,
+                        opts.units,
+                    );
+                    stats.dimensions += 1;
+                    bbox.include(dim_x_2 + 300.0 * anno_scale, max_y);
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. STAIRS (A-STAIR) — render actual flights & landing on start & arrival storeys
+    // -----------------------------------------------------------------------
+    for st in &resolved.stairs {
+        let top_z = st.position[2] + st.height;
+        let is_start = st.storey == storey_id;
+        let is_arrival = (top_z - storey_elev).abs() < 0.25 && st.storey != storey_id;
+        if !is_start && !is_arrival {
+            continue;
+        }
+        if !st.flights.is_empty() {
+            for (fidx, fl) in st.flights.iter().enumerate() {
+                let dx = fl.end_point[0] - fl.start_point[0];
+                let dy = fl.end_point[1] - fl.start_point[1];
+                let len = (dx * dx + dy * dy).sqrt().max(1e-4);
+                let ux = dx / len;
+                let uy = dy / len;
+                let nx = -uy;
+                let ny = ux;
+                let hw = fl.width.max(0.4) * 0.5;
+                let pts = vec![
+                    ((fl.start_point[0] - nx * hw) * u, (fl.start_point[1] - ny * hw) * u),
+                    ((fl.end_point[0] - nx * hw) * u, (fl.end_point[1] - ny * hw) * u),
+                    ((fl.end_point[0] + nx * hw) * u, (fl.end_point[1] + ny * hw) * u),
+                    ((fl.start_point[0] + nx * hw) * u, (fl.start_point[1] + ny * hw) * u),
+                ];
+                for &(px, py) in &pts {
+                    bbox.include(px, py);
+                }
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", &pts, true);
+                let risers = fl.n_risers.max(1);
+                for i in 1..risers {
+                    let frac = (i as f64) / (risers as f64);
+                    let cx = fl.start_point[0] + dx * frac;
+                    let cy = fl.start_point[1] + dy * frac;
+                    write_line(
+                        &mut entities, &mut hgen, &model_space_br_h, "A-STAIR",
+                        (cx - nx * hw) * u, (cy - ny * hw) * u,
+                        (cx + nx * hw) * u, (cy + ny * hw) * u,
+                    );
+                }
+                // Centerline + direction arrowhead (UP on start floor, reversed DOWN on arrival/top floor)
+                let sx = fl.start_point[0] * u;
+                let sy = fl.start_point[1] * u;
+                let ex = fl.end_point[0] * u;
+                let ey = fl.end_point[1] * u;
+                write_line(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", sx, sy, ex, ey);
+                let ah_len = 180.0 * anno_scale;
+                let ah_w = 100.0 * anno_scale;
+                if is_arrival {
+                    // Top/arrival floor: arrow points DOWN (end -> start)
+                    write_line(
+                        &mut entities, &mut hgen, &model_space_br_h, "A-STAIR",
+                        sx, sy, sx + ux * ah_len + nx * ah_w, sy + uy * ah_len + ny * ah_w,
+                    );
+                    write_line(
+                        &mut entities, &mut hgen, &model_space_br_h, "A-STAIR",
+                        sx, sy, sx + ux * ah_len - nx * ah_w, sy + uy * ah_len - ny * ah_w,
+                    );
+                } else {
+                    // Start floor: arrow points UP (start -> end)
+                    write_line(
+                        &mut entities, &mut hgen, &model_space_br_h, "A-STAIR",
+                        ex, ey, ex - ux * ah_len + nx * ah_w, ey - uy * ah_len + ny * ah_w,
+                    );
+                    write_line(
+                        &mut entities, &mut hgen, &model_space_br_h, "A-STAIR",
+                        ex, ey, ex - ux * ah_len - nx * ah_w, ey - uy * ah_len - ny * ah_w,
+                    );
+                }
+                if (is_start && fidx == 0) || (is_arrival && fidx + 1 == st.flights.len()) {
+                    let lbl = if is_start { "UP" } else { "DOWN" };
+                    let lx = if is_start { sx + ux * 220.0 * anno_scale } else { ex - ux * 220.0 * anno_scale };
+                    let ly = if is_start { sy + uy * 220.0 * anno_scale } else { ey - uy * 220.0 * anno_scale };
+                    write_text_centered(
+                        &mut entities, &mut hgen, &model_space_br_h,
+                        "A-ANNO-TEXT", &opts.text_style_name, lx, ly,
+                        130.0 * anno_scale, lbl,
+                    );
+                }
+            }
+            if let Some(lp) = &st.landing_polygon {
+                if lp.len() >= 3 {
+                    let lpts: Vec<(f64, f64)> = lp.iter().map(|p| (p[0] * u, p[1] * u)).collect();
+                    for &(px, py) in &lpts {
+                        bbox.include(px, py);
+                    }
+                    write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", &lpts, true);
+                    let n = lp.len() as f64;
+                    let lx = (lp.iter().map(|p| p[0]).sum::<f64>() / n) * u;
+                    let ly = (lp.iter().map(|p| p[1]).sum::<f64>() / n) * u;
+                    let lz = lp.iter().map(|p| p[2]).sum::<f64>() / n;
+                    write_text_centered(
+                        &mut entities, &mut hgen, &model_space_br_h,
+                        "A-ANNO-TEXT", &opts.text_style_name, lx, ly,
+                        130.0 * anno_scale, &format!("{:+.2}m", lz),
+                    );
+                }
+            }
+        } else {
+            let w = st.width.max(0.9) * u;
+            let risers = st.total_risers.max(2);
+            let tread_depth = 0.28 * u;
+            let run_len = (risers as f64) * tread_depth;
+            let sx = st.position[0] * u;
+            let sy = st.position[1] * u;
+            let pts = vec![(sx, sy), (sx + run_len, sy), (sx + run_len, sy + w), (sx, sy + w)];
+            for &(px, py) in &pts {
+                bbox.include(px, py);
+            }
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", &pts, true);
+            for i in 1..risers {
+                let tx = sx + (i as f64) * tread_depth;
+                write_line(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", tx, sy, tx, sy + w);
+            }
+            let cx1 = sx + tread_depth * 0.5;
+            let cx2 = sx + run_len - tread_depth * 0.5;
+            let cy = sy + w * 0.5;
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", cx1, cy, cx2, cy);
+            let ah_len = 180.0 * anno_scale;
+            let ah_w = 100.0 * anno_scale;
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", cx2, cy, cx2 - ah_len, cy + ah_w);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-STAIR", cx2, cy, cx2 - ah_len, cy - ah_w);
+            write_text_centered(
+                &mut entities, &mut hgen, &model_space_br_h,
+                "A-ANNO-TEXT", &opts.text_style_name, cx1 + 180.0 * anno_scale, cy,
+                130.0 * anno_scale, if is_start { "UP" } else { "DN" },
+            );
+        }
+        if let Some(rlg) = &st.railing {
+            let hr = 0.025 * u;
+            for (s, e) in &rlg.rails {
+                let (x1, y1, x2, y2) = (s[0] * u, s[1] * u, e[0] * u, e[1] * u);
+                let dx = x2 - x1;
+                let dy = y2 - y1;
+                let len = (dx * dx + dy * dy).sqrt();
+                if len > 1e-3 {
+                    let (nx, ny) = (-dy / len * hr, dx / len * hr);
+                    write_line(&mut entities, &mut hgen, &model_space_br_h, "A-RAIL", x1 + nx, y1 + ny, x2 + nx, y2 + ny);
+                    write_line(&mut entities, &mut hgen, &model_space_br_h, "A-RAIL", x1 - nx, y1 - ny, x2 - nx, y2 - ny);
+                }
+                bbox.include(x1, y1);
+                bbox.include(x2, y2);
+            }
+        }
         stats.stairs += 1;
     }
 
     // -----------------------------------------------------------------------
-    // 11. FURNITURE (A-FURN)
+    // 11. FURNITURE (ID-FURN) — detailed rotated architectural symbols
     // -----------------------------------------------------------------------
     for furn in &resolved.furniture {
         if furn.storey != storey_id {
@@ -786,18 +1216,289 @@ pub fn compile_storey_to_dxf(
         let cy = furn.position[1] * u;
         let w = furn.width.max(0.2) * u;
         let d = furn.depth.max(0.2) * u;
+        let hw = 0.5 * w;
+        let hd = 0.5 * d;
+        let rad = furn.rotation_deg.to_radians();
+        let ca = rad.cos();
+        let sa = rad.sin();
+        let xform = |lx: f64, ly: f64| -> (f64, f64) {
+            (cx + lx * ca - ly * sa, cy + lx * sa + ly * ca)
+        };
+        let rect_loc = |x0: f64, y0: f64, x1: f64, y1: f64| -> Vec<(f64, f64)> {
+            vec![xform(x0, y0), xform(x1, y0), xform(x1, y1), xform(x0, y1)]
+        };
         let pts = rect_corners(cx, cy, w, d, furn.rotation_deg);
         for &(px, py) in &pts {
             bbox.include(px, py);
         }
-        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-FURN", &pts, true);
+        // Outer footprint
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &pts, true);
+
+        let tag_u = furn.tag.to_ascii_uppercase();
+        if tag_u.contains("CHAIR") {
+            // Local convention: backrest along -Y, seat facing +Y.
+            // rot = -90° faces +X; rot = +90° faces -X.
+            let back_t = (d * 0.18).max(0.05 * u);
+            let back_rect = rect_loc(-hw, -hd, hw, -hd + back_t);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &back_rect, true);
+            // Seat inner cushion line
+            let pad = (w.min(d) * 0.08).max(0.02 * u);
+            let seat_rect = rect_loc(-hw + pad, -hd + back_t + pad * 0.5, hw - pad, hd - pad);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &seat_rect, true);
+        } else if tag_u.contains("BED") {
+            // Local convention: headboard along -Y, feet toward +Y.
+            // rot = 180° puts headboard against North (+Y) wall.
+            let hb_t = (d * 0.08).max(0.06 * u);
+            let hb_rect = rect_loc(-hw, -hd, hw, -hd + hb_t);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &hb_rect, true);
+            // Two pillows
+            let pil_y0 = -hd + hb_t + d * 0.05;
+            let pil_y1 = pil_y0 + d * 0.18;
+            let pil_gap = w * 0.06;
+            let pil_w = (w - pil_gap * 3.0) * 0.5;
+            if pil_w > 0.05 * u {
+                let p1 = rect_loc(-hw + pil_gap, pil_y0, -hw + pil_gap + pil_w, pil_y1);
+                let p2 = rect_loc(pil_gap * 0.5, pil_y0, pil_gap * 0.5 + pil_w, pil_y1);
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &p1, true);
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &p2, true);
+            }
+            // Duvet / blanket fold line + turned-down corner
+            let fold_y = -hd + d * 0.42;
+            let (fx0, fy0) = xform(-hw, fold_y);
+            let (fx1, fy1) = xform(hw, fold_y);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", fx0, fy0, fx1, fy1);
+            let (dx0, dy0) = xform(-hw, fold_y);
+            let (dx1, dy1) = xform(-hw + w * 0.25, fold_y + d * 0.14);
+            let (dx2, dy2) = xform(-hw, fold_y + d * 0.14);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", dx0, dy0, dx1, dy1);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", dx1, dy1, dx2, dy2);
+        } else if tag_u.contains("SOFA") {
+            if d > w {
+                // Vertical sofa (e.g. 0.85 x 2.00 against East wall): backrest along +X, facing -X
+                let back_t = (w * 0.24).max(0.12 * u);
+                let arm_t = (d * 0.08).max(0.10 * u);
+                let back = rect_loc(hw - back_t, -hd, hw, hd);
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &back, true);
+                let arm_s = rect_loc(-hw, -hd, hw - back_t, -hd + arm_t);
+                let arm_n = rect_loc(-hw, hd - arm_t, hw - back_t, hd);
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &arm_s, true);
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &arm_n, true);
+                // 3 seat cushion dividers
+                let inner_d = d - 2.0 * arm_t;
+                for i in 1..=2 {
+                    let cy_i = -hd + arm_t + inner_d * (i as f64 / 3.0);
+                    let (a0x, a0y) = xform(-hw, cy_i);
+                    let (a1x, a1y) = xform(hw - back_t, cy_i);
+                    write_line(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", a0x, a0y, a1x, a1y);
+                }
+            } else {
+                // Horizontal sofa: backrest along -Y, facing +Y
+                let back_t = (d * 0.24).max(0.12 * u);
+                let arm_t = (w * 0.08).max(0.10 * u);
+                let back = rect_loc(-hw, -hd, hw, -hd + back_t);
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &back, true);
+                let arm_l = rect_loc(-hw, -hd + back_t, -hw + arm_t, hd);
+                let arm_r = rect_loc(hw - arm_t, -hd + back_t, hw, hd);
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &arm_l, true);
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &arm_r, true);
+                let inner_w = w - 2.0 * arm_t;
+                for i in 1..=2 {
+                    let cx_i = -hw + arm_t + inner_w * (i as f64 / 3.0);
+                    let (a0x, a0y) = xform(cx_i, -hd + back_t);
+                    let (a1x, a1y) = xform(cx_i, hd);
+                    write_line(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", a0x, a0y, a1x, a1y);
+                }
+            }
+        } else if tag_u.contains("TABLE") {
+            let inset = (w.min(d) * 0.07).max(0.03 * u);
+            if w > inset * 2.5 && d > inset * 2.5 {
+                let inner = rect_loc(-hw + inset, -hd + inset, hw - inset, hd - inset);
+                write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", &inner, true);
+            }
+        } else if tag_u.contains("FRIDGE") {
+            let (ax0, ay0) = xform(-hw, -hd);
+            let (ax1, ay1) = xform(hw, hd);
+            let (bx0, by0) = xform(-hw, hd);
+            let (bx1, by1) = xform(hw, -hd);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", ax0, ay0, ax1, ay1);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "ID-FURN", bx0, by0, bx1, by1);
+        }
         stats.furniture += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 11b. RAILINGS (A-RAIL) — double-line handrail (±25mm)
+    // -----------------------------------------------------------------------
+    {
+        let hr = 0.025 * u;
+        for rlg in &resolved.railings {
+            if rlg.storey != storey_id {
+                continue;
+            }
+            for (s, e) in &rlg.rails {
+                let (x1, y1, x2, y2) = (s[0] * u, s[1] * u, e[0] * u, e[1] * u);
+                let dx = x2 - x1;
+                let dy = y2 - y1;
+                let len = (dx * dx + dy * dy).sqrt();
+                if len > 1e-3 {
+                    let (nx, ny) = (-dy / len * hr, dx / len * hr);
+                    write_line(&mut entities, &mut hgen, &model_space_br_h, "A-RAIL", x1 + nx, y1 + ny, x2 + nx, y2 + ny);
+                    write_line(&mut entities, &mut hgen, &model_space_br_h, "A-RAIL", x1 - nx, y1 - ny, x2 - nx, y2 - ny);
+                }
+                bbox.include(x1, y1);
+                bbox.include(x2, y2);
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 11c. SANITARY FIXTURES (SN-FIXT) — BYO DXF block override or Python-parity procedural symbols
+    // -----------------------------------------------------------------------
+    let mut loaded_ext_blocks: HashMap<String, String> = HashMap::new();
+    for px in &resolved.proxies {
+        if px.storey != storey_id || !px.class.eq_ignore_ascii_case("IfcSanitaryTerminal") {
+            continue;
+        }
+        let cx = px.position[0] * u;
+        let cy = px.position[1] * u;
+        let w = px.width.max(0.25) * u;
+        let d = px.depth.max(0.25) * u;
+        bbox.include(cx - w * 0.5, cy - d * 0.5);
+        bbox.include(cx + w * 0.5, cy + d * 0.5);
+
+        let ftype = px.fixture_type.as_deref()
+            .or(px.predefined_type.as_deref())
+            .unwrap_or("FIXTURE")
+            .to_ascii_uppercase();
+
+        // Try BYO external DXF block from --blocks-dir first
+        let mut used_external = false;
+        if let Some(dir) = &opts.blocks_dir {
+            let candidates = [
+                dir.join(format!("{}.dxf", px.tag)),
+                dir.join(format!("{}.dxf", ftype)),
+                dir.join(format!("{}.dxf", ftype.to_ascii_lowercase())),
+            ];
+            for cand in &candidates {
+                if cand.is_file() {
+                    let bname = cand.file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("EXT_BLK")
+                        .to_ascii_uppercase();
+                    if !loaded_ext_blocks.contains_key(&bname) {
+                        if let Ok(raw) = std::fs::read_to_string(cand) {
+                            if let Some(blk_body) = extract_dxf_entities_section(&raw) {
+                                let blk_h = hgen.alloc();
+                                dim_blocks.push(DimBlockDef {
+                                    name: bname.clone(),
+                                    block_record_handle: blk_h,
+                                    body: blk_body,
+                                });
+                                loaded_ext_blocks.insert(bname.clone(), bname.clone());
+                            }
+                        }
+                    }
+                    if loaded_ext_blocks.contains_key(&bname) {
+                        write_insert(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", &bname, cx, cy, 1.0, 1.0, px.rotation_deg);
+                        used_external = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if used_external {
+            continue;
+        }
+
+        // Built-in procedural CAD symbols matching Python elements.py (local frame rotated by px.rotation_deg)
+        let rad = px.rotation_deg.to_radians();
+        let (cs, sn) = (rad.cos(), rad.sin());
+        let tr = |lx: f64, ly: f64| -> (f64, f64) { (cx + lx * cs - ly * sn, cy + lx * sn + ly * cs) };
+        let ellipse_pts = |ecx: f64, ecy: f64, rx: f64, ry: f64, segs: usize| -> Vec<(f64, f64)> {
+            (0..segs)
+                .map(|i| {
+                    let a = (i as f64) * std::f64::consts::TAU / (segs as f64);
+                    tr(ecx + rx * a.cos(), ecy + ry * a.sin())
+                })
+                .collect()
+        };
+        let hw = w * 0.5;
+        let hd = d * 0.5;
+
+        let tag_up = px.tag.to_ascii_uppercase();
+        if ftype.contains("WATER") || ftype.contains("TOILET") || ftype.contains("CLOSET") || tag_up.contains("WC") {
+            // Match Python elements.py:167-179: tank on -X side, oval bowl projecting toward +X
+            let tank_w = w * 0.30;
+            let tank = vec![
+                tr(-hw, -hd * 0.85),
+                tr(-hw + tank_w, -hd * 0.85),
+                tr(-hw + tank_w, hd * 0.85),
+                tr(-hw, hd * 0.85),
+            ];
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", &tank, true);
+            let rx = w * 0.32;
+            let ratio = ((d * 0.72) / (w * 0.64).max(1e-6)).clamp(0.45, 0.95);
+            let ry = rx * ratio;
+            let bowl = ellipse_pts(hw * 0.25, 0.0, rx, ry, 20);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", &bowl, true);
+        } else if ftype.contains("BASIN") || ftype.contains("SINK") || ftype.contains("WASH") || tag_up.contains("BASIN") {
+            // Match Python elements.py:180-188: outer box + centered oval basin + center drain circle
+            let pts = rect_corners(cx, cy, w, d, px.rotation_deg);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", &pts, true);
+            let rx = hw * 0.72;
+            let ratio = (hd / hw.max(1e-6)).clamp(0.45, 0.95);
+            let ry = rx * ratio;
+            let basin = ellipse_pts(0.0, 0.0, rx, ry, 20);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", &basin, true);
+            write_circle(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", cx, cy, w.min(d) * 0.07);
+        } else if ftype.contains("SHOWER") || tag_up.contains("SHOWER") {
+            // Match Python elements.py:189-193: tray + diagonal X + center drain circle (0.14)
+            let pts = rect_corners(cx, cy, w, d, px.rotation_deg);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", &pts, true);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", pts[0].0, pts[0].1, pts[2].0, pts[2].1);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", pts[1].0, pts[1].1, pts[3].0, pts[3].1);
+            write_circle(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", cx, cy, w.min(d) * 0.14);
+        } else if ftype.contains("BIDET") || tag_up.contains("BIDET") {
+            let r = (w.min(d) * 0.25).max(40.0 * anno_scale);
+            write_circle(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", cx, cy, r);
+            let p1 = tr(-r * 1.1, -r);
+            let p2 = tr(-r * 1.1, r);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", p1.0, p1.1, p2.0, p2.1);
+        } else {
+            let pts = rect_corners(cx, cy, w, d, px.rotation_deg);
+            write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", &pts, true);
+            let a = tr(-w * 0.3, 0.0); let b = tr(w * 0.3, 0.0);
+            let c = tr(0.0, -d * 0.3); let e = tr(0.0, d * 0.3);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", a.0, a.1, b.0, b.1);
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "SN-FIXT", c.0, c.1, e.0, e.1);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 11d. RAIN GUTTERS (A-GUTTER)
+    // -----------------------------------------------------------------------
+    for pipe in &resolved.pipes {
+        if pipe.storey != storey_id {
+            continue;
+        }
+        let tag_up = pipe.tag.to_ascii_uppercase();
+        if !tag_up.contains("GUTTER") {
+            continue;
+        }
+        let (x1, y1, x2, y2) = (
+            pipe.start_point[0] * u, pipe.start_point[1] * u,
+            pipe.end_point[0] * u, pipe.end_point[1] * u,
+        );
+        bbox.include(x1, y1);
+        bbox.include(x2, y2);
+        write_line(&mut entities, &mut hgen, &model_space_br_h, "A-GUTTER", x1, y1, x2, y2);
     }
 
     // -----------------------------------------------------------------------
     // 12. SPACES / ROOM LABELS (A-ANNO-TEXT via UTF-8 MTEXT)
     // -----------------------------------------------------------------------
-    let room_text_h = 220.0 * anno_scale;
+    // Annotative paper height: 1.5mm on paper at any scale (model_size = 1.5 * scale_den * mm_to_model)
+    let room_text_h = 150.0 * anno_scale;
     for sp in &resolved.spaces {
         if sp.storey != storey_id || sp.boundary.is_empty() {
             continue;
@@ -807,8 +1508,17 @@ pub fn compile_storey_to_dxf(
         let cy = (sp.boundary.iter().map(|p| p[1]).sum::<f64>() / n) * u;
         bbox.include(cx, cy);
 
-        let label_name = if sp.name.is_empty() { &sp.tag } else { &sp.name };
-        let mtext_str = format!("{}\\P{:.1} m²", label_name, sp.area);
+        let raw_name = if sp.name.is_empty() { &sp.tag } else { &sp.name };
+        let short_name = raw_name.split(" (").next().unwrap_or(raw_name).trim();
+        let cat_hay = format!("{} {}", raw_name, sp.tag).to_ascii_lowercase();
+        let finish_code = if cat_hay.contains("park") || cat_hay.contains("carport") || cat_hay.contains("garage") || raw_name.contains("จอดรถ") {
+            "F2"
+        } else if cat_hay.contains("bath") || cat_hay.contains("toilet") || cat_hay.contains("wc") || cat_hay.contains("restroom") || raw_name.contains("ห้องน้ำ") {
+            "F3"
+        } else {
+            "F1"
+        };
+        let mtext_str = format!("{}\\P{:+.2}m\\PF:{}", short_name, storey_elev, finish_code);
         write_mtext(
             &mut entities,
             &mut hgen,
@@ -821,6 +1531,162 @@ pub fn compile_storey_to_dxf(
             &mtext_str,
         );
         stats.spaces += 1;
+    }
+
+    // -----------------------------------------------------------------------
+    // 12b. FINISH LEGEND (A-ANNO-TEXT) — matching Python annotations.py
+    // -----------------------------------------------------------------------
+    if stats.spaces > 0 && bbox.max_x.is_finite() && bbox.max_y.is_finite() {
+        let leg_x = bbox.max_x + 3.0 * u;
+        let leg_y = bbox.max_y - 1.0 * u;
+        let legend_text = [
+            "FINISH LEGEND (สัญลักษณ์ผิว)",
+            "F1 : พื้นปูกระเบื้องแกรนิตโต 60x60 cm",
+            "F2 : พื้นผิวคอนกรีตขัดหยาบ (จอดรถ)",
+            "F3 : พื้นกระเบื้องกันลื่น (ห้องน้ำ)",
+            "▲1 : อิฐมวลเบาฉาบปูนทาสีภายนอก",
+            "▲2 : อิฐมวลเบาฉาบปูนทาสีภายใน",
+            "▲3 : อิฐมวลเบาปูกระเบื้องผนัง (ห้องน้ำ)",
+        ]
+        .join("\\P");
+        write_mtext(
+            &mut entities,
+            &mut hgen,
+            &model_space_br_h,
+            "A-ANNO-TEXT",
+            &opts.text_style_name,
+            leg_x,
+            leg_y,
+            180.0 * anno_scale,
+            &legend_text,
+        );
+        bbox.include(leg_x + 6.0 * u, leg_y - 2.5 * u);
+    }
+
+    // -----------------------------------------------------------------------
+    // 12c. ARCH SYMBOLS: NORTH ARROW, 4-WAY ELEVATION KEY, SECTION CUT LINES
+    // -----------------------------------------------------------------------
+    if opts.arch_only && !axes_x.is_empty() && !axes_y.is_empty() {
+        let gx_min = axes_x.values().copied().fold(f64::INFINITY, f64::min) * u;
+        let gx_max = axes_x.values().copied().fold(f64::NEG_INFINITY, f64::max) * u;
+        let gy_min = axes_y.values().copied().fold(f64::INFINITY, f64::min) * u;
+        let gy_max = axes_y.values().copied().fold(f64::NEG_INFINITY, f64::max) * u;
+        let g_cx = 0.5 * (gx_min + gx_max);
+        let g_cy = 0.5 * (gy_min + gy_max);
+        let tag_h = 180.0 * anno_scale * 0.85;
+
+        // North Arrow (bottom-right)
+        let na_x = gx_max + 5.8 * u;
+        let na_y = gy_min + 0.8 * u;
+        let na_r = 0.65 * u;
+        write_circle(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", na_x, na_y, na_r);
+        let arrow_pts = vec![
+            (na_x, na_y + na_r),
+            (na_x - na_r * 0.32, na_y - na_r * 0.25),
+            (na_x, na_y - na_r * 0.05),
+            (na_x + na_r * 0.32, na_y - na_r * 0.25),
+        ];
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", &arrow_pts, true);
+        let half_tri = vec![
+            (na_x, na_y + na_r),
+            (na_x, na_y - na_r * 0.05),
+            (na_x + na_r * 0.32, na_y - na_r * 0.25),
+        ];
+        write_solid_hatch(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", &half_tri);
+        write_text_centered(
+            &mut entities, &mut hgen, &model_space_br_h,
+            "A-ANNO-TEXT", &opts.text_style_name,
+            na_x, na_y + na_r + bubble_text_h * 0.75, bubble_text_h * 1.1, "N",
+        );
+
+        // 4-Way Elevation Key (1/A-201, 2/A-202, 3/A-203, 4/A-204)
+        let ek_x = na_x + 3.0 * u;
+        let ek_y = na_y;
+        let elev_r = (bubble_text_h * 1.25).max(0.42 * u);
+        let box_h = elev_r * std::f64::consts::SQRT_2;
+        let ek_box = vec![
+            (ek_x - box_h, ek_y - box_h),
+            (ek_x + box_h, ek_y - box_h),
+            (ek_x + box_h, ek_y + box_h),
+            (ek_x - box_h, ek_y + box_h),
+        ];
+        write_lwpolyline(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", &ek_box, true);
+        write_line(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", ek_x - box_h, ek_y - box_h, ek_x + box_h, ek_y + box_h);
+        write_line(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", ek_x - box_h, ek_y + box_h, ek_x + box_h, ek_y - box_h);
+        for (dx, dy, code, sheet) in [
+            (0.0, -box_h, "1", "A-201"),
+            (box_h, 0.0, "2", "A-202"),
+            (0.0, box_h, "3", "A-203"),
+            (-box_h, 0.0, "4", "A-204"),
+        ] {
+            let ex = ek_x + dx;
+            let ey = ek_y + dy;
+            // Polygon wipeout approximating the circle so X-cross stays behind the bubble
+            let mask: Vec<(f64, f64)> = (0..16)
+                .map(|i| {
+                    let a = (i as f64) * std::f64::consts::TAU / 16.0;
+                    (ex + elev_r * a.cos(), ey + elev_r * a.sin())
+                })
+                .collect();
+            write_wipeout(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", &mask);
+            write_circle_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", ex, ey, elev_r, "CONTINUOUS");
+            write_line(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", ex - elev_r, ey, ex + elev_r, ey);
+            write_text_centered(
+                &mut entities, &mut hgen, &model_space_br_h,
+                "A-ANNO-TEXT", &opts.text_style_name,
+                ex, ey + elev_r * 0.42, tag_h * 0.90, code,
+            );
+            write_text_centered(
+                &mut entities, &mut hgen, &model_space_br_h,
+                "A-ANNO-TEXT", &opts.text_style_name,
+                ex, ey - elev_r * 0.42, tag_h * 0.62, sheet,
+            );
+        }
+        bbox.include(ek_x + box_h + elev_r, ek_y + box_h + elev_r);
+
+        // Section Cut Lines: A / A-301 (horizontal at g_cy), B / A-302 (vertical at g_cx)
+        let sr = (bubble_text_h * 1.2).max(0.40 * u);
+        let tick = sr * 0.70;
+        let sec_clear = 0.85 * u;
+        let dim_outer = (grid_ext * 1.85).max(dim_off_2 + 600.0 * anno_scale);
+        let mut draw_section_line = |p1: (f64, f64), p2: (f64, f64), label: &str, sheet: &str, look: (f64, f64)| {
+            write_line_lt(&mut entities, &mut hgen, &model_space_br_h, "A-GRID", p1.0, p1.1, p2.0, p2.1, "CENTER");
+            for (px, py) in [p1, p2] {
+                let rx = px - look.0 * tick;
+                let ry = py - look.1 * tick;
+                let cx = rx - look.0 * sr;
+                let cy = ry - look.1 * sr;
+                write_line(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", rx, ry, px, py);
+                write_circle_lt(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", cx, cy, sr, "CONTINUOUS");
+                write_line(&mut entities, &mut hgen, &model_space_br_h, "A-ANNO-TEXT", cx - sr, cy, cx + sr, cy);
+                write_text_centered(
+                    &mut entities, &mut hgen, &model_space_br_h,
+                    "A-ANNO-TEXT", &opts.text_style_name,
+                    cx, cy + sr * 0.42, tag_h * 0.90, label,
+                );
+                write_text_centered(
+                    &mut entities, &mut hgen, &model_space_br_h,
+                    "A-ANNO-TEXT", &opts.text_style_name,
+                    cx, cy - sr * 0.42, tag_h * 0.62, sheet,
+                );
+                bbox.include(cx - sr, cy - sr);
+                bbox.include(cx + sr, cy + sr);
+            }
+        };
+        draw_section_line(
+            (gx_min - grid_ext - bubble_r * 2.0 - sec_clear, g_cy),
+            (gx_max + dim_outer + sec_clear, g_cy),
+            "A",
+            "A-301",
+            (0.0, 1.0),
+        );
+        draw_section_line(
+            (g_cx, gy_min - dim_outer - sec_clear),
+            (g_cx, gy_max + grid_ext + bubble_r * 2.0 + sec_clear),
+            "B",
+            "A-302",
+            (1.0, 0.0),
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -877,6 +1743,18 @@ pub fn compile_storey_to_dxf(
 
     // Now write HEADER with exact $HANDSEED
     write_header_section(&mut out, opts, &bbox, &hgen.seed());
+    // CLASSES section (declare WIPEOUT for AutoCAD/CADCraft/ezdxf compatibility)
+    pair(&mut out, 0, "SECTION");
+    pair(&mut out, 2, "CLASSES");
+    pair(&mut out, 0, "CLASS");
+    pair(&mut out, 1, "WIPEOUT");
+    pair(&mut out, 2, "AcDbWipeout");
+    pair(&mut out, 3, "WipeOut");
+    pair_i(&mut out, 90, 127);
+    pair_i(&mut out, 91, 0);
+    pair_i(&mut out, 280, 0);
+    pair_i(&mut out, 281, 1);
+    pair(&mut out, 0, "ENDSEC");
     out.push_str(&tables);
     out.push_str(&blocks);
 
@@ -1348,6 +2226,116 @@ fn write_objects_section(
 // ENTITY WRITERS
 // ===========================================================================
 
+#[allow(clippy::too_many_arguments)]
+fn write_line_lt(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    linetype: &str,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "LINE");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 6, linetype);
+    pair(out, 100, "AcDbLine");
+    pair_f(out, 10, x1);
+    pair_f(out, 20, y1);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 11, x2);
+    pair_f(out, 21, y2);
+    pair_f(out, 31, 0.0);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_circle_lt(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    linetype: &str,
+) {
+    let h = hgen.alloc();
+    pair(out, 0, "CIRCLE");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 6, linetype);
+    pair(out, 100, "AcDbCircle");
+    pair_f(out, 10, cx);
+    pair_f(out, 20, cy);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 40, radius);
+}
+
+fn write_wipeout(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    pts: &[(f64, f64)],
+) {
+    if pts.len() < 3 {
+        return;
+    }
+    let min_x = pts.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+    let max_x = pts.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
+    let min_y = pts.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+    let max_y = pts.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+    let w = (max_x - min_x).max(1e-6);
+    let h_dim = (max_y - min_y).max(1e-6);
+
+    let h = hgen.alloc();
+    pair(out, 0, "WIPEOUT");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 100, "AcDbWipeout");
+    pair_i(out, 90, 0);
+    pair_f(out, 10, min_x);
+    pair_f(out, 20, min_y);
+    pair_f(out, 30, 0.0);
+    pair_f(out, 11, w);
+    pair_f(out, 21, 0.0);
+    pair_f(out, 31, 0.0);
+    pair_f(out, 12, 0.0);
+    pair_f(out, 22, h_dim);
+    pair_f(out, 32, 0.0);
+    pair_f(out, 13, 1.0);
+    pair_f(out, 23, 1.0);
+    pair(out, 340, "0");
+    pair_i(out, 70, 7);
+    pair_i(out, 280, 1);
+    pair_i(out, 281, 50);
+    pair_i(out, 282, 50);
+    pair_i(out, 283, 0);
+    pair(out, 360, "0");
+    pair_i(out, 71, 2);
+    pair_i(out, 91, (pts.len() + 1) as i32);
+    for &(px, py) in pts {
+        let u = (px - min_x) / w - 0.5;
+        let v = 0.5 - (py - min_y) / h_dim;
+        pair_f(out, 14, u);
+        pair_f(out, 24, v);
+    }
+    let first = pts[0];
+    pair_f(out, 14, (first.0 - min_x) / w - 0.5);
+    pair_f(out, 24, 0.5 - (first.1 - min_y) / h_dim);
+    pair_i(out, 290, 0);
+}
+
 fn write_line(
     out: &mut String,
     hgen: &mut HandleGen,
@@ -1421,6 +2409,35 @@ fn write_arc(
     pair(out, 100, "AcDbArc");
     pair_f(out, 50, start_deg);
     pair_f(out, 51, end_deg);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_lwpolyline_lt(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner: &str,
+    layer: &str,
+    pts: &[(f64, f64)],
+    closed: bool,
+    linetype: &str,
+) {
+    if pts.len() < 2 {
+        return;
+    }
+    let h = hgen.alloc();
+    pair(out, 0, "LWPOLYLINE");
+    pair(out, 5, &h);
+    pair(out, 330, owner);
+    pair(out, 100, "AcDbEntity");
+    pair(out, 8, layer);
+    pair(out, 6, linetype);
+    pair(out, 100, "AcDbPolyline");
+    pair_i(out, 90, pts.len() as i32);
+    pair_i(out, 70, if closed { 1 } else { 0 });
+    for &(x, y) in pts {
+        pair_f(out, 10, x);
+        pair_f(out, 20, y);
+    }
 }
 
 fn write_lwpolyline(
@@ -1615,6 +2632,37 @@ fn write_mtext(
 
 /// Emits a native rotated linear `DIMENSION` entity AND its pre-rendered anonymous `*D<n>` block
 /// so both AutoCAD and CADCraft display it accurately on open while keeping it natively editable.
+/// Extract the raw inner body of the `ENTITIES` section from an external DXF file
+/// so BYO CAD blocks (`--blocks-dir`) can be embedded directly as native DXF `BLOCK` definitions.
+fn extract_dxf_entities_section(raw: &str) -> Option<String> {
+    let lines: Vec<&str> = raw.lines().collect();
+    let mut i = 0;
+    while i + 3 < lines.len() {
+        if lines[i].trim() == "0"
+            && lines[i + 1].trim().eq_ignore_ascii_case("SECTION")
+            && lines[i + 2].trim() == "2"
+            && lines[i + 3].trim().eq_ignore_ascii_case("ENTITIES")
+        {
+            let start = i + 4;
+            let mut j = start;
+            while j + 1 < lines.len() {
+                if lines[j].trim() == "0" && lines[j + 1].trim().eq_ignore_ascii_case("ENDSEC") {
+                    if j > start {
+                        let mut out = lines[start..j].join("\n");
+                        out.push('\n');
+                        return Some(out);
+                    }
+                    return None;
+                }
+                j += 2;
+            }
+            return None;
+        }
+        i += 1;
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 fn emit_linear_dimension(
     entities: &mut String,
@@ -1651,7 +2699,7 @@ fn emit_linear_dimension(
     };
 
     let label = match units {
-        DxfUnits::Mm => format!("{:.0}", value.round()),
+        DxfUnits::Mm => format!("{:.2}", value / 1000.0),
         DxfUnits::M => format!("{:.2}", value),
     };
 
@@ -1846,7 +2894,7 @@ elements:
         assert!(l1.contains("AC1024"));
         assert!(l1.contains("THSarabunNew.ttf"));
         assert!(l1.contains("TH Sarabun New"));
-        assert!(l1.contains("ห้องน้ำ\\P20.0 m²"));
+        assert!(l1.contains("ห้องน้ำ\\P+0.00m\\PF:F3"));
         assert!(l1.contains("DEBIM_DOOR_1M"));
         assert!(l1.contains("DIMENSION"));
         assert!(l1.contains("HATCH"));

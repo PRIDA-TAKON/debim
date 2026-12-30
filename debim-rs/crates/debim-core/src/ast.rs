@@ -241,6 +241,8 @@ pub struct Profile {
     pub thickness: Option<f64>,
     #[serde(default)]
     pub dimension: Option<f64>,
+    #[serde(default)]
+    pub section: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -321,6 +323,8 @@ pub struct Placement {
     pub offset_y: f64,
     #[serde(default)]
     pub offset_z: f64,
+    pub height: Option<f64>,
+    pub offset_base: Option<Vec<f64>>,
     #[serde(default)]
     pub rotation_deg: f64,
     #[serde(default)]
