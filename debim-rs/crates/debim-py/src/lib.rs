@@ -203,6 +203,53 @@ fn import_ifc_fast(
         .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
 }
 
+#[pyfunction]
+#[pyo3(signature = (yaml_str, tol=0.005, ground_z=None, anchors=None, allow_lateral=true))]
+fn physics_yaml(
+    yaml_str: &str,
+    tol: f64,
+    ground_z: Option<f64>,
+    anchors: Option<Vec<String>>,
+    allow_lateral: bool,
+) -> PyResult<String> {
+    let opts = PhysicsOptions {
+        tol,
+        ground_z,
+        anchors: anchors.unwrap_or_default(),
+        allow_lateral,
+        overhang_warn_ratio: 0.5,
+    };
+    let report = physics_check_yaml(yaml_str, None, &opts).map_err(PyValueError::new_err)?;
+    serde_json::to_string(&report)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+#[pyo3(signature = (yaml_str, ext_thickness=0.20, int_thickness=0.12, auto_doors=true, with_stairs=false))]
+fn space_to_walls_yaml(
+    yaml_str: &str,
+    ext_thickness: f64,
+    int_thickness: f64,
+    auto_doors: bool,
+    with_stairs: bool,
+) -> PyResult<String> {
+    let opts = SpaceToWallsOptions {
+        exterior_thickness: ext_thickness,
+        interior_thickness: int_thickness,
+        auto_doors,
+        with_stairs,
+        ..SpaceToWallsOptions::default()
+    };
+    let (out_yaml, report) =
+        generate_walls_from_spaces_yaml(yaml_str, &opts).map_err(PyValueError::new_err)?;
+    let payload = serde_json::json!({
+        "yaml": out_yaml,
+        "report": report,
+    });
+    serde_json::to_string(&payload)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
@@ -211,6 +258,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(qto_csv_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(boq_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(audit_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(physics_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(space_to_walls_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(ir_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(compile_ifc4_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(diff_yaml, m)?)?;

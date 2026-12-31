@@ -67,6 +67,69 @@ pub enum Commands {
         format: String,
     },
 
+    /// Verifies 3D contact & load-path continuity from ground/footings (pure Rust, zero shapely)
+    Physics {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output format: text or json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+
+        /// Vertical/XY contact tolerance in meters
+        #[arg(long = "tol", default_value_t = 0.005)]
+        tol: f64,
+
+        /// Override ground elevation (meters)
+        #[arg(long = "ground-z")]
+        ground_z: Option<f64>,
+
+        /// Additional anchor selectors (e.g. tag:F-*, class:IfcPile, storey:SUBGRADE)
+        #[arg(long = "anchors")]
+        anchors: Vec<String>,
+
+        /// Allow lateral load transfer through beams/walls
+        #[arg(long = "allow-lateral", default_value_t = true, action = clap::ArgAction::SetTrue)]
+        allow_lateral: bool,
+
+        /// Disable lateral load transfer
+        #[arg(long = "no-allow-lateral", default_value_t = false, conflicts_with = "allow_lateral")]
+        no_allow_lateral: bool,
+    },
+
+    /// Generates deduplicated IfcWall, IfcDoor, and optional IfcStair from settled IfcSpace boxes
+    #[command(name = "space-to-walls")]
+    SpaceToWalls {
+        /// Path to the project manifest containing IfcSpace boxes
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output manifest path (overwrites input if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+
+        /// Exterior wall thickness in meters
+        #[arg(long = "ext-thickness", default_value_t = 0.20)]
+        ext_thickness: f64,
+
+        /// Interior wall thickness in meters
+        #[arg(long = "int-thickness", default_value_t = 0.12)]
+        int_thickness: f64,
+
+        /// Automatically place IfcDoor elements from must_connect adjacencies
+        #[arg(long = "auto-doors", default_value_t = true)]
+        auto_doors: bool,
+
+        /// Automatically generate IfcStair for multi-storey manifests without stairs
+        #[arg(long = "with-stairs", default_value_t = false)]
+        with_stairs: bool,
+
+        /// Output format: text or json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+    },
+
     /// Computes Quantitative Take-Off (QTO) for concrete, rebar, and formwork
     Qto {
         /// Path to the project manifest

@@ -11,9 +11,6 @@ from typing import Any, Dict, List, Optional, Union
 from pydantic import BaseModel, Field
 import yaml
 
-import ifcopenshell
-import ifcopenshell.geom
-
 from debim.compiler import StepSerializer, compile_to_ifc
 from debim.cost import CostEstimate, PriceCatalog, estimate_cost
 from debim.docs.exemplar import EXEMPLAR_MATERIALS, generate_exemplar_element
@@ -80,6 +77,8 @@ def extract_entity_step_lines(ifc_file: Any, target_entity: Any) -> List[str]:
     """
     if target_entity is None:
         return []
+
+    import ifcopenshell
 
     visited = set()
     stack = [target_entity]
@@ -230,20 +229,29 @@ def execute_single_element_pipeline(
 
     try:
         compile_to_ifc(resolved, output_path=tmp_path)
-        ifc_file = ifcopenshell.open(tmp_path)
 
-        # Locate target product entity
-        products = ifc_file.by_type(cls_name)
         target_product = None
-        for p in products:
-            p_tag = getattr(p, "Tag", None) or getattr(p, "Name", None) or ""
-            if p_tag == tag_val or tag_val in p_tag:
-                target_product = p
-                break
-        if not target_product and products:
-            target_product = products[0]
+        step_lines: List[str] = []
+        try:
+            import ifcopenshell
+            import ifcopenshell.geom
 
-        step_lines = extract_entity_step_lines(ifc_file, target_product)
+            ifc_file = ifcopenshell.open(tmp_path)
+
+            # Locate target product entity
+            products = ifc_file.by_type(cls_name)
+            for p in products:
+                p_tag = getattr(p, "Tag", None) or getattr(p, "Name", None) or ""
+                if p_tag == tag_val or tag_val in p_tag:
+                    target_product = p
+                    break
+            if not target_product and products:
+                target_product = products[0]
+
+            step_lines = extract_entity_step_lines(ifc_file, target_product)
+        except ImportError:
+            ifcopenshell = None  # type: ignore[assignment]
+
         ifc_step_str = "\n".join(step_lines) if step_lines else tmp_path.read_text(encoding="utf-8")
 
         # 4. QTO & Cost Data (Dimension 3)
@@ -256,7 +264,7 @@ def execute_single_element_pipeline(
         normals: List[float] = []
         indices: List[int] = []
 
-        if target_product:
+        if target_product and ifcopenshell is not None:
             try:
                 settings = ifcopenshell.geom.settings()
                 settings.set(settings.USE_WORLD_COORDS, True)

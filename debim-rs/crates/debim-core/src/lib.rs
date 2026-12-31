@@ -37,9 +37,12 @@ pub fn default_json_schema_version() -> String {
 }
 
 pub mod ast;
+pub mod geom2d;
 pub mod parser;
 pub mod spatial;
 pub mod diagnostics;
+pub mod physics;
+pub mod space_to_walls;
 
 #[cfg(feature = "qto")]
 pub mod qto;
@@ -63,9 +66,12 @@ pub mod spec;
 pub mod ifc_import;
 
 pub use ast::*;
+pub use geom2d::*;
 pub use parser::*;
 pub use spatial::*;
 pub use diagnostics::*;
+pub use physics::*;
+pub use space_to_walls::*;
 
 #[cfg(feature = "qto")]
 pub use qto::*;

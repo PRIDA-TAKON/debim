@@ -6,7 +6,10 @@ and bSDD Property Set resolution.
 """
 
 from typing import Any, Dict, List, Optional, Union
-import ifcopenshell
+try:
+    import ifcopenshell
+except ImportError:  # pragma: no cover - optional heavy dependency
+    ifcopenshell = None  # type: ignore[assignment]
 from pydantic import BaseModel, Field
 
 from debim.bsdd import BSDD_STANDARD_PSETS
@@ -36,15 +39,20 @@ class EntityInfo(BaseModel):
 
 class SchemaEntityRegistry:
     """
-    Automated Schema Entity Registry powered by ifcopenshell.
+    Automated Schema Entity Registry powered by ifcopenshell (optional extra).
     Supports IFC4 and IFC4.3 schema specifications.
     """
 
     def __init__(self, schema_version: str = "IFC4"):
+        if ifcopenshell is None:
+            raise ImportError(
+                "ifcopenshell is required for SchemaEntityRegistry introspection. "
+                "Install with: pip install 'debim[ifc]'"
+            )
         self.schema_version = schema_version.upper()
         try:
             self.schema = ifcopenshell.schema_by_name(self.schema_version)
-        except Exception as err:
+        except Exception:
             # Fall back to IFC4 if specified schema is invalid or unavailable
             self.schema_version = "IFC4"
             self.schema = ifcopenshell.schema_by_name("IFC4")

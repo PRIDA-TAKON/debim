@@ -19,6 +19,39 @@ fn main() {
         Commands::Audit { manifest, rules, format } => {
             commands::execute_audit(&manifest, rules.as_deref(), &format)
         }
+        Commands::Physics {
+            manifest,
+            format,
+            tol,
+            ground_z,
+            anchors,
+            allow_lateral,
+            no_allow_lateral,
+        } => commands::execute_physics(
+            &manifest,
+            &format,
+            tol,
+            ground_z,
+            &anchors,
+            allow_lateral && !no_allow_lateral,
+        ),
+        Commands::SpaceToWalls {
+            manifest,
+            output,
+            ext_thickness,
+            int_thickness,
+            auto_doors,
+            with_stairs,
+            format,
+        } => commands::execute_space_to_walls(
+            &manifest,
+            output.as_deref(),
+            ext_thickness,
+            int_thickness,
+            auto_doors,
+            with_stairs,
+            &format,
+        ),
         Commands::Qto { manifest, format, formulas } => {
             commands::execute_qto(&manifest, &format, formulas.as_deref())
         }
