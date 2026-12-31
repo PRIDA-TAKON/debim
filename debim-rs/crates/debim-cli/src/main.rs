@@ -74,6 +74,9 @@ fn main() {
             &format,
         ),
         Commands::Mcp => commands::execute_mcp(),
+        Commands::DxfRead { input, format, output } => {
+            commands::execute_dxf_read(&input, &format, output.as_deref())
+        }
         Commands::Qto { manifest, format, formulas } => {
             commands::execute_qto(&manifest, &format, formulas.as_deref())
         }

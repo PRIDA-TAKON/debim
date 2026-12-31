@@ -60,6 +60,7 @@ _RUST_SUPPORTED_FLAGS = {
         "-f", "--format",
     },
     "mcp": set(),
+    "dxf-read": {"-i", "--input", "-f", "--format", "-o", "--output"},
     "qto": {"-m", "--manifest", "-f", "--format", "--formulas"},
     "boq": {"-m", "--manifest", "-p", "--prices", "--factor-f", "-o", "--output"},
     "ir": {"-m", "--manifest", "-o", "--output", "--pretty"},

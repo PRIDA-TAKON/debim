@@ -172,6 +172,22 @@ pub enum Commands {
     /// Starts the zero-dependency pure-Rust stdio MCP (Model Context Protocol) server
     Mcp,
 
+    /// Reads and summarizes an ASCII DXF file in pure Rust (zero ezdxf dependency)
+    #[command(name = "dxf-read")]
+    DxfRead {
+        /// Path to the input ASCII .dxf file
+        #[arg(short = 'i', long = "input")]
+        input: PathBuf,
+
+        /// Output format: text or json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+
+        /// Optional output file path (prints to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+    },
+
     /// Computes Quantitative Take-Off (QTO) for concrete, rebar, and formwork
     Qto {
         /// Path to the project manifest

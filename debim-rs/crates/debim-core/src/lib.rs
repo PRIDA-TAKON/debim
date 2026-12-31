@@ -44,6 +44,8 @@ pub mod diagnostics;
 pub mod physics;
 pub mod space_to_walls;
 pub mod framing;
+pub mod dxf_reader;
+pub mod ifc4x3;
 
 #[cfg(feature = "qto")]
 pub mod qto;
@@ -74,6 +76,8 @@ pub use diagnostics::*;
 pub use physics::*;
 pub use space_to_walls::*;
 pub use framing::*;
+pub use dxf_reader::*;
+pub use ifc4x3::*;
 
 #[cfg(feature = "qto")]
 pub use qto::*;

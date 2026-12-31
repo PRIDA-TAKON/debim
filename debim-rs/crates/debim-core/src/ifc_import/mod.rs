@@ -1,3 +1,4 @@
+pub mod csg_tess;
 pub mod emitter;
 pub mod geometry;
 pub mod graph;
