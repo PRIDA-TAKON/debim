@@ -3825,6 +3825,7 @@ pub fn compile_ceiling_plan_to_dxf(
     let mut bbox = BBox2D::new();
     let mut entities = String::with_capacity(32768);
     let mut dim_blocks: Vec<DimBlockDef> = Vec::new();
+    let mut custom_blocks: Vec<CustomBlockDef> = Vec::new();
     let mut dim_counter = 0usize;
     let mut stats = DxfSheetStats { sheet_id: su.clone(), ..DxfSheetStats::default() };
 
@@ -3844,22 +3845,14 @@ pub fn compile_ceiling_plan_to_dxf(
     };
     let target_id = target_st.id.clone();
     let storey_h = if target_st.height > 0.0 { target_st.height } else { 3.0 };
+    let storey_label = if is_f2 { "FL2" } else { "FL1" };
 
-    // 1. Walls & Columns shell
-    for w in resolved.walls.iter().filter(|w| w.storey == target_id) {
-        if let Some(rect) = segment_rect(w.start[0] * u, w.start[1] * u, w.end[0] * u, w.end[1] * u, w.thickness * u) {
-            write_lwpolyline(&mut entities, &mut hgen, owner, "A-WALL", &rect, true);
-            stats.walls += 1;
-        }
-    }
-    for c in resolved.columns.iter().filter(|c| c.storey == target_id && !c.material.to_ascii_uppercase().contains("WOOD")) {
-        let corners = rect_corners(c.x * u, c.y * u, c.width * u, c.depth * u, c.rotation_deg);
-        if opts.include_hatches {
-            write_solid_hatch(&mut entities, &mut hgen, owner, "A-HATCH", &corners);
-        }
-        write_lwpolyline(&mut entities, &mut hgen, owner, "S-COLS", &corners, true);
-        stats.columns += 1;
-    }
+    // 1. Walls & Columns shell (inline / embedded BLOCK / external XREF)
+    emit_arch_bg_for_storey(
+        &mut entities, &mut custom_blocks, &mut hgen, owner,
+        resolved, &target_id, storey_label, true, false,
+        u, opts, anno_scale, &mut bbox, &mut stats,
+    );
 
     // 2. Grids & Dimensions
     let (gx0, gx1, gy0, gy1, _, _) = draw_plan_grids_and_dims(
@@ -3948,7 +3941,7 @@ pub fn compile_ceiling_plan_to_dxf(
         &su, title_th, title_en, gx0, gx1, gy0 - 3.6, opts.scale, u, anno_scale, &mut bbox,
     );
 
-    let dxf_content = assemble_dxf_document(opts, &mut hgen, &handles, &bbox, &entities, &dim_blocks, anno_scale);
+    let dxf_content = assemble_dxf_document_with_blocks(opts, &mut hgen, &handles, &bbox, &entities, &dim_blocks, &custom_blocks, anno_scale);
     Ok(DxfSheetOutput { sheet_id: su, title_th: title_th.to_string(), title_en: title_en.to_string(), dxf_content, stats })
 }
 
@@ -4375,9 +4368,14 @@ fn draw_detail_leader(
     write_circle(entities, hgen, owner, layer, start.0, start.1, 0.015 * u);
     write_lwpolyline(entities, hgen, owner, layer, &[start, mid, end], false);
     let pad = 0.04 * u;
+    let (tx, halign) = if end.0 < mid.0 {
+        (end.0 - pad, 2)
+    } else {
+        (end.0 + pad, 0)
+    };
     write_text_aligned(
         entities, hgen, owner, layer, style,
-        end.0 + pad, end.1, text_h, text, 0, 2,
+        tx, end.1, text_h, text, halign, 2,
     );
 }
 
@@ -4994,5 +4992,144 @@ mod sheet_tests {
         assert!(a110.dxf_content.contains("WIPEOUT"));
         assert!(a110.dxf_content.contains("SLOPE 25°"));
         assert!(a110.stats.roofs >= 2);
+    }
+
+    fn count_layer_zero_in_entities(dxf: &str) -> usize {
+        let lines: Vec<&str> = dxf.lines().map(|l| l.trim()).collect();
+        let mut in_entities = false;
+        let mut i = 0;
+        let mut zero_count = 0usize;
+        while i + 1 < lines.len() {
+            let code = lines[i];
+            let val = lines[i + 1];
+            if code == "0" && val == "SECTION" && i + 3 < lines.len() && lines[i + 2] == "2" && lines[i + 3] == "ENTITIES" {
+                in_entities = true;
+                i += 4;
+                continue;
+            }
+            if in_entities && code == "0" && val == "ENDSEC" {
+                break;
+            }
+            if in_entities && code == "8" && val == "0" {
+                zero_count += 1;
+            }
+            i += 2;
+        }
+        zero_count
+    }
+
+    fn find_block_flag_and_path(dxf: &str, block_name: &str) -> Option<(i32, String)> {
+        let lines: Vec<&str> = dxf.lines().map(|l| l.trim()).collect();
+        let mut in_blocks = false;
+        let mut i = 0;
+        while i + 1 < lines.len() {
+            let code = lines[i];
+            let val = lines[i + 1];
+            if code == "0" && val == "SECTION" && i + 3 < lines.len() && lines[i + 2] == "2" && lines[i + 3] == "BLOCKS" {
+                in_blocks = true;
+                i += 4;
+                continue;
+            }
+            if in_blocks && code == "0" && val == "ENDSEC" {
+                break;
+            }
+            if in_blocks && code == "0" && val == "BLOCK" {
+                let mut name = "";
+                let mut flag = 0i32;
+                let mut path = String::new();
+                let mut j = i + 2;
+                while j + 1 < lines.len() {
+                    if lines[j] == "0" {
+                        break;
+                    }
+                    match lines[j] {
+                        "2" => name = lines[j + 1],
+                        "70" => flag = lines[j + 1].parse().unwrap_or(0),
+                        "1" => path = lines[j + 1].to_string(),
+                        _ => {}
+                    }
+                    j += 2;
+                }
+                if name == block_name {
+                    return Some((flag, path));
+                }
+                i = j;
+                continue;
+            }
+            i += 2;
+        }
+        None
+    }
+
+    #[test]
+    fn test_arch_bg_block_xref_and_inline_modes() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../examples/custom_house_10x20/project.debim");
+        let manifest = crate::parser::load_manifest(&path).expect("load example manifest");
+        let resolved = crate::spatial::resolve_manifest(&manifest);
+
+        let sheets = ["A-121", "A-122", "E-101", "E-102", "E-111", "E-112", "SN-111", "SN-112", "SN-121", "SN-122", "AC-101", "AC-102"];
+
+        // 1. BLOCK mode (default)
+        let block_opts = DxfOptions {
+            arch_bg_mode: ArchBgMode::Block,
+            ..DxfOptions::default()
+        };
+        for id in sheets {
+            let out = compile_sheet_to_dxf(&resolved, id, &block_opts).expect(id);
+            let is_f2 = matches!(id, "A-122" | "E-102" | "E-112" | "SN-112" | "SN-122" | "AC-102");
+            let expected_block = if is_f2 { "ARCH_BG_FL2" } else { "ARCH_BG_FL1" };
+            let (flag, xpath) = find_block_flag_and_path(&out.dxf_content, expected_block)
+                .unwrap_or_else(|| panic!("{id}: missing BLOCK {expected_block}"));
+            assert_eq!(flag, 0, "{id}: embedded BLOCK flag must be 0");
+            assert!(xpath.is_empty(), "{id}: embedded BLOCK xref_path must be empty");
+            assert!(out.dxf_content.contains("A-WALL"), "{id}: expected real A-WALL geometry inside BLOCK");
+            assert!(out.dxf_content.contains("WIPEOUT"), "{id}: expected WIPEOUTs from arch plan");
+            assert!(out.dxf_content.contains("A-XREF-INS"), "{id}: expected INSERT on A-XREF-INS");
+            assert!(out.dxf_content.contains("INSERT"), "{id}: expected INSERT entity");
+            assert!(out.dxf_content.contains("FINISH LEGEND"), "{id}: full arch text/legend must be preserved");
+            assert_eq!(count_layer_zero_in_entities(&out.dxf_content), 0, "{id}: found entities on layer 0");
+        }
+
+        // 2. XREF mode
+        let xref_opts = DxfOptions {
+            arch_bg_mode: ArchBgMode::Xref,
+            xref_prefix: Some("custom_house_10x20".to_string()),
+            ..DxfOptions::default()
+        };
+        for id in sheets {
+            let out = compile_sheet_to_dxf(&resolved, id, &xref_opts).expect(id);
+            let is_f2 = matches!(id, "A-122" | "E-102" | "E-112" | "SN-112" | "SN-122" | "AC-102");
+            let expected_block = if is_f2 { "ARCH_BG_FL2" } else { "ARCH_BG_FL1" };
+            let expected_file = if is_f2 {
+                "custom_house_10x20_ARCH_FL2.dxf"
+            } else {
+                "custom_house_10x20_ARCH_FL1.dxf"
+            };
+            let (flag, xpath) = find_block_flag_and_path(&out.dxf_content, expected_block)
+                .unwrap_or_else(|| panic!("{id}: missing XREF BLOCK {expected_block}"));
+            assert_eq!(flag, 4, "{id}: XREF BLOCK flag must be 4");
+            assert_eq!(xpath, expected_file, "{id}: XREF path mismatch");
+            assert!(out.dxf_content.contains("A-XREF-INS"), "{id}: expected INSERT on A-XREF-INS");
+            assert_eq!(count_layer_zero_in_entities(&out.dxf_content), 0, "{id}: found entities on layer 0");
+        }
+        for is_f2 in [false, true] {
+            let (_, fname, bg) = compile_arch_bg_to_dxf(&resolved, is_f2, &xref_opts);
+            assert!(fname.ends_with(".dxf"));
+            assert!(bg.dxf_content.contains("A-WALL"));
+            assert!(bg.dxf_content.contains("WIPEOUT"));
+            assert!(bg.dxf_content.contains("FINISH LEGEND"));
+            assert_eq!(count_layer_zero_in_entities(&bg.dxf_content), 0, "{fname}: found entities on layer 0");
+        }
+
+        // 3. INLINE mode (legacy)
+        let inline_opts = DxfOptions {
+            arch_bg_mode: ArchBgMode::Inline,
+            ..DxfOptions::default()
+        };
+        let e101_inline = compile_sheet_to_dxf(&resolved, "E-101", &inline_opts).expect("E-101 inline");
+        assert!(find_block_flag_and_path(&e101_inline.dxf_content, "ARCH_BG_FL1").is_none());
+        assert!(e101_inline.dxf_content.contains("A-WALL"));
+        assert_eq!(count_layer_zero_in_entities(&e101_inline.dxf_content), 0);
     }
 }

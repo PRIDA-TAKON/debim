@@ -49,6 +49,45 @@ impl DxfUnits {
     }
 }
 
+/// Architectural floor-plan background mode for MEP & RCP sheets
+/// (`A-121/122`, `E-101/102`, `E-111/112`, `SN-111/112`, `SN-121/122`, `AC-101/102`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArchBgMode {
+    /// Draw simplified architectural shell entities directly in Model Space (legacy inline mode).
+    Inline,
+    /// Embed the architectural floor plan as an internal DXF `BLOCK` (`ARCH_BG_FL1` / `ARCH_BG_FL2`)
+    /// on halftone `A-XREF-*` layers and place an `INSERT` at `(0, 0)` on `A-XREF-INS`.
+    #[default]
+    Block,
+    /// Reference an external DXF floor-plan file (`<prefix>_ARCH_FL1.dxf` / `<prefix>_ARCH_FL2.dxf`)
+    /// via a DXF XREF `BLOCK_RECORD` + `BLOCK` (`70 = 4`, group code `1` = relative path)
+    /// and place an `INSERT` at `(0, 0)` on `A-XREF-INS`.
+    Xref,
+}
+
+impl ArchBgMode {
+    pub fn from_str_loose(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "inline" => Ok(ArchBgMode::Inline),
+            "block" | "embed" | "embedded" => Ok(ArchBgMode::Block),
+            "xref" | "external" => Ok(ArchBgMode::Xref),
+            other => Err(format!(
+                "Unsupported --arch-bg mode '{}'. Use 'inline', 'block', or 'xref'.",
+                other
+            )),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ArchBgMode::Inline => "inline",
+            ArchBgMode::Block => "block",
+            ArchBgMode::Xref => "xref",
+        }
+    }
+}
+
 /// Configuration options for native DXF R2010 generation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DxfOptions {
@@ -76,6 +115,10 @@ pub struct DxfOptions {
     pub dim_offset_1_mm: f64,
     /// Outer (overall) grid dimension line offset from outer grid axis in mm at 1:100 (default `2175.0`, scaled by `anno_scale`).
     pub dim_offset_2_mm: f64,
+    /// Architectural background mode for MEP & RCP sheets (`inline`, `block`, or `xref`).
+    pub arch_bg_mode: ArchBgMode,
+    /// Optional filename prefix used to build relative XREF paths (`<prefix>_ARCH_FL1.dxf`).
+    pub xref_prefix: Option<String>,
 }
 
 impl Default for DxfOptions {
@@ -93,6 +136,8 @@ impl Default for DxfOptions {
             grid_ext_mm: 1500.0,
             dim_offset_1_mm: 1125.0,
             dim_offset_2_mm: 2175.0,
+            arch_bg_mode: ArchBgMode::Block,
+            xref_prefix: None,
         }
     }
 }
@@ -148,14 +193,14 @@ const STANDARD_LAYERS: &[LayerDef] = &[
     LayerDef { name: "G-ANNO-TTLB", color: 7, linetype: "CONTINUOUS", lineweight: 25 },
     // Sanitary & Plumbing layers (SN-111..122)
     LayerDef { name: "SN-SUPPLY", color: 5, linetype: "CONTINUOUS", lineweight: 25 },
-    LayerDef { name: "SN-DRAIN", color: 30, linetype: "DASHED", lineweight: 25 },
-    LayerDef { name: "SN-VENT", color: 3, linetype: "DASHED", lineweight: 18 },
+    LayerDef { name: "SN-DRAIN", color: 30, linetype: "CONTINUOUS", lineweight: 25 },
+    LayerDef { name: "SN-VENT", color: 3, linetype: "CONTINUOUS", lineweight: 18 },
     LayerDef { name: "SN-STORM", color: 140, linetype: "CONTINUOUS", lineweight: 25 },
     LayerDef { name: "SN-ANNO-TEXT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
     // HVAC / Air Conditioning layers (AC-101/102)
     LayerDef { name: "AC-EQUIP", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
     LayerDef { name: "AC-PIPE", color: 3, linetype: "CONTINUOUS", lineweight: 18 },
-    LayerDef { name: "AC-COND", color: 5, linetype: "DASHED", lineweight: 18 },
+    LayerDef { name: "AC-COND", color: 5, linetype: "CONTINUOUS", lineweight: 18 },
     LayerDef { name: "AC-ANNO-TEXT", color: 2, linetype: "CONTINUOUS", lineweight: 18 },
     // Elevation & Section sheet layers (A-201..204, A-301/302)
     LayerDef { name: "A-ELEV-CUT", color: 7, linetype: "CONTINUOUS", lineweight: 35 },
@@ -167,6 +212,13 @@ const STANDARD_LAYERS: &[LayerDef] = &[
     LayerDef { name: "A-TRUSS", color: 4, linetype: "CONTINUOUS", lineweight: 25 },
     LayerDef { name: "A-GL", color: 7, linetype: "CONTINUOUS", lineweight: 50 },
     LayerDef { name: "A-SOIL", color: 8, linetype: "CONTINUOUS", lineweight: 15 },
+    // Architectural background halftone layers for MEP & RCP BLOCK/XREF underlays
+    LayerDef { name: "A-XREF-WALL", color: 8, linetype: "CONTINUOUS", lineweight: 9 },
+    LayerDef { name: "A-XREF-COLS", color: 8, linetype: "CONTINUOUS", lineweight: 13 },
+    LayerDef { name: "A-XREF-OPEN", color: 9, linetype: "CONTINUOUS", lineweight: 9 },
+    LayerDef { name: "A-XREF-HATCH", color: 9, linetype: "CONTINUOUS", lineweight: 5 },
+    LayerDef { name: "A-XREF-TEXT", color: 9, linetype: "CONTINUOUS", lineweight: 9 },
+    LayerDef { name: "A-XREF-INS", color: 8, linetype: "CONTINUOUS", lineweight: 9 },
 ];
 
 #[path = "dxf_sheets.rs"]
@@ -281,6 +333,18 @@ struct DimBlockDef {
     body: String,
 }
 
+/// Embedded block or external reference (XREF) definition stored before emitting `BLOCK_RECORD` & `BLOCKS`.
+struct CustomBlockDef {
+    name: String,
+    block_record_handle: String,
+    /// DXF `BLOCK` group code `70`: `0` = embedded block, `4` = external reference (XREF).
+    flags: i32,
+    /// DXF `BLOCK` group code `1`: empty for embedded blocks, relative `.dxf` path for XREFs.
+    xref_path: String,
+    /// Pre-rendered entity body (empty for XREFs; entities must use `block_record_handle` as owner `330`).
+    body: String,
+}
+
 /// Compiles every storey in `resolved` into its own standalone DXF R2010 file (1 storey = 1 DXF).
 pub fn compile_all_storeys_to_dxf(
     resolved: &ResolvedManifest,
@@ -298,14 +362,25 @@ pub fn compile_all_storeys_to_dxf(
         .collect()
 }
 
-/// Compiles a single storey from `resolved` into a standalone DXF R2010 (`AC1024`) UTF-8 string.
-pub fn compile_storey_to_dxf(
+/// Renders a storey's complete architectural entities into `out_entities` (with `WIPEOUT`s on
+/// wall junctions, doors/windows, columns, and roofs). When `is_mep_bg` is `true`, omits only
+/// floor/wall finish codes (`F:...`, Finish Legend), arch sheet keys, and duplicate grid lines
+/// (MEP/RCP sheets emit grids/dims and MEP overlays on top).
+#[allow(clippy::too_many_arguments)]
+fn render_storey_entities(
     resolved: &ResolvedManifest,
     storey_id: &str,
     opts: &DxfOptions,
-) -> DxfStoreyOutput {
+    mut hgen: &mut HandleGen,
+    owner: &str,
+    out_entities: &mut String,
+    out_dim_blocks: &mut Vec<DimBlockDef>,
+    out_dim_counter: &mut usize,
+    out_bbox: &mut BBox2D,
+    is_mep_bg: bool,
+    include_room_labels: bool,
+) -> DxfStoreyStats {
     let u = opts.units.scale_from_meters();
-    // Text/symbol scale factor relative to 1:100 in mm (1.0 when units=mm, scale=100)
     let anno_scale = (opts.scale / 100.0) * (u / 1000.0);
 
     let storey_info = resolved.storeys.iter().find(|s| s.id == storey_id);
@@ -314,34 +389,17 @@ pub fn compile_storey_to_dxf(
         .unwrap_or_else(|| storey_id.to_string());
     let storey_elev = storey_info.map(|s| s.elevation).unwrap_or(0.0);
 
-    // Pre-allocate well-known structural handles
-    let mut hgen = HandleGen::new(0x100);
-    let root_dict_h = "C".to_string();
-    let group_dict_h = "D".to_string();
-    let plotstyle_dict_h = "E".to_string();
-    let plotstyle_placeholder_h = "F".to_string();
-
-    let vport_table_h = "8".to_string();
-    let ltype_table_h = "5".to_string();
-    let layer_table_h = "2".to_string();
-    let style_table_h = "3".to_string();
-    let view_table_h = "6".to_string();
-    let ucs_table_h = "7".to_string();
-    let appid_table_h = "9".to_string();
-    let dimstyle_table_h = "A".to_string();
-    let block_record_table_h = "1".to_string();
-
-    let model_space_br_h = "1F".to_string();
-    let paper_space_br_h = "1B".to_string();
-    let thai_style_h = hgen.alloc();
-    let std_style_h = hgen.alloc();
-    let door_block_br_h = hgen.alloc();
-    let window_block_br_h = hgen.alloc();
-
-    let mut bbox = BBox2D::new();
-    let mut entities = String::with_capacity(65536);
-    let mut dim_blocks: Vec<DimBlockDef> = Vec::new();
-    let mut dim_counter: usize = 0;
+    let model_space_br_h = owner.to_string();
+    let mut entities = std::mem::take(out_entities);
+    let mut dim_blocks = std::mem::take(out_dim_blocks);
+    let mut dim_counter = *out_dim_counter;
+    let mut bbox = BBox2D {
+        min_x: out_bbox.min_x,
+        min_y: out_bbox.min_y,
+        max_x: out_bbox.max_x,
+        max_y: out_bbox.max_y,
+        initialized: out_bbox.initialized,
+    };
 
     let mut stats = DxfStoreyStats {
         storey_id: storey_id.to_string(),
@@ -957,6 +1015,7 @@ pub fn compile_storey_to_dxf(
     // 9c. GRIDS (A-GRID) & LINEAR GRID DIMENSIONS (A-ANNO-DIMS) — emitted AFTER
     //     ROOFS so roof WIPEOUT never hides grid lines or dimension text.
     // -----------------------------------------------------------------------
+    if !is_mep_bg {
     if let Some((min_x, max_x, min_y, max_y)) = grid_bounds {
         for (label, x) in &xs {
             let y1 = min_y - grid_ext;
@@ -1100,6 +1159,17 @@ pub fn compile_storey_to_dxf(
             }
         }
     }
+
+    } else if let Some((min_x, max_x, min_y, max_y)) = grid_bounds {
+        // Keep exact A-101 bbox extent so FINISH LEGEND lands at identical world coordinates
+        bbox.include(min_x - grid_ext - bubble_r * 2.0, min_y - grid_ext);
+        bbox.include(max_x + grid_ext, max_y + grid_ext + bubble_r * 2.0);
+        if opts.include_dimensions {
+            let dim_outer_off = opts.dim_offset_2_mm * anno_scale;
+            bbox.include(min_x, min_y - dim_outer_off - 300.0 * anno_scale);
+            bbox.include(max_x + dim_outer_off + 300.0 * anno_scale, max_y);
+        }
+    } // end if !is_mep_bg
 
     // -----------------------------------------------------------------------
     // 10. STAIRS (A-STAIR) — render actual flights & landing on start & arrival storeys
@@ -1543,6 +1613,7 @@ pub fn compile_storey_to_dxf(
     // -----------------------------------------------------------------------
     // Annotative paper height: 1.5mm on paper at any scale (model_size = 1.5 * scale_den * mm_to_model)
     let room_text_h = 150.0 * anno_scale;
+    if include_room_labels {
     for sp in &resolved.spaces {
         if sp.storey != storey_id || sp.boundary.is_empty() {
             continue;
@@ -1575,6 +1646,7 @@ pub fn compile_storey_to_dxf(
             &mtext_str,
         );
         stats.spaces += 1;
+    }
     }
 
     // -----------------------------------------------------------------------
@@ -1733,6 +1805,69 @@ pub fn compile_storey_to_dxf(
         );
     }
 
+    *out_entities = entities;
+    *out_dim_blocks = dim_blocks;
+    *out_dim_counter = dim_counter;
+    *out_bbox = bbox;
+    stats
+}
+
+/// Compiles a single storey from `resolved` into a standalone DXF R2010 (`AC1024`) UTF-8 string.
+pub fn compile_storey_to_dxf(
+    resolved: &ResolvedManifest,
+    storey_id: &str,
+    opts: &DxfOptions,
+) -> DxfStoreyOutput {
+    let u = opts.units.scale_from_meters();
+    let anno_scale = (opts.scale / 100.0) * (u / 1000.0);
+
+    let storey_info = resolved.storeys.iter().find(|s| s.id == storey_id);
+    let storey_name = storey_info
+        .map(|s| if s.name.is_empty() { s.id.clone() } else { s.name.clone() })
+        .unwrap_or_else(|| storey_id.to_string());
+
+    let mut hgen = HandleGen::new(0x100);
+    let root_dict_h = "C".to_string();
+    let group_dict_h = "D".to_string();
+    let plotstyle_dict_h = "E".to_string();
+    let plotstyle_placeholder_h = "F".to_string();
+
+    let vport_table_h = "8".to_string();
+    let ltype_table_h = "5".to_string();
+    let layer_table_h = "2".to_string();
+    let style_table_h = "3".to_string();
+    let view_table_h = "6".to_string();
+    let ucs_table_h = "7".to_string();
+    let appid_table_h = "9".to_string();
+    let dimstyle_table_h = "A".to_string();
+    let block_record_table_h = "1".to_string();
+
+    let model_space_br_h = "1F".to_string();
+    let paper_space_br_h = "1B".to_string();
+    let thai_style_h = hgen.alloc();
+    let std_style_h = hgen.alloc();
+    let door_block_br_h = hgen.alloc();
+    let window_block_br_h = hgen.alloc();
+
+    let mut bbox = BBox2D::new();
+    let mut entities = String::with_capacity(65536);
+    let mut dim_blocks: Vec<DimBlockDef> = Vec::new();
+    let mut dim_counter: usize = 0;
+
+    let stats = render_storey_entities(
+        resolved,
+        storey_id,
+        opts,
+        &mut hgen,
+        &model_space_br_h,
+        &mut entities,
+        &mut dim_blocks,
+        &mut dim_counter,
+        &mut bbox,
+        false,
+        true,
+    );
+
     // -----------------------------------------------------------------------
     // ASSEMBLE COMPLETE DXF R2010 (AC1024) DOCUMENT
     // -----------------------------------------------------------------------
@@ -1762,6 +1897,7 @@ pub fn compile_storey_to_dxf(
         &thai_style_h,
         &plotstyle_placeholder_h,
         &dim_blocks,
+        &[],
         anno_scale,
     );
 
@@ -1774,6 +1910,7 @@ pub fn compile_storey_to_dxf(
         &door_block_br_h,
         &window_block_br_h,
         &dim_blocks,
+        &[],
     );
 
     let mut objects = String::with_capacity(1024);
@@ -1881,6 +2018,21 @@ fn assemble_dxf_document(
     dim_blocks: &[DimBlockDef],
     anno_scale: f64,
 ) -> String {
+    assemble_dxf_document_with_blocks(opts, hgen, handles, bbox, entities, dim_blocks, &[], anno_scale)
+}
+
+/// Assembles a complete DXF R2010 (`AC1024`) UTF-8 document including optional embedded blocks / XREFs.
+#[allow(clippy::too_many_arguments)]
+fn assemble_dxf_document_with_blocks(
+    opts: &DxfOptions,
+    hgen: &mut HandleGen,
+    handles: &DxfDocHandles,
+    bbox: &BBox2D,
+    entities: &str,
+    dim_blocks: &[DimBlockDef],
+    custom_blocks: &[CustomBlockDef],
+    anno_scale: f64,
+) -> String {
     let mut out = String::with_capacity(entities.len() + 16384);
     let mut tables = String::with_capacity(8192);
     write_tables_section(
@@ -1905,6 +2057,7 @@ fn assemble_dxf_document(
         &handles.thai_style_h,
         &handles.plotstyle_placeholder_h,
         dim_blocks,
+        custom_blocks,
         anno_scale,
     );
 
@@ -1917,6 +2070,7 @@ fn assemble_dxf_document(
         &handles.door_block_br_h,
         &handles.window_block_br_h,
         dim_blocks,
+        custom_blocks,
     );
 
     let mut objects = String::with_capacity(1024);
@@ -2064,6 +2218,7 @@ fn write_tables_section(
     thai_style_h: &str,
     plotstyle_placeholder_h: &str,
     dim_blocks: &[DimBlockDef],
+    custom_blocks: &[CustomBlockDef],
     anno_scale: f64,
 ) {
     pair(out, 0, "SECTION");
@@ -2208,7 +2363,7 @@ fn write_tables_section(
     pair(out, 0, "ENDTAB");
 
     // 9. BLOCK_RECORD
-    let total_br = 4 + dim_blocks.len();
+    let total_br = 4 + dim_blocks.len() + custom_blocks.len();
     pair(out, 0, "TABLE");
     pair(out, 2, "BLOCK_RECORD");
     pair(out, 5, block_record_table_h);
@@ -2221,6 +2376,9 @@ fn write_tables_section(
     write_block_record(out, window_block_br_h, block_record_table_h, "DEBIM_WINDOW_1M");
     for db in dim_blocks {
         write_block_record(out, &db.block_record_handle, block_record_table_h, &db.name);
+    }
+    for cb in custom_blocks {
+        write_block_record(out, &cb.block_record_handle, block_record_table_h, &cb.name);
     }
     pair(out, 0, "ENDTAB");
 
@@ -2314,6 +2472,7 @@ fn write_block_record(out: &mut String, handle: &str, owner: &str, name: &str) {
     pair(out, 2, name);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_blocks_section(
     out: &mut String,
     hgen: &mut HandleGen,
@@ -2322,6 +2481,7 @@ fn write_blocks_section(
     door_block_br_h: &str,
     window_block_br_h: &str,
     dim_blocks: &[DimBlockDef],
+    custom_blocks: &[CustomBlockDef],
 ) {
     pair(out, 0, "SECTION");
     pair(out, 2, "BLOCKS");
@@ -2353,6 +2513,15 @@ fn write_blocks_section(
         write_block_end(out, hgen, &db.block_record_handle);
     }
 
+    // Custom embedded blocks (flags=0) and external references / XREFs (flags=4, xref_path != "")
+    for cb in custom_blocks {
+        write_block_begin_ex(out, hgen, &cb.block_record_handle, &cb.name, cb.flags, &cb.xref_path);
+        if cb.flags & 4 == 0 && !cb.body.is_empty() {
+            out.push_str(&cb.body);
+        }
+        write_block_end(out, hgen, &cb.block_record_handle);
+    }
+
     pair(out, 0, "ENDSEC");
 }
 
@@ -2362,6 +2531,18 @@ fn write_empty_block(out: &mut String, hgen: &mut HandleGen, owner_br: &str, nam
 }
 
 fn write_block_begin(out: &mut String, hgen: &mut HandleGen, owner_br: &str, name: &str) {
+    let flags = if name.starts_with("*D") { 1 } else { 0 };
+    write_block_begin_ex(out, hgen, owner_br, name, flags, "");
+}
+
+fn write_block_begin_ex(
+    out: &mut String,
+    hgen: &mut HandleGen,
+    owner_br: &str,
+    name: &str,
+    flags: i32,
+    xref_path: &str,
+) {
     let h = hgen.alloc();
     pair(out, 0, "BLOCK");
     pair(out, 5, &h);
@@ -2370,12 +2551,12 @@ fn write_block_begin(out: &mut String, hgen: &mut HandleGen, owner_br: &str, nam
     pair(out, 8, "0");
     pair(out, 100, "AcDbBlockBegin");
     pair(out, 2, name);
-    pair_i(out, 70, if name.starts_with("*D") { 1 } else { 0 });
+    pair_i(out, 70, flags);
     pair_f(out, 10, 0.0);
     pair_f(out, 20, 0.0);
     pair_f(out, 30, 0.0);
     pair(out, 3, name);
-    pair(out, 1, "");
+    pair(out, 1, xref_path);
 }
 
 fn write_block_end(out: &mut String, hgen: &mut HandleGen, owner_br: &str) {

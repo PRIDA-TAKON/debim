@@ -1,8 +1,8 @@
 use colored::Colorize;
 use debim_core::{
-    compile_all_storeys_to_dxf, compile_default_sheets_to_dxf, compile_sheet_to_dxf,
-    compile_storey_to_dxf, load_manifest, resolve_manifest, validate_manifest_with_options,
-    DiagnosticLevel, DxfOptions, DxfUnits,
+    compile_all_storeys_to_dxf, compile_arch_bg_to_dxf, compile_default_sheets_to_dxf,
+    compile_sheet_to_dxf, compile_storey_to_dxf, load_manifest, resolve_manifest,
+    validate_manifest_with_options, ArchBgMode, DiagnosticLevel, DxfOptions, DxfUnits,
 };
 use std::fs;
 use std::path::Path;
@@ -76,6 +76,7 @@ pub fn execute_dxf(
     grid_ext_mm: f64,
     dim_offset_1_mm: f64,
     dim_offset_2_mm: f64,
+    arch_bg: &str,
     strict: bool,
 ) -> Result<(), String> {
     let t0 = Instant::now();
@@ -85,6 +86,7 @@ pub fn execute_dxf(
     }
 
     let dxf_units = DxfUnits::from_str_loose(units)?;
+    let arch_bg_mode = ArchBgMode::from_str_loose(arch_bg)?;
     let manifest = load_manifest(manifest_path)
         .map_err(|e| format!("Failed to parse manifest: {}", e))?;
 
@@ -111,6 +113,7 @@ pub fn execute_dxf(
     }
 
     let resolved = resolve_manifest(&manifest);
+    let prefix = sanitize_filename(&resolved.project_name);
     let opts = DxfOptions {
         units: dxf_units,
         font_file: font_file.to_string(),
@@ -125,6 +128,8 @@ pub fn execute_dxf(
         grid_ext_mm: grid_ext_mm.max(0.0),
         dim_offset_1_mm: dim_offset_1_mm.max(0.0),
         dim_offset_2_mm: dim_offset_2_mm.max(dim_offset_1_mm.max(0.0)),
+        arch_bg_mode,
+        xref_prefix: Some(prefix),
         ..DxfOptions::default()
     };
 
@@ -156,6 +161,10 @@ pub fn execute_dxf(
         units.to_ascii_lowercase().bold(),
         opts.scale
     );
+    println!(
+        "  • Arch BG Mode   : {}",
+        opts.arch_bg_mode.as_str().cyan().bold()
+    );
 
     if let Some(sheet_id) = sheet {
         if sheet_id.trim().eq_ignore_ascii_case("all") {
@@ -171,6 +180,23 @@ pub fn execute_dxf(
             };
             fs::create_dir_all(out_dir)
                 .map_err(|e| format!("Failed to create output directory {}: {}", out_dir.display(), e))?;
+            if opts.arch_bg_mode == ArchBgMode::Xref {
+                for is_f2 in [false, true] {
+                    let (lbl, fname, bg) = compile_arch_bg_to_dxf(&resolved, is_f2, &opts);
+                    let bg_path = out_dir.join(&fname);
+                    fs::write(&bg_path, &bg.dxf_content)
+                        .map_err(|e| format!("Failed to write XREF {}: {}", bg_path.display(), e))?;
+                    println!(
+                        "  • [XREF {}] {} -> {} (walls: {}, cols: {}, openings: {})",
+                        lbl.bold().yellow(),
+                        bg.title_en,
+                        bg_path.display().to_string().cyan(),
+                        bg.stats.walls,
+                        bg.stats.columns,
+                        bg.stats.openings,
+                    );
+                }
+            }
             let prefix = sanitize_filename(&resolved.project_name);
             for res in compile_default_sheets_to_dxf(&resolved, &opts) {
                 let file_path = out_dir.join(format!("{}_{}.dxf", prefix, sanitize_filename(&res.sheet_id)));
@@ -210,6 +236,34 @@ pub fn execute_dxf(
                 if !parent.as_os_str().is_empty() {
                     fs::create_dir_all(parent)
                         .map_err(|e| format!("Failed to create output directory: {}", e))?;
+                }
+            }
+            if opts.arch_bg_mode == ArchBgMode::Xref {
+                let su = res.sheet_id.trim().to_ascii_uppercase();
+                let is_mep_or_rcp = matches!(
+                    su.as_str(),
+                    "A-121" | "A-122" | "E-101" | "E-102" | "E-111" | "E-112"
+                        | "SN-111" | "SN-112" | "SN-121" | "SN-122" | "AC-101" | "AC-102"
+                );
+                if is_mep_or_rcp {
+                    let is_f2 = matches!(
+                        su.as_str(),
+                        "A-122" | "E-102" | "E-112" | "SN-112" | "SN-122" | "AC-102"
+                    );
+                    let (lbl, fname, bg) = compile_arch_bg_to_dxf(&resolved, is_f2, &opts);
+                    let out_dir = out_file.parent().unwrap_or_else(|| Path::new("."));
+                    let bg_path = out_dir.join(&fname);
+                    fs::write(&bg_path, &bg.dxf_content)
+                        .map_err(|e| format!("Failed to write XREF {}: {}", bg_path.display(), e))?;
+                    println!(
+                        "  • [XREF {}] {} -> {} (walls: {}, cols: {}, openings: {})",
+                        lbl.bold().yellow(),
+                        bg.title_en,
+                        bg_path.display().to_string().cyan(),
+                        bg.stats.walls,
+                        bg.stats.columns,
+                        bg.stats.openings,
+                    );
                 }
             }
             fs::write(&out_file, &res.dxf_content)

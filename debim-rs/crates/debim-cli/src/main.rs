@@ -44,6 +44,7 @@ fn main() {
             grid_ext_mm,
             dim_offset_1_mm,
             dim_offset_2_mm,
+            arch_bg,
             strict,
         } => commands::execute_dxf(
             &manifest,
@@ -61,6 +62,7 @@ fn main() {
             grid_ext_mm,
             dim_offset_1_mm,
             dim_offset_2_mm,
+            &arch_bg,
             strict,
         ),
         Commands::Diff { base, target, prices, format } => {

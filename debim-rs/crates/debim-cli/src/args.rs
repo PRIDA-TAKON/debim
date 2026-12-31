@@ -201,6 +201,10 @@ pub enum Commands {
         #[arg(long = "dim-offset-2-mm", default_value_t = 2175.0)]
         dim_offset_2_mm: f64,
 
+        /// Architectural floor-plan background mode for MEP & RCP sheets: inline, block (default), or xref
+        #[arg(long = "arch-bg", default_value = "block")]
+        arch_bg: String,
+
         /// Strict mode: abort export if any validation warnings are present
         #[arg(long = "strict", default_value_t = false)]
         strict: bool,

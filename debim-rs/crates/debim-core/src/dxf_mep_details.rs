@@ -885,41 +885,8 @@ pub fn compile_stair_struct_details_to_dxf(
 // MEP PLAN HELPERS (E-101/102/111/112, SN-111/112/121/122, AC-101/102)
 // ===========================================================================
 
-fn draw_mep_arch_shell(
-    entities: &mut String,
-    hgen: &mut HandleGen,
-    owner: &str,
-    resolved: &ResolvedManifest,
-    target_storey: &str,
-    u: f64,
-    text_style: &str,
-    anno_scale: f64,
-    stats: &mut DxfSheetStats,
-) {
-    // Walls
-    for w in resolved.walls.iter().filter(|w| w.storey == target_storey) {
-        if let Some(rect) = segment_rect(w.start[0] * u, w.start[1] * u, w.end[0] * u, w.end[1] * u, w.thickness * u) {
-            write_lwpolyline(entities, hgen, owner, "A-WALL", &rect, true);
-            stats.walls += 1;
-        }
-    }
-    // Opening simple frames
-    for op in resolved.openings.iter().filter(|o| o.storey == target_storey) {
-        let corners = rect_corners(op.position[0] * u, op.position[1] * u, op.width * u, op.thickness.max(0.12) * u, op.rotation_deg);
-        write_lwpolyline(entities, hgen, owner, "A-DOOR-WIND", &corners, true);
-        stats.openings += 1;
-    }
-    // Light room labels
-    let small_h = 135.0 * anno_scale;
-    for sp in resolved.spaces.iter().filter(|s| s.storey == target_storey) {
-        if sp.boundary.len() < 3 { continue; }
-        let cx = sp.boundary.iter().map(|p| p[0]).sum::<f64>() / sp.boundary.len() as f64 * u;
-        let cy = sp.boundary.iter().map(|p| p[1]).sum::<f64>() / sp.boundary.len() as f64 * u;
-        let clean = sp.name.split('(').next().unwrap_or(&sp.name).trim();
-        write_text_centered(entities, hgen, owner, "A-ANNO-TEXT", text_style, cx, cy, small_h, clean);
-        stats.spaces += 1;
-    }
-}
+// Architectural floor-plan underlay for all MEP & RCP sheets lives in its own dedicated file:
+include!("dxf_mep_arch_bg.rs");
 
 fn draw_mep_legend_box(
     entities: &mut String,
@@ -936,21 +903,20 @@ fn draw_mep_legend_box(
     bbox: &mut BBox2D,
 ) {
     let ch_h = 145.0 * anno_scale;
-    let lx = (gx1 + 4.4) * u;
-    let ly = gy1 * u;
+    let box_w = 5.6 * u;
+    let box_h = (2.2 * u).max((lines.len() as f64 + 2.0) * ch_h * 1.65);
+    let lx = (gx1 + 5.5) * u;
+    let ly = (gy1 - 4.2) * u;
     let mut body = title.to_string();
     for l in lines {
         body.push_str("\\P");
         body.push_str(l);
     }
     write_mtext(entities, hgen, owner, layer, style, lx, ly, ch_h, &body);
-    let box_h = (2.2 * u).max((lines.len() as f64 + 2.0) * ch_h * 1.65);
-    let box_w = 5.4 * u;
-    let pad = 0.25 * u;
-    let r = rect_pts_2d(lx - pad, ly - box_h, lx + box_w, ly + pad);
+    let r = rect_pts_2d(lx - box_w * 0.5, ly - box_h * 0.5, lx + box_w * 0.5, ly + box_h * 0.5);
     write_lwpolyline(entities, hgen, owner, layer, &r, true);
-    bbox.include(lx - pad, ly - box_h);
-    bbox.include(lx + box_w, ly + pad);
+    bbox.include(lx - box_w * 0.5, ly - box_h * 0.5);
+    bbox.include(lx + box_w * 0.5, ly + box_h * 0.5);
 }
 
 fn pipe_pts_2d(pipe: &ResolvedPipeSegment, u: f64) -> (Vec<Point2>, bool) {
@@ -970,6 +936,55 @@ fn pipe_pts_2d(pipe: &ResolvedPipeSegment, u: f64) -> (Vec<Point2>, bool) {
     (pts, is_vert)
 }
 
+/// Offsets a 2D polyline laterally by `offset` with clamped miter joins (for double-line DN>=100mm pipes).
+fn offset_polyline_miter(pts: &[Point2], offset: f64) -> Vec<Point2> {
+    if pts.len() < 2 {
+        return pts.to_vec();
+    }
+    let n = pts.len();
+    let mut normals: Vec<(f64, f64)> = Vec::with_capacity(n - 1);
+    for i in 0..n - 1 {
+        let dx = pts[i + 1].0 - pts[i].0;
+        let dy = pts[i + 1].1 - pts[i].1;
+        let len = dx.hypot(dy).max(1e-9);
+        normals.push((-dy / len, dx / len));
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        if i == 0 {
+            let (nx, ny) = normals[0];
+            out.push((pts[0].0 + nx * offset, pts[0].1 + ny * offset));
+        } else if i == n - 1 {
+            let (nx, ny) = normals[n - 2];
+            out.push((pts[i].0 + nx * offset, pts[i].1 + ny * offset));
+        } else {
+            let (n1x, n1y) = normals[i - 1];
+            let (n2x, n2y) = normals[i];
+            let bx = n1x + n2x;
+            let by = n1y + n2y;
+            let blen = bx.hypot(by);
+            if blen < 1e-6 {
+                out.push((pts[i].0 + n1x * offset, pts[i].1 + n1y * offset));
+            } else {
+                let (ux, uy) = (bx / blen, by / blen);
+                let dot = (ux * n1x + uy * n1y).max(0.4); // clamp miter factor <= 2.5
+                let scale = offset / dot;
+                out.push((pts[i].0 + ux * scale, pts[i].1 + uy * scale));
+            }
+        }
+    }
+    out
+}
+
+fn circle_wipeout_pts(cx: f64, cy: f64, r: f64, segs: usize) -> Vec<Point2> {
+    (0..segs)
+        .map(|k| {
+            let a = (k as f64 / segs as f64) * std::f64::consts::TAU;
+            (cx + r * a.cos(), cy + r * a.sin())
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_pipe_run(
     entities: &mut String,
@@ -986,11 +1001,15 @@ fn draw_pipe_run(
     riser_label: Option<&str>,
 ) {
     let (pts, is_vert) = pipe_pts_2d(pipe, u);
+    let is_double_line = pipe.nominal_diameter >= 0.10 - 1e-6;
     if is_vert {
         let cx = pipe.start_point[0] * u;
         let cy = pipe.start_point[1] * u;
-        let r = 0.14 * u;
+        let r = (0.14 * u).max(pipe.nominal_diameter * 0.5 * u);
         write_circle(entities, hgen, owner, layer, cx, cy, r);
+        if is_double_line {
+            write_circle(entities, hgen, owner, layer, cx, cy, r * 0.80);
+        }
         write_line(entities, hgen, owner, layer, cx - r, cy, cx + r, cy);
         write_line(entities, hgen, owner, layer, cx, cy - r, cx, cy + r);
         if let Some(lbl) = riser_label {
@@ -998,7 +1017,17 @@ fn draw_pipe_run(
         }
         return;
     }
-    if linetype.eq_ignore_ascii_case("CONTINUOUS") {
+    if is_double_line {
+        // Pipes >= 10 cm (DN100+): solid double lines offset +/- DN/2 from centerline, centerline removed
+        let hw = pipe.nominal_diameter * 0.5 * u;
+        let left = offset_polyline_miter(&pts, hw);
+        let right = offset_polyline_miter(&pts, -hw);
+        write_lwpolyline(entities, hgen, owner, layer, &left, false);
+        write_lwpolyline(entities, hgen, owner, layer, &right, false);
+        write_line(entities, hgen, owner, layer, left[0].0, left[0].1, right[0].0, right[0].1);
+        let last = left.len() - 1;
+        write_line(entities, hgen, owner, layer, left[last].0, left[last].1, right[last].0, right[last].1);
+    } else if linetype.eq_ignore_ascii_case("CONTINUOUS") {
         write_lwpolyline(entities, hgen, owner, layer, &pts, false);
     } else {
         write_lwpolyline_lt(entities, hgen, owner, layer, &pts, false, linetype);
@@ -1083,11 +1112,17 @@ pub fn compile_electrical_plan_to_dxf(
     let mut bbox = BBox2D::new();
     let mut entities = String::with_capacity(32768);
     let mut dim_blocks: Vec<DimBlockDef> = Vec::new();
+    let mut custom_blocks: Vec<CustomBlockDef> = Vec::new();
     let mut dim_counter = 0usize;
     let mut stats = DxfSheetStats { sheet_id: su.clone(), ..DxfSheetStats::default() };
 
     let (target_st, _, _) = pick_target_storey_id(resolved, is_f2);
-    draw_mep_arch_shell(&mut entities, &mut hgen, owner, resolved, &target_st, u, &opts.text_style_name, anno_scale, &mut stats);
+    let storey_label = if is_f2 { "FL2" } else { "FL1" };
+    emit_arch_bg_for_storey(
+        &mut entities, &mut custom_blocks, &mut hgen, owner,
+        resolved, &target_st, storey_label, true, true,
+        u, opts, anno_scale, &mut bbox, &mut stats,
+    );
     let (gx0, gx1, gy0, gy1, _, _) = draw_plan_grids_and_dims(
         &mut entities, &mut dim_blocks, &mut dim_counter, &mut hgen, owner,
         resolved, "A-GRID", "A-ANNO-DIMS", u, anno_scale, opts, &mut bbox,
@@ -1150,7 +1185,7 @@ pub fn compile_electrical_plan_to_dxf(
     }
 
     draw_view_title(&mut entities, &mut hgen, owner, &opts.text_style_name, &su, title_th, title_en, gx0, gx1, gy0 - 3.6, opts.scale, u, anno_scale, &mut bbox);
-    let dxf_content = assemble_dxf_document(opts, &mut hgen, &handles, &bbox, &entities, &dim_blocks, anno_scale);
+    let dxf_content = assemble_dxf_document_with_blocks(opts, &mut hgen, &handles, &bbox, &entities, &dim_blocks, &custom_blocks, anno_scale);
     Ok(DxfSheetOutput { sheet_id: su, title_th: title_th.to_string(), title_en: title_en.to_string(), dxf_content, stats })
 }
 
@@ -1182,14 +1217,20 @@ pub fn compile_sanitary_plan_to_dxf(
     let mut bbox = BBox2D::new();
     let mut entities = String::with_capacity(32768);
     let mut dim_blocks: Vec<DimBlockDef> = Vec::new();
+    let mut custom_blocks: Vec<CustomBlockDef> = Vec::new();
     let mut dim_counter = 0usize;
     let mut stats = DxfSheetStats { sheet_id: su.clone(), ..DxfSheetStats::default() };
 
     let (target_st, _, first_id) = pick_target_storey_id(resolved, is_f2);
     let is_first = target_st == first_id;
     let matches_st = |s: &str| s == target_st || (is_first && is_ground_sub_storey(s, &first_id));
+    let storey_label = if is_f2 { "FL2" } else { "FL1" };
 
-    draw_mep_arch_shell(&mut entities, &mut hgen, owner, resolved, &target_st, u, &opts.text_style_name, anno_scale, &mut stats);
+    emit_arch_bg_for_storey(
+        &mut entities, &mut custom_blocks, &mut hgen, owner,
+        resolved, &target_st, storey_label, true, true,
+        u, opts, anno_scale, &mut bbox, &mut stats,
+    );
     let (gx0, gx1, gy0, gy1, _, _) = draw_plan_grids_and_dims(
         &mut entities, &mut dim_blocks, &mut dim_counter, &mut hgen, owner,
         resolved, "A-GRID", "A-ANNO-DIMS", u, anno_scale, opts, &mut bbox,
@@ -1206,35 +1247,45 @@ pub fn compile_sanitary_plan_to_dxf(
     }
 
     if !is_drain {
+        // 1) Draw all water supply pipes first (solid CONTINUOUS)
         let mut cw_cnt = 0usize;
+        for pipe in resolved.pipes.iter().filter(|p| matches_st(&p.storey) && p.system_type.eq_ignore_ascii_case("COLD_WATER")) {
+            let dn = (pipe.nominal_diameter * 1000.0).round() as i32;
+            let lbl = if pipe.tag.to_ascii_uppercase().contains("RISER") { Some(format!("CW Ø{}", dn)) } else { None };
+            draw_pipe_run(&mut entities, &mut hgen, owner, pipe, "SN-SUPPLY", "CONTINUOUS", "SN-ANNO-TEXT", &opts.text_style_name, u, anno_scale, false, lbl.as_deref());
+            cw_cnt += 1;
+        }
+        // 2) Draw equipment on TOP of pipes with WIPEOUT masks
         for p in resolved.proxies.iter().filter(|p| matches_st(&p.storey)) {
             let tu = p.tag.to_ascii_uppercase();
             let cx = p.position[0] * u;
             let cy = p.position[1] * u;
             if tu.contains("TANK") && tu.contains("WATER") {
                 let r = p.width.max(0.8) * 0.5 * u;
+                write_wipeout(&mut entities, &mut hgen, owner, "SN-SUPPLY", &circle_wipeout_pts(cx, cy, r, 16));
+                stats.wipeouts += 1;
                 write_circle(&mut entities, &mut hgen, owner, "SN-SUPPLY", cx, cy, r);
                 write_circle(&mut entities, &mut hgen, owner, "SN-SUPPLY", cx, cy, r * 0.72);
                 write_text_centered(&mut entities, &mut hgen, owner, "SN-ANNO-TEXT", &opts.text_style_name, cx, cy, 115.0 * anno_scale, "TANK");
             } else if tu.starts_with("PUMP-") {
                 let r = 0.22 * u;
+                write_wipeout(&mut entities, &mut hgen, owner, "SN-SUPPLY", &circle_wipeout_pts(cx, cy, r, 12));
+                stats.wipeouts += 1;
                 write_circle(&mut entities, &mut hgen, owner, "SN-SUPPLY", cx, cy, r);
                 write_lwpolyline(&mut entities, &mut hgen, owner, "SN-SUPPLY", &[(cx - r * 0.6, cy - r * 0.5), (cx + r * 0.7, cy), (cx - r * 0.6, cy + r * 0.5)], true);
                 write_text_aligned(&mut entities, &mut hgen, owner, "SN-ANNO-TEXT", &opts.text_style_name, cx, cy + r + 0.1 * u, 105.0 * anno_scale, "PUMP", 1, 1);
             } else if tu.contains("VALVE") && tu.contains("WTR") {
                 let s = 0.14 * u;
+                write_wipeout(&mut entities, &mut hgen, owner, "SN-SUPPLY", &rect_pts_2d(cx - s, cy - s * 0.6, cx + s, cy + s * 0.6));
+                stats.wipeouts += 1;
                 write_lwpolyline(&mut entities, &mut hgen, owner, "SN-SUPPLY", &[(cx - s, cy - s * 0.6), (cx + s, cy + s * 0.6), (cx + s, cy - s * 0.6), (cx - s, cy + s * 0.6)], true);
             } else if tu.contains("METER") && tu.contains("WTR") {
                 let r = 0.16 * u;
+                write_wipeout(&mut entities, &mut hgen, owner, "SN-SUPPLY", &circle_wipeout_pts(cx, cy, r, 12));
+                stats.wipeouts += 1;
                 write_circle(&mut entities, &mut hgen, owner, "SN-SUPPLY", cx, cy, r);
                 write_text_centered(&mut entities, &mut hgen, owner, "SN-ANNO-TEXT", &opts.text_style_name, cx, cy, 105.0 * anno_scale, "WM");
             }
-        }
-        for pipe in resolved.pipes.iter().filter(|p| matches_st(&p.storey) && p.system_type.eq_ignore_ascii_case("COLD_WATER")) {
-            let dn = (pipe.nominal_diameter * 1000.0).round() as i32;
-            let lbl = if pipe.tag.to_ascii_uppercase().contains("RISER") { Some(format!("CW Ø{}", dn)) } else { None };
-            draw_pipe_run(&mut entities, &mut hgen, owner, pipe, "SN-SUPPLY", "CONTINUOUS", "SN-ANNO-TEXT", &opts.text_style_name, u, anno_scale, false, lbl.as_deref());
-            cw_cnt += 1;
         }
         let lines = vec![
             format!("───  ท่อน้ำดี PVC/PPR ({} ช่วง)", cw_cnt),
@@ -1249,19 +1300,16 @@ pub fn compile_sanitary_plan_to_dxf(
         let mut dr_cnt = 0usize;
         let mut rw_cnt = 0usize;
         let mut mhs: Vec<&ResolvedProxy> = Vec::new();
+        let mut sats: Vec<&ResolvedProxy> = Vec::new();
         for p in resolved.proxies.iter().filter(|p| matches_st(&p.storey)) {
             let tu = p.tag.to_ascii_uppercase();
             if tu.contains("SEPTIC") || tu.contains("-SAT") {
-                let cx = p.position[0] * u;
-                let cy = p.position[1] * u;
-                let hw = p.width.max(1.2) * 0.5 * u;
-                let hd = p.depth.max(1.2) * 0.5 * u;
-                write_lwpolyline(&mut entities, &mut hgen, owner, "SN-DRAIN", &rect_pts_2d(cx - hw, cy - hd, cx + hw, cy + hd), true);
-                write_text_centered(&mut entities, &mut hgen, owner, "SN-ANNO-TEXT", &opts.text_style_name, cx, cy, 120.0 * anno_scale, "SAT");
+                sats.push(p);
             } else if tu.contains("-MH-") || tu.starts_with("MH-") {
                 mhs.push(p);
             }
         }
+        // 1) Draw all drainage/sewer/vent/storm pipes FIRST (all solid CONTINUOUS; DN>=100mm double-line w/o centerline)
         for pipe in resolved.pipes.iter().filter(|p| matches_st(&p.storey)) {
             let sys_u = pipe.system_type.to_ascii_uppercase();
             let tu = pipe.tag.to_ascii_uppercase();
@@ -1279,11 +1327,23 @@ pub fn compile_sanitary_plan_to_dxf(
                 let lyr = if sys_u == "VENT" { "SN-VENT" } else { "SN-DRAIN" };
                 let pfx = if sys_u == "VENT" { "V" } else if sys_u == "SOIL" { "S" } else if is_pub { "D" } else { "W" };
                 let lbl = if tu.contains("STACK") || tu.contains("DROP") { Some(format!("{}-Ø{}", pfx, dn)) } else { None };
-                draw_pipe_run(&mut entities, &mut hgen, owner, pipe, lyr, "DASHED", "SN-ANNO-TEXT", &opts.text_style_name, u, anno_scale, true, lbl.as_deref());
+                draw_pipe_run(&mut entities, &mut hgen, owner, pipe, lyr, "CONTINUOUS", "SN-ANNO-TEXT", &opts.text_style_name, u, anno_scale, true, lbl.as_deref());
                 dr_cnt += 1;
             }
         }
-        // Draw Manhole WIPEOUT blocks AFTER pipes
+        // 2) Draw Septic Tank (SAT) with WIPEOUT AFTER pipes
+        for sat in &sats {
+            let cx = sat.position[0] * u;
+            let cy = sat.position[1] * u;
+            let hw = sat.width.max(1.2) * 0.5 * u;
+            let hd = sat.depth.max(1.2) * 0.5 * u;
+            let pts = rect_pts_2d(cx - hw, cy - hd, cx + hw, cy + hd);
+            write_wipeout(&mut entities, &mut hgen, owner, "SN-DRAIN", &pts);
+            stats.wipeouts += 1;
+            write_lwpolyline(&mut entities, &mut hgen, owner, "SN-DRAIN", &pts, true);
+            write_text_centered(&mut entities, &mut hgen, owner, "SN-ANNO-TEXT", &opts.text_style_name, cx, cy, 120.0 * anno_scale, "SAT");
+        }
+        // 3) Draw Manhole (MH) with WIPEOUT AFTER pipes
         for mh in &mhs {
             let cx = mh.position[0] * u;
             let cy = mh.position[1] * u;
@@ -1311,7 +1371,7 @@ pub fn compile_sanitary_plan_to_dxf(
     }
 
     draw_view_title(&mut entities, &mut hgen, owner, &opts.text_style_name, &su, title_th, title_en, gx0, gx1, gy0 - 3.6, opts.scale, u, anno_scale, &mut bbox);
-    let dxf_content = assemble_dxf_document(opts, &mut hgen, &handles, &bbox, &entities, &dim_blocks, anno_scale);
+    let dxf_content = assemble_dxf_document_with_blocks(opts, &mut hgen, &handles, &bbox, &entities, &dim_blocks, &custom_blocks, anno_scale);
     Ok(DxfSheetOutput { sheet_id: su, title_th: title_th.to_string(), title_en: title_en.to_string(), dxf_content, stats })
 }
 
@@ -1341,11 +1401,17 @@ pub fn compile_hvac_plan_to_dxf(
     let mut bbox = BBox2D::new();
     let mut entities = String::with_capacity(32768);
     let mut dim_blocks: Vec<DimBlockDef> = Vec::new();
+    let mut custom_blocks: Vec<CustomBlockDef> = Vec::new();
     let mut dim_counter = 0usize;
     let mut stats = DxfSheetStats { sheet_id: su.clone(), ..DxfSheetStats::default() };
 
     let (target_st, _, _) = pick_target_storey_id(resolved, is_f2);
-    draw_mep_arch_shell(&mut entities, &mut hgen, owner, resolved, &target_st, u, &opts.text_style_name, anno_scale, &mut stats);
+    let storey_label = if is_f2 { "FL2" } else { "FL1" };
+    emit_arch_bg_for_storey(
+        &mut entities, &mut custom_blocks, &mut hgen, owner,
+        resolved, &target_st, storey_label, true, true,
+        u, opts, anno_scale, &mut bbox, &mut stats,
+    );
     let (gx0, gx1, gy0, gy1, _, _) = draw_plan_grids_and_dims(
         &mut entities, &mut dim_blocks, &mut dim_counter, &mut hgen, owner,
         resolved, "A-GRID", "A-ANNO-DIMS", u, anno_scale, opts, &mut bbox,
@@ -1378,7 +1444,7 @@ pub fn compile_hvac_plan_to_dxf(
             draw_pipe_run(&mut entities, &mut hgen, owner, pipe, "AC-PIPE", "CONTINUOUS", "AC-ANNO-TEXT", &opts.text_style_name, u, anno_scale, false, None);
             ref_cnt += 1;
         } else if st_u == "CONDENSATE" {
-            draw_pipe_run(&mut entities, &mut hgen, owner, pipe, "AC-COND", "DASHED", "AC-ANNO-TEXT", &opts.text_style_name, u, anno_scale, true, None);
+            draw_pipe_run(&mut entities, &mut hgen, owner, pipe, "AC-COND", "CONTINUOUS", "AC-ANNO-TEXT", &opts.text_style_name, u, anno_scale, true, None);
             cond_cnt += 1;
         }
     }
@@ -1391,6 +1457,6 @@ pub fn compile_hvac_plan_to_dxf(
     draw_mep_legend_box(&mut entities, &mut hgen, owner, "AC-ANNO-TEXT", &opts.text_style_name, gx1, gy1, u, anno_scale, &format!("HVAC LEGEND ({})", target_st), &lines, &mut bbox);
 
     draw_view_title(&mut entities, &mut hgen, owner, &opts.text_style_name, &su, title_th, title_en, gx0, gx1, gy0 - 3.6, opts.scale, u, anno_scale, &mut bbox);
-    let dxf_content = assemble_dxf_document(opts, &mut hgen, &handles, &bbox, &entities, &dim_blocks, anno_scale);
+    let dxf_content = assemble_dxf_document_with_blocks(opts, &mut hgen, &handles, &bbox, &entities, &dim_blocks, &custom_blocks, anno_scale);
     Ok(DxfSheetOutput { sheet_id: su, title_th: title_th.to_string(), title_en: title_en.to_string(), dxf_content, stats })
 }
