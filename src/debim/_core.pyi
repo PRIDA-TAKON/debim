@@ -33,3 +33,39 @@ def import_ifc_fast(
     include_mep: bool = True,
     project_name: Optional[str] = None,
 ) -> str: ...
+def physics_yaml(
+    yaml_str: str,
+    tol: float = 0.005,
+    ground_z: Optional[float] = None,
+    anchors: Optional[list[str]] = None,
+    allow_lateral: bool = True,
+) -> str: ...
+def space_to_walls_yaml(
+    yaml_str: str,
+    ext_thickness: float = 0.20,
+    int_thickness: float = 0.12,
+    auto_doors: bool = True,
+    with_stairs: bool = False,
+) -> str: ...
+def frame_yaml(
+    yaml_str: str,
+    target: str = "both",
+    floor_mode: str = "grid",
+    roof_mode: str = "radial",
+    spacing: float = 1.0,
+    spokes: int = 12,
+    ring_step: float = 1.5,
+) -> str: ...
+def read_dxf_file(path: str) -> str: ...
+def read_dxf_str(content: str) -> str: ...
+def compile_alignment_ifc4x3_yaml(yaml_str: str) -> str: ...
+def evaluate_alignment_station_json(spec_yaml_or_json: str, station: float) -> str: ...
+def tessellate_box_json(width: float, depth: float, height: float) -> str: ...
+def tessellate_cylinder_json(radius: float, height: float, segments: int = 32) -> str: ...
+def tessellate_extruded_polygon_json(polygon_json: str, height: float) -> str: ...
+def tessellate_box_with_openings_json(
+    length: float,
+    thickness: float,
+    height: float,
+    openings_json: str,
+) -> str: ...

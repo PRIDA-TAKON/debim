@@ -7,17 +7,76 @@ and MEP Layouts with auto-dimensioning, wall hatches, room area labels, and pipe
 
 import math
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
-import ezdxf
-from ezdxf.document import Drawing
-from shapely.geometry import LineString, Polygon
+if TYPE_CHECKING:
+    from ezdxf.document import Drawing
 
 from debim.draw.projection import CutPlaneResult, slice_storey
 from debim.draw.section import SectionCutPlaneResult, slice_section
 from debim.geometry2d import shoelace_area
 from debim.resolver import ResolvedManifest, resolve_manifest
 from debim.schema import ProjectManifest, load_manifest
+
+
+def read_dxf(dxf_path: Union[str, Path]) -> Dict[str, Any]:
+    """Read an ASCII DXF file using Rust ``debim._core.read_dxf_file`` when available,
+    falling back to ``ezdxf`` only if the native extension is missing."""
+    import json
+
+    p = Path(dxf_path)
+    try:
+        from debim import _core as _rust_core  # type: ignore
+    except ImportError:
+        _rust_core = None
+
+    if _rust_core is not None and hasattr(_rust_core, "read_dxf_file"):
+        return json.loads(_rust_core.read_dxf_file(str(p)))
+
+    try:
+        import ezdxf  # type: ignore
+    except ImportError as exc:
+        raise ImportError(
+            "Reading DXF requires either the native Rust extension (debim._core) "
+            "or the optional 'cad' extra (pip install 'debim[cad]')."
+        ) from exc
+
+    doc = ezdxf.readfile(str(p))
+    msp = doc.modelspace()
+    entities: List[Dict[str, Any]] = []
+    for entity in msp:
+        etype = entity.dxftype()
+        layer = entity.dxf.layer if entity.dxf.hasattr("layer") else "0"
+        if etype == "LINE":
+            entities.append({
+                "type": "LINE",
+                "layer": layer,
+                "start": [float(entity.dxf.start.x), float(entity.dxf.start.y), float(getattr(entity.dxf.start, "z", 0.0))],
+                "end": [float(entity.dxf.end.x), float(entity.dxf.end.y), float(getattr(entity.dxf.end, "z", 0.0))],
+            })
+        elif etype in ("LWPOLYLINE", "POLYLINE"):
+            try:
+                verts = [{"x": float(pt[0]), "y": float(pt[1]), "bulge": 0.0} for pt in entity.get_points()]
+            except Exception:
+                verts = []
+            entities.append({
+                "type": etype,
+                "layer": layer,
+                "vertices": verts,
+                "closed": bool(getattr(entity, "is_closed", False)),
+            })
+        elif etype in ("TEXT", "MTEXT"):
+            txt = entity.dxf.text if etype == "TEXT" else getattr(entity, "text", "")
+            pos = [float(entity.dxf.insert.x), float(entity.dxf.insert.y), float(getattr(entity.dxf.insert, "z", 0.0))] if entity.dxf.hasattr("insert") else [0.0, 0.0, 0.0]
+            entities.append({"type": etype, "layer": layer, "text": txt, "position": pos})
+        elif etype == "INSERT":
+            pos = [float(entity.dxf.insert.x), float(entity.dxf.insert.y), float(getattr(entity.dxf.insert, "z", 0.0))] if entity.dxf.hasattr("insert") else [0.0, 0.0, 0.0]
+            entities.append({"type": "INSERT", "layer": layer, "block_name": getattr(entity.dxf, "name", ""), "position": pos})
+    return {
+        "insunits": int(doc.header.get("$INSUNITS", 4)),
+        "acadver": str(doc.header.get("$ACADVER", "")),
+        "entities": entities,
+    }
 
 
 class PlanCutGenerator:
@@ -51,7 +110,7 @@ class PlanCutGenerator:
         )
 
 
-def _setup_dxf_layers_and_styles(doc: Drawing) -> None:
+def _setup_dxf_layers_and_styles(doc: "Drawing") -> None:
     """Define standard CAD layers, linetypes, colors, and text styles."""
     if "CENTER" not in doc.linetypes:
         doc.linetypes.new(
@@ -107,6 +166,14 @@ def export_cad_dxf(
     Export 2D multi-discipline CAD drawing (DXF format) with wall hatches, door swings,
     window openings, room labels with m2 area, auto-dimensioning, building sections, and MEP layouts.
     """
+    try:
+        import ezdxf  # type: ignore
+    except ImportError as exc:
+        raise ImportError(
+            "Writing legacy CAD DXF via cad2d.export_cad_dxf requires the optional 'cad' extra "
+            "(pip install 'debim[cad]'). Use 'debim draw dxf' for the native Rust DXF writer."
+        ) from exc
+
     output_file = Path(output_path)
     output_file.parent.mkdir(parents=True, exist_ok=True)
 

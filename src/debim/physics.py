@@ -14,10 +14,18 @@ import math
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
-from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import unary_union
+try:
+    from shapely.geometry import LineString, Point, Polygon  # type: ignore
+    from shapely.ops import unary_union  # type: ignore
+    _HAS_SHAPELY = True
+except ImportError:
+    LineString = Point = Polygon = unary_union = None  # type: ignore
+    _HAS_SHAPELY = False
+
+if TYPE_CHECKING:
+    from shapely.geometry import Polygon as ShapelyPolygon
 
 from debim.geometry.arc import ArcGeometry, arc_wall_footprint
 from debim.resolver import ResolvedManifest, resolve_manifest
@@ -811,6 +819,84 @@ def _check_viewer_parity(
 # ---------------------------------------------------------------------------
 
 
+def _check_physics_via_rust(
+    target: Union[ProjectManifest, ResolvedManifest, Path, str],
+    manifest_path_str: Optional[str],
+    *,
+    tol: float,
+    ground_z: Optional[float],
+    anchors: Optional[List[str]],
+    allow_lateral: bool,
+) -> Optional[PhysicsReport]:
+    """Run physics check via native Rust ``debim._core.physics_yaml`` if available."""
+    import json
+
+    try:
+        from debim import _core as _rust_core  # type: ignore
+    except ImportError:
+        return None
+    if not hasattr(_rust_core, "physics_yaml"):
+        return None
+
+    try:
+        if isinstance(target, (str, Path)):
+            yaml_str = Path(target).read_text(encoding="utf-8")
+        elif isinstance(target, ProjectManifest):
+            import yaml
+
+            yaml_str = yaml.safe_dump(target.model_dump(mode="python", exclude_none=True), sort_keys=False)
+        elif isinstance(target, ResolvedManifest):
+            import yaml
+
+            yaml_str = yaml.safe_dump(target.manifest.model_dump(mode="python", exclude_none=True), sort_keys=False)
+        else:
+            return None
+
+        raw = _rust_core.physics_yaml(
+            yaml_str,
+            tol=float(tol),
+            ground_z=float(ground_z) if ground_z is not None else None,
+            anchors=list(anchors) if anchors is not None else None,
+            allow_lateral=bool(allow_lateral),
+        )
+        data = json.loads(raw)
+    except Exception:
+        return None
+
+    def _to_diag(item: Dict[str, Any]) -> PhysicsDiagnostic:
+        return PhysicsDiagnostic(
+            code=str(item.get("code", "E501_FLOATING_ELEMENT")),
+            severity=str(item.get("severity", "ERROR")),
+            tag=str(item.get("tag", "")),
+            ifc_class=str(item.get("class", item.get("ifc_class", ""))),
+            storey=item.get("storey"),
+            z_min=float(item.get("z_min", 0.0)),
+            z_max=float(item.get("z_max", 0.0)),
+            nearest_element=item.get("nearest_element"),
+            vertical_gap_mm=float(item.get("vertical_gap_mm", 0.0)),
+            xy_distance_m=float(item["xy_distance_m"]) if item.get("xy_distance_m") is not None else None,
+            hint=str(item.get("hint", "")),
+            message=str(item.get("message", "")),
+        )
+
+    errors = [_to_diag(e) for e in data.get("errors", [])]
+    warnings = [_to_diag(w) for w in data.get("warnings", [])]
+    return PhysicsReport(
+        valid=bool(data.get("valid", len(errors) == 0)),
+        manifest_path=manifest_path_str,
+        ground_z=float(data.get("ground_z", ground_z or 0.0)),
+        tol=float(data.get("tol", tol)),
+        allow_lateral=bool(data.get("allow_lateral", allow_lateral)),
+        anchors_selectors=list(data.get("anchors", anchors or [])),
+        total_elements=int(data.get("total_elements", 0)),
+        anchored_elements=list(data.get("anchored_elements", [])),
+        supported_elements=list(data.get("supported_elements", [])),
+        floating_elements=errors,
+        warnings=warnings,
+        support_edges=[],
+    )
+
+
 def check_physics(
     target: Union[ProjectManifest, ResolvedManifest, Path, str],
     *,
@@ -823,10 +909,28 @@ def check_physics(
 ) -> PhysicsReport:
     """
     Run 3D Contact & Load-Path Physics check on a manifest or ResolvedManifest.
+    Uses pure-Rust ``debim._core.physics_yaml`` as primary engine (no shapely needed)
+    and falls back to the Python ``shapely`` engine when ``debim._core`` is unavailable.
     """
-    manifest_path_str: Optional[str] = None
+    manifest_path_str: Optional[str] = str(target) if isinstance(target, (str, Path)) else None
+    rust_report = _check_physics_via_rust(
+        target,
+        manifest_path_str,
+        tol=tol,
+        ground_z=ground_z,
+        anchors=anchors,
+        allow_lateral=allow_lateral,
+    )
+    if rust_report is not None:
+        return rust_report
+
+    if not _HAS_SHAPELY:
+        raise ImportError(
+            "3D physics verification requires either the native Rust extension (debim._core) "
+            "or the optional 'cad' extra (pip install 'debim[cad]')."
+        )
+
     if isinstance(target, (str, Path)):
-        manifest_path_str = str(target)
         manifest = load_manifest(target)
         resolved = resolve_manifest(manifest)
     elif isinstance(target, ProjectManifest):

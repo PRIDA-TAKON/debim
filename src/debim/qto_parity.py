@@ -781,6 +781,102 @@ def _rel_diff(a: float, b: float) -> float:
     return abs(a - b) / denom
 
 
+def _compute_mesh_via_rust_csg(
+    manifest_path: Path,
+) -> Dict[str, Tuple[Optional[float], Optional[float]]]:
+    """Compute mesh volume & surface area using pure-Rust ``debim._core`` CSG tessellator
+    when ``ifcopenshell.geom`` is not installed."""
+    try:
+        from debim import _core as _rust_core  # type: ignore
+    except ImportError:
+        return {}
+    if not hasattr(_rust_core, "tessellate_box_json"):
+        return {}
+
+    from debim.resolver import resolve_manifest
+    from debim.schema import load_manifest
+
+    manifest = load_manifest(manifest_path)
+    resolved = resolve_manifest(manifest)
+    out: Dict[str, Tuple[Optional[float], Optional[float]]] = {}
+
+    # Columns
+    for col in resolved.columns:
+        tag = getattr(col, "tag", None)
+        if not tag:
+            continue
+        prof = getattr(col, "profile", None)
+        shape = str(getattr(prof, "shape", "BOX")).upper()
+        height = float(getattr(col, "height", 0.0) or 0.0)
+        if height <= 0.0:
+            continue
+        if shape in ("CIRCLE", "CIRCULAR", "ROUND") and getattr(prof, "radius", None):
+            r = float(prof.radius)
+            res = json.loads(_rust_core.tessellate_cylinder_json(r, height, 32))
+        else:
+            w = float(getattr(prof, "width", 0.0) or 0.0)
+            d = float(getattr(prof, "depth", 0.0) or w)
+            if w <= 0.0 or d <= 0.0:
+                continue
+            res = json.loads(_rust_core.tessellate_box_json(w, d, height))
+        out[tag] = (float(res["volume"]), float(res["surface_area"]))
+
+    # Beams
+    for beam in resolved.beams:
+        tag = getattr(beam, "tag", None)
+        if not tag:
+            continue
+        length = float(getattr(beam, "length", 0.0) or 0.0)
+        prof = getattr(beam, "profile", None)
+        w = float(getattr(prof, "width", 0.0) or 0.0)
+        d = float(getattr(prof, "depth", 0.0) or 0.0)
+        if length <= 0.0 or w <= 0.0 or d <= 0.0:
+            continue
+        res = json.loads(_rust_core.tessellate_box_json(length, w, d))
+        out[tag] = (float(res["volume"]), float(res["surface_area"]))
+
+    # Walls (with openings via coordinate-compressed CSG)
+    openings_by_wall: Dict[str, List[List[float]]] = {}
+    for op in list(resolved.doors) + list(resolved.windows):
+        host = getattr(op, "host_wall", None)
+        if not host:
+            continue
+        ow = float(getattr(op, "width", 0.0) or 0.0)
+        oh = float(getattr(op, "height", 0.0) or 0.0)
+        s = float(getattr(op, "offset_distance", 0.0) or 0.0)
+        sill = float(getattr(op, "sill_height", 0.0) or 0.0)
+        if ow > 0.0 and oh > 0.0:
+            openings_by_wall.setdefault(host, []).append([s, sill, ow, oh])
+
+    for wall in resolved.walls:
+        tag = getattr(wall, "tag", None)
+        if not tag:
+            continue
+        length = float(getattr(wall, "length", 0.0) or 0.0)
+        thickness = float(getattr(wall, "thickness", 0.0) or 0.0)
+        height = float(getattr(wall, "height", 0.0) or 0.0)
+        if length <= 0.0 or thickness <= 0.0 or height <= 0.0:
+            continue
+        ops_json = json.dumps(openings_by_wall.get(tag, []))
+        res = json.loads(_rust_core.tessellate_box_with_openings_json(length, thickness, height, ops_json))
+        out[tag] = (float(res["volume"]), float(res["surface_area"]))
+
+    # Slabs
+    for slab in resolved.slabs:
+        tag = getattr(slab, "tag", None)
+        if not tag:
+            continue
+        thickness = float(getattr(slab, "thickness", 0.0) or 0.0)
+        pts = getattr(slab, "polygon", None) or getattr(slab, "boundary_points", None)
+        if thickness <= 0.0 or not pts or len(pts) < 3:
+            continue
+        poly_json = json.dumps([[float(p[0]), float(p[1])] for p in pts])
+        res = json.loads(_rust_core.tessellate_extruded_polygon_json(poly_json, thickness))
+        out[tag] = (float(res["volume"]), float(res["surface_area"]))
+
+    return out
+
+
 def compare_qto_parity(
     orig_ifc_path: Path,
     manifest_path: Path,
@@ -791,8 +887,9 @@ def compare_qto_parity(
 ) -> QtoParityReport:
     """
     Compare original IFC element quantities (embedded ``IfcElementQuantity`` and/or
-    ``ifcopenshell.geom`` mesh ground truth when ``compute_mesh_gt=True``) against
-    ``debim qto`` output for ``manifest_path``.
+    ``ifcopenshell.geom`` mesh ground truth when ``compute_mesh_gt=True``, falling back
+    to pure-Rust ``debim._core`` CSG tessellation when ``ifcopenshell`` is unavailable)
+    against ``debim qto`` output for ``manifest_path``.
 
     Elements are matched by ``GlobalId`` first, then by ``tag``.
     """
@@ -803,40 +900,48 @@ def compare_qto_parity(
     debim_items = extract_debim_qto(manifest_path, rust_bin=rust_bin)
 
     if compute_mesh_gt:
-        import ifcopenshell
-        import ifcopenshell.geom
+        try:
+            import ifcopenshell  # type: ignore
+            import ifcopenshell.geom  # type: ignore
+        except ImportError:
+            csg_by_tag = _compute_mesh_via_rust_csg(manifest_path)
+            for tag, (mesh_vol, mesh_area) in csg_by_tag.items():
+                existing = next((v for v in ifc_qto_by_gid.values() if v.tag == tag), None)
+                if existing is not None:
+                    existing.mesh_volume_m3 = mesh_vol
+                    existing.mesh_area_m2 = mesh_area
+        else:
+            ifc_file = ifcopenshell.open(str(orig_ifc_path))
+            geom_settings = ifcopenshell.geom.settings()
+            geom_settings.set(geom_settings.USE_WORLD_COORDS, True)
 
-        ifc_file = ifcopenshell.open(str(orig_ifc_path))
-        geom_settings = ifcopenshell.geom.settings()
-        geom_settings.set(geom_settings.USE_WORLD_COORDS, True)
-
-        for prod in ifc_file.by_type("IfcProduct"):
-            if _is_non_element_qto_obj(prod):
-                continue
-            if getattr(prod, "Representation", None) is None:
-                continue
-            gid = getattr(prod, "GlobalId", None)
-            if not gid:
-                continue
-            mesh_vol, mesh_area = _compute_mesh_volume_and_area(prod, geom_settings)
-            if mesh_vol is None and mesh_area is None:
-                continue
-            existing = ifc_qto_by_gid.get(gid)
-            if existing is None:
-                raw_tag = getattr(prod, "Tag", None)
-                existing = IfcElementQto(
-                    global_id=gid,
-                    tag=_element_tag_from_ifc(prod),
-                    ifc_class=prod.is_a(),
-                    ifc_tag=raw_tag.strip() if isinstance(raw_tag, str) and raw_tag.strip() else None,
-                )
-                ifc_qto_by_gid[gid] = existing
-            elif existing.ifc_tag is None:
-                raw_tag = getattr(prod, "Tag", None)
-                if isinstance(raw_tag, str) and raw_tag.strip():
-                    existing.ifc_tag = raw_tag.strip()
-            existing.mesh_volume_m3 = mesh_vol
-            existing.mesh_area_m2 = mesh_area
+            for prod in ifc_file.by_type("IfcProduct"):
+                if _is_non_element_qto_obj(prod):
+                    continue
+                if getattr(prod, "Representation", None) is None:
+                    continue
+                gid = getattr(prod, "GlobalId", None)
+                if not gid:
+                    continue
+                mesh_vol, mesh_area = _compute_mesh_volume_and_area(prod, geom_settings)
+                if mesh_vol is None and mesh_area is None:
+                    continue
+                existing = ifc_qto_by_gid.get(gid)
+                if existing is None:
+                    raw_tag = getattr(prod, "Tag", None)
+                    existing = IfcElementQto(
+                        global_id=gid,
+                        tag=_element_tag_from_ifc(prod),
+                        ifc_class=prod.is_a(),
+                        ifc_tag=raw_tag.strip() if isinstance(raw_tag, str) and raw_tag.strip() else None,
+                    )
+                    ifc_qto_by_gid[gid] = existing
+                elif existing.ifc_tag is None:
+                    raw_tag = getattr(prod, "Tag", None)
+                    if isinstance(raw_tag, str) and raw_tag.strip():
+                        existing.ifc_tag = raw_tag.strip()
+                existing.mesh_volume_m3 = mesh_vol
+                existing.mesh_area_m2 = mesh_area
 
     # Build lookup indexes for debim_items: GlobalId first, then tag
     gid_to_debim_idx: Dict[str, int] = {}

@@ -1,9 +1,12 @@
 use debim_core::{
-    calculate_qto, calculate_qto_with_formulas, compile_spec_markdown, compile_to_native_ifc4,
-    diff_manifests, export_qto_csv, format_diff_markdown, generate_boq, import_ifc_file,
-    resolve_manifest, run_calc, run_full_audit, run_full_audit_with_rules, to_json_ir_string,
-    validate_manifest_with_options, validate_yaml_str, CalcConfig, ComplianceRules, ImportOptions,
-    PriceCatalog, ProjectManifest, QtoFormulas, SpecMap,
+    calculate_qto, calculate_qto_with_formulas, compile_alignment_yaml_to_ifc4x3,
+    compile_spec_markdown, compile_to_native_ifc4, diff_manifests, evaluate_alignment_station,
+    export_qto_csv, format_diff_markdown, generate_boq, generate_framing_yaml,
+    generate_walls_from_spaces_yaml, ifc_import::csg_tess, import_ifc_file, parse_dxf_file,
+    parse_dxf_str, physics_check_yaml, resolve_manifest, run_calc, run_full_audit,
+    run_full_audit_with_rules, to_json_ir_string, validate_manifest_with_options,
+    validate_yaml_str, AlignmentSpec, CalcConfig, ComplianceRules, FrameOptions, ImportOptions,
+    PhysicsOptions, PriceCatalog, ProjectManifest, QtoFormulas, SpaceToWallsOptions, SpecMap,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -280,6 +283,91 @@ fn frame_yaml(
         .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
 }
 
+#[pyfunction]
+fn read_dxf_file(path: &str) -> PyResult<String> {
+    let doc = parse_dxf_file(Path::new(path)).map_err(PyValueError::new_err)?;
+    serde_json::to_string(&doc)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+fn read_dxf_str(content: &str) -> PyResult<String> {
+    let doc = parse_dxf_str(content).map_err(PyValueError::new_err)?;
+    serde_json::to_string(&doc)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+fn compile_alignment_ifc4x3_yaml(yaml_str: &str) -> PyResult<String> {
+    compile_alignment_yaml_to_ifc4x3(yaml_str).map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+fn evaluate_alignment_station_json(spec_yaml_or_json: &str, station: f64) -> PyResult<String> {
+    let spec: AlignmentSpec = serde_yaml::from_str(spec_yaml_or_json)
+        .map_err(|e| PyValueError::new_err(format!("Invalid alignment spec: {}", e)))?;
+    let (x, y, z, tangent_rad) = evaluate_alignment_station(&spec, station);
+    let payload = serde_json::json!({
+        "station": station,
+        "x": x,
+        "y": y,
+        "z": z,
+        "tangent_rad": tangent_rad,
+    });
+    serde_json::to_string(&payload)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+fn mesh_to_json(mesh: &csg_tess::TriangleMesh) -> PyResult<String> {
+    let payload = serde_json::json!({
+        "vertices": mesh.vertices,
+        "indices": mesh.indices,
+        "volume": mesh.volume(),
+        "surface_area": mesh.surface_area(),
+    });
+    serde_json::to_string(&payload)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
+#[pyfunction]
+fn tessellate_box_json(width: f64, depth: f64, height: f64) -> PyResult<String> {
+    mesh_to_json(&csg_tess::tessellate_box(width, depth, height))
+}
+
+#[pyfunction]
+#[pyo3(signature = (radius, height, segments=32))]
+fn tessellate_cylinder_json(radius: f64, height: f64, segments: usize) -> PyResult<String> {
+    mesh_to_json(&csg_tess::tessellate_cylinder(radius, height, segments))
+}
+
+#[pyfunction]
+fn tessellate_extruded_polygon_json(polygon_json: &str, height: f64) -> PyResult<String> {
+    let polygon: Vec<[f64; 2]> = serde_json::from_str(polygon_json)
+        .map_err(|e| PyValueError::new_err(format!("Invalid polygon JSON: {}", e)))?;
+    mesh_to_json(&csg_tess::tessellate_extruded_polygon(&polygon, height))
+}
+
+#[pyfunction]
+fn tessellate_box_with_openings_json(
+    length: f64,
+    thickness: f64,
+    height: f64,
+    openings_json: &str,
+) -> PyResult<String> {
+    let raw: Vec<[f64; 4]> = serde_json::from_str(openings_json)
+        .map_err(|e| PyValueError::new_err(format!("Invalid openings JSON: {}", e)))?;
+    let openings: Vec<(f64, f64, f64, f64)> =
+        raw.into_iter().map(|o| (o[0], o[1], o[2], o[3])).collect();
+    let (volume, surface_area) =
+        csg_tess::tessellate_box_with_openings(length, thickness, height, &openings);
+    let payload = serde_json::json!({
+        "volume": volume,
+        "surface_area": surface_area,
+    });
+    serde_json::to_string(&payload)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
@@ -298,5 +386,13 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(calc_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(spec_compile_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(import_ifc_fast, m)?)?;
+    m.add_function(wrap_pyfunction!(read_dxf_file, m)?)?;
+    m.add_function(wrap_pyfunction!(read_dxf_str, m)?)?;
+    m.add_function(wrap_pyfunction!(compile_alignment_ifc4x3_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(evaluate_alignment_station_json, m)?)?;
+    m.add_function(wrap_pyfunction!(tessellate_box_json, m)?)?;
+    m.add_function(wrap_pyfunction!(tessellate_cylinder_json, m)?)?;
+    m.add_function(wrap_pyfunction!(tessellate_extruded_polygon_json, m)?)?;
+    m.add_function(wrap_pyfunction!(tessellate_box_with_openings_json, m)?)?;
     Ok(())
 }

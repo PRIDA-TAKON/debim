@@ -3,11 +3,11 @@ Scaffolding ingestion assistant for CAD/DXF files for debim.
 Extracts grid axes, labels, dimensions, and column coordinates from DXF into a project.debim manifest.
 """
 
+import json
 import math
+import re
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union, Any
-
-import ezdxf
 
 
 def _cluster_coordinates(coords: List[float], tolerance: float = 0.05) -> List[float]:
@@ -42,106 +42,172 @@ def _find_nearest_grid_label(val: float, grid_map: Dict[str, float], max_dist: f
     return best_label
 
 
-def parse_dxf_grid_and_columns(dxf_path: Union[str, Path]) -> Dict[str, Any]:
-    """
-    Parse DXF file using ezdxf to extract grid lines, text labels, dimension entities,
-    and column coordinates.
-
-    Returns dict with keys:
-    - axes_x: Dict[str, float]
-    - axes_y: Dict[str, float]
-    - columns: List[Dict[str, Any]] (containing grid positions or coordinates)
-    - units: str ("mm" or "m")
-    """
-    doc = ezdxf.readfile(dxf_path)
-    msp = doc.modelspace()
-
-    # Determine unit scale factor to meters
-    insunits = doc.header.get("$INSUNITS", 4)
-    # 4 = mm, 5 = cm, 6 = m, 1 = inches, 2 = feet
+def _insunits_to_scale(insunits: int) -> Tuple[float, str]:
+    """Convert DXF $INSUNITS code to (scale_to_meters, unit_name)."""
     if insunits == 6:
-        scale = 1.0
-        unit_str = "METER"
-    elif insunits == 5:
-        scale = 0.01
-        unit_str = "CENTIMETER"
-    else:
-        # Default assume mm
-        scale = 0.001
-        unit_str = "MILLIMETER"
+        return 1.0, "METER"
+    if insunits == 5:
+        return 0.01, "CENTIMETER"
+    return 0.001, "MILLIMETER"
 
+
+def _parse_dxf_entities_via_rust(
+    dxf_path: Union[str, Path],
+) -> Optional[Tuple[int, List[float], List[float], List[Tuple[str, float, float]], List[Tuple[float, float, float, float]]]]:
+    """Attempt to extract raw DXF geometry using Rust debim._core.read_dxf_file."""
+    try:
+        from debim import _core as _rust_core  # type: ignore
+    except ImportError:
+        return None
+    if not hasattr(_rust_core, "read_dxf_file"):
+        return None
+    try:
+        payload = json.loads(_rust_core.read_dxf_file(str(dxf_path)))
+    except Exception:
+        return None
+
+    insunits = int(payload.get("insunits") or 4)
+    scale, _ = _insunits_to_scale(insunits)
     raw_x_coords: List[float] = []
     raw_y_coords: List[float] = []
+    text_labels: List[Tuple[str, float, float]] = []
+    column_points: List[Tuple[float, float, float, float]] = []
 
-    text_labels: List[Tuple[str, float, float]] = [] # (text, x_m, y_m)
-    column_points: List[Tuple[float, float, float, float]] = [] # (cx, cy, w, d)
-
-    # 1. Scan LINE / LWPOLYLINE / POLYLINE entities for grids and columns
-    for entity in msp:
-        etype = entity.dxftype()
-        layer = entity.dxf.layer.upper() if entity.dxf.hasattr("layer") else ""
+    for ent in payload.get("entities", []):
+        etype = ent.get("type", "")
+        layer = str(ent.get("layer", "")).upper()
 
         if etype == "LINE":
-            sx, sy = float(entity.dxf.start.x * scale), float(entity.dxf.start.y * scale)
-            ex, ey = float(entity.dxf.end.x * scale), float(entity.dxf.end.y * scale)
-
-            # Check if line is vertical (X-grid line) or horizontal (Y-grid line)
-            if abs(sx - ex) < 0.01: # Vertical line
+            start = ent.get("start") or [0.0, 0.0, 0.0]
+            end = ent.get("end") or [0.0, 0.0, 0.0]
+            sx, sy = float(start[0]) * scale, float(start[1]) * scale
+            ex, ey = float(end[0]) * scale, float(end[1]) * scale
+            if abs(sx - ex) < 0.01:
                 raw_x_coords.append(sx)
-            elif abs(sy - ey) < 0.01: # Horizontal line
+            elif abs(sy - ey) < 0.01:
                 raw_y_coords.append(sy)
-
         elif etype in ("LWPOLYLINE", "POLYLINE"):
-            try:
-                pts = [(float(p[0] * scale), float(p[1] * scale)) for p in entity.get_points()]
-            except Exception:
-                pts = []
-
-            if len(pts) >= 4 and ("COL" in layer or "S-COL" in layer or "COLUMN" in layer or entity.is_closed):
+            verts = ent.get("vertices") or []
+            pts = [(float(v["x"]) * scale, float(v["y"]) * scale) for v in verts]
+            is_closed = bool(ent.get("closed", False))
+            if len(pts) >= 4 and ("COL" in layer or "S-COL" in layer or "COLUMN" in layer or is_closed):
                 xs = [p[0] for p in pts]
                 ys = [p[1] for p in pts]
                 min_x, max_x = min(xs), max(xs)
                 min_y, max_y = min(ys), max(ys)
                 w = float(max_x - min_x)
                 h = float(max_y - min_y)
-                # Column candidates are usually reasonably sized (0.1m to 1.5m)
                 if 0.10 <= w <= 1.50 and 0.10 <= h <= 1.50:
-                    cx = float((min_x + max_x) / 2.0)
-                    cy = float((min_y + max_y) / 2.0)
-                    column_points.append((cx, cy, float(round(w, 2)), float(round(h, 2))))
-
+                    column_points.append(((min_x + max_x) / 2.0, (min_y + max_y) / 2.0, round(w, 2), round(h, 2)))
         elif etype in ("TEXT", "MTEXT"):
-            try:
-                txt = entity.dxf.text.strip() if etype == "TEXT" else entity.text.strip()
-            except Exception:
-                txt = ""
-
+            txt = str(ent.get("text", "")).strip()
             if txt:
-                # Clean MTEXT formatting tags if any
-                import re
                 clean_txt = re.sub(r"\\[A-Za-z0-9]+;|\{|\}", "", txt).strip()
-                if entity.dxf.hasattr("insert"):
-                    tx, ty = float(entity.dxf.insert.x * scale), float(entity.dxf.insert.y * scale)
-                    text_labels.append((clean_txt, tx, ty))
-
-        elif etype == "DIMENSION":
-            # Extract dimension extension/definition points if present
-            if entity.dxf.hasattr("defpoint"):
-                raw_x_coords.append(float(entity.dxf.defpoint.x * scale))
-                raw_y_coords.append(float(entity.dxf.defpoint.y * scale))
-            if entity.dxf.hasattr("defpoint2"):
-                raw_x_coords.append(float(entity.dxf.defpoint2.x * scale))
-                raw_y_coords.append(float(entity.dxf.defpoint2.y * scale))
-            if entity.dxf.hasattr("defpoint3"):
-                raw_x_coords.append(float(entity.dxf.defpoint3.x * scale))
-                raw_y_coords.append(float(entity.dxf.defpoint3.y * scale))
-
+                pos = ent.get("position") or [0.0, 0.0, 0.0]
+                text_labels.append((clean_txt, float(pos[0]) * scale, float(pos[1]) * scale))
         elif etype == "INSERT":
-            # Block insertions on column layers
             if "COL" in layer or "S-COL" in layer or "COLUMN" in layer:
-                if entity.dxf.hasattr("insert"):
-                    cx, cy = float(entity.dxf.insert.x * scale), float(entity.dxf.insert.y * scale)
-                    column_points.append((cx, cy, 0.20, 0.20))
+                pos = ent.get("position") or [0.0, 0.0, 0.0]
+                column_points.append((float(pos[0]) * scale, float(pos[1]) * scale, 0.20, 0.20))
+
+    return insunits, raw_x_coords, raw_y_coords, text_labels, column_points
+
+
+def parse_dxf_grid_and_columns(dxf_path: Union[str, Path]) -> Dict[str, Any]:
+    """
+    Parse DXF file using Rust ``debim._core.read_dxf_file`` (with ``ezdxf`` fallback)
+    to extract grid lines, text labels, dimension entities, and column coordinates.
+
+    Returns dict with keys:
+    - axes_x: Dict[str, float]
+    - axes_y: Dict[str, float]
+    - columns: List[Dict[str, Any]] (containing grid positions or coordinates)
+    - units: str ("METER", "CENTIMETER", or "MILLIMETER")
+    """
+    rust_parsed = _parse_dxf_entities_via_rust(dxf_path)
+    if rust_parsed is not None:
+        insunits, raw_x_coords, raw_y_coords, text_labels, column_points = rust_parsed
+        _, unit_str = _insunits_to_scale(insunits)
+    else:
+        try:
+            import ezdxf  # type: ignore
+        except ImportError as exc:
+            raise ImportError(
+                "Parsing DXF files requires either the native Rust extension (debim._core) "
+                "or the optional 'cad' extra (pip install 'debim[cad]')."
+            ) from exc
+
+        doc = ezdxf.readfile(dxf_path)
+        msp = doc.modelspace()
+
+        insunits = doc.header.get("$INSUNITS", 4)
+        scale, unit_str = _insunits_to_scale(insunits)
+
+        raw_x_coords = []
+        raw_y_coords = []
+        text_labels = []
+        column_points = []
+
+        # 1. Scan LINE / LWPOLYLINE / POLYLINE entities for grids and columns
+        for entity in msp:
+            etype = entity.dxftype()
+            layer = entity.dxf.layer.upper() if entity.dxf.hasattr("layer") else ""
+
+            if etype == "LINE":
+                sx, sy = float(entity.dxf.start.x * scale), float(entity.dxf.start.y * scale)
+                ex, ey = float(entity.dxf.end.x * scale), float(entity.dxf.end.y * scale)
+
+                if abs(sx - ex) < 0.01:
+                    raw_x_coords.append(sx)
+                elif abs(sy - ey) < 0.01:
+                    raw_y_coords.append(sy)
+
+            elif etype in ("LWPOLYLINE", "POLYLINE"):
+                try:
+                    pts = [(float(p[0] * scale), float(p[1] * scale)) for p in entity.get_points()]
+                except Exception:
+                    pts = []
+
+                if len(pts) >= 4 and ("COL" in layer or "S-COL" in layer or "COLUMN" in layer or entity.is_closed):
+                    xs = [p[0] for p in pts]
+                    ys = [p[1] for p in pts]
+                    min_x, max_x = min(xs), max(xs)
+                    min_y, max_y = min(ys), max(ys)
+                    w = float(max_x - min_x)
+                    h = float(max_y - min_y)
+                    if 0.10 <= w <= 1.50 and 0.10 <= h <= 1.50:
+                        cx = float((min_x + max_x) / 2.0)
+                        cy = float((min_y + max_y) / 2.0)
+                        column_points.append((cx, cy, float(round(w, 2)), float(round(h, 2))))
+
+            elif etype in ("TEXT", "MTEXT"):
+                try:
+                    txt = entity.dxf.text.strip() if etype == "TEXT" else entity.text.strip()
+                except Exception:
+                    txt = ""
+
+                if txt:
+                    clean_txt = re.sub(r"\\[A-Za-z0-9]+;|\{|\}", "", txt).strip()
+                    if entity.dxf.hasattr("insert"):
+                        tx, ty = float(entity.dxf.insert.x * scale), float(entity.dxf.insert.y * scale)
+                        text_labels.append((clean_txt, tx, ty))
+
+            elif etype == "DIMENSION":
+                if entity.dxf.hasattr("defpoint"):
+                    raw_x_coords.append(float(entity.dxf.defpoint.x * scale))
+                    raw_y_coords.append(float(entity.dxf.defpoint.y * scale))
+                if entity.dxf.hasattr("defpoint2"):
+                    raw_x_coords.append(float(entity.dxf.defpoint2.x * scale))
+                    raw_y_coords.append(float(entity.dxf.defpoint2.y * scale))
+                if entity.dxf.hasattr("defpoint3"):
+                    raw_x_coords.append(float(entity.dxf.defpoint3.x * scale))
+                    raw_y_coords.append(float(entity.dxf.defpoint3.y * scale))
+
+            elif etype == "INSERT":
+                if "COL" in layer or "S-COL" in layer or "COLUMN" in layer:
+                    if entity.dxf.hasattr("insert"):
+                        cx, cy = float(entity.dxf.insert.x * scale), float(entity.dxf.insert.y * scale)
+                        column_points.append((cx, cy, 0.20, 0.20))
 
     # Cluster raw grid line coordinates
     clustered_x = _cluster_coordinates(raw_x_coords, tolerance=0.08)

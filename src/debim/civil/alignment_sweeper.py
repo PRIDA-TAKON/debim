@@ -510,18 +510,94 @@ class AlignmentSweeper:
 
         return swept_solids
 
+    def to_ifc4x3_spec(self, step_size: float = 10.0) -> Dict[str, Any]:
+        """Serialize this alignment into a dict matching Rust ``debim_core::ifc4x3::AlignmentSpec``."""
+        h_segs = []
+        for s in self.horizontal_segments:
+            st = str(s.segment_type).upper()
+            if st in ("ARC", "CIRCULARARC"):
+                st = "CIRCULAR_ARC"
+            elif st in ("SPIRAL", "CLOTHOID"):
+                st = "CLOTHOID"
+            else:
+                st = "LINE"
+            h_segs.append({
+                "segment_type": st,
+                "start_point": [float(s.start_point[0]), float(s.start_point[1])],
+                "start_direction": float(s.start_direction),
+                "start_radius_of_curvature": float(s.start_radius_of_curvature) if s.start_radius_of_curvature else None,
+                "end_radius_of_curvature": float(s.end_radius_of_curvature) if s.end_radius_of_curvature else None,
+                "segment_length": float(s.segment_length),
+                "clothoid_constant": getattr(s, "clothoid_constant", None),
+            })
+
+        v_segs = []
+        for s in self.vertical_segments:
+            st = str(s.segment_type).upper()
+            if st in ("PARABOLICARC", "PARABOLA"):
+                st = "PARABOLA"
+            elif st in ("ARC", "CIRCULARARC"):
+                st = "CIRCULAR_ARC"
+            else:
+                st = "LINE"
+            v_segs.append({
+                "segment_type": st,
+                "start_dist_along": float(s.start_dist_along),
+                "horizontal_length": float(s.horizontal_length),
+                "start_height": float(s.start_height),
+                "start_gradient": float(s.start_gradient),
+                "end_gradient": float(s.end_gradient) if getattr(s, "end_gradient", None) is not None else None,
+                "radius_of_curvature": float(s.radius_of_curvature) if getattr(s, "radius_of_curvature", None) is not None else None,
+            })
+
+        return {
+            "project_name": getattr(self.alignment, "tag", None) or "Civil Alignment Project",
+            "name": getattr(self.alignment, "name", None) or getattr(self.alignment, "tag", None) or "Main Alignment",
+            "description": getattr(self.alignment, "description", None),
+            "horizontal_segments": h_segs,
+            "vertical_segments": v_segs,
+            "sample_step": float(step_size),
+        }
+
+    def export_ifc4x3_step(self, step_size: float = 10.0) -> str:
+        """Export this alignment as an IFC4X3 STEP string using pure-Rust ``debim._core.compile_alignment_ifc4x3_yaml``."""
+        import json
+
+        try:
+            from debim import _core as _rust_core  # type: ignore
+        except ImportError:
+            _rust_core = None
+
+        if _rust_core is not None and hasattr(_rust_core, "compile_alignment_ifc4x3_yaml"):
+            spec_json = json.dumps(self.to_ifc4x3_spec(step_size=step_size))
+            return _rust_core.compile_alignment_ifc4x3_yaml(spec_json)
+
+        raise ImportError(
+            "Pure-Rust IFC4X3 export requires the native extension (debim._core). "
+            "Install the 'ifc' extra (pip install 'debim[ifc]') to use ifcopenshell fallback."
+        )
+
     def build_sectioned_solid_horizontal(
         self,
         model: Optional[Any] = None,
         step_size: float = 10.0,
         directrix: Optional[Any] = None,
-    ) -> List[Any]:
+    ) -> Any:
         """
         Converts station profiles to IFC4.3 IfcSectionedSolidHorizontal entities.
-        Anchors cross-section stations along alignment directrix using IfcDistanceExpression
-        and IfcAxis2PlacementLinear.
+        Uses ``ifcopenshell`` when available; when ``model is None`` and ``ifcopenshell``
+        is not installed, falls back to the pure-Rust ``debim._core.compile_alignment_ifc4x3_yaml``
+        STEP writer.
         """
-        import ifcopenshell
+        try:
+            import ifcopenshell  # type: ignore
+        except ImportError:
+            if model is None:
+                return self.export_ifc4x3_step(step_size=step_size)
+            raise ImportError(
+                "Populating an existing ifcopenshell model requires the optional 'ifc' extra "
+                "(pip install 'debim[ifc]')."
+            )
 
         if model is None:
             model = ifcopenshell.file(schema="IFC4X3")
