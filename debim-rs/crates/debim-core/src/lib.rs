@@ -43,6 +43,7 @@ pub mod spatial;
 pub mod diagnostics;
 pub mod physics;
 pub mod space_to_walls;
+pub mod framing;
 
 #[cfg(feature = "qto")]
 pub mod qto;
@@ -72,6 +73,7 @@ pub use spatial::*;
 pub use diagnostics::*;
 pub use physics::*;
 pub use space_to_walls::*;
+pub use framing::*;
 
 #[cfg(feature = "qto")]
 pub use qto::*;

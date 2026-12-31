@@ -52,6 +52,28 @@ fn main() {
             with_stairs,
             &format,
         ),
+        Commands::Frame {
+            manifest,
+            output,
+            target,
+            floor_mode,
+            roof_mode,
+            spacing,
+            spokes,
+            ring_step,
+            format,
+        } => commands::execute_frame(
+            &manifest,
+            output.as_deref(),
+            &target,
+            &floor_mode,
+            &roof_mode,
+            spacing,
+            spokes,
+            ring_step,
+            &format,
+        ),
+        Commands::Mcp => commands::execute_mcp(),
         Commands::Qto { manifest, format, formulas } => {
             commands::execute_qto(&manifest, &format, formulas.as_deref())
         }

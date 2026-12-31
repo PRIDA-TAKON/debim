@@ -250,6 +250,36 @@ fn space_to_walls_yaml(
         .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
 }
 
+#[pyfunction]
+#[pyo3(signature = (yaml_str, target="both", floor_mode="grid", roof_mode="radial", spacing=1.0, spokes=12, ring_step=1.5))]
+fn frame_yaml(
+    yaml_str: &str,
+    target: &str,
+    floor_mode: &str,
+    roof_mode: &str,
+    spacing: f64,
+    spokes: usize,
+    ring_step: f64,
+) -> PyResult<String> {
+    let opts = FrameOptions {
+        target: target.to_string(),
+        floor_mode: floor_mode.to_string(),
+        roof_mode: roof_mode.to_string(),
+        spacing,
+        spoke_count: spokes,
+        ring_step,
+        ..FrameOptions::default()
+    };
+    let (out_yaml, report) =
+        generate_framing_yaml(yaml_str, &opts).map_err(PyValueError::new_err)?;
+    let payload = serde_json::json!({
+        "yaml": out_yaml,
+        "report": report,
+    });
+    serde_json::to_string(&payload)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
@@ -260,6 +290,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(audit_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(physics_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(space_to_walls_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(frame_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(ir_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(compile_ifc4_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(diff_yaml, m)?)?;

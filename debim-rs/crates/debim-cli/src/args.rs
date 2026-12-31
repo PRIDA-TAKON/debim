@@ -130,6 +130,48 @@ pub enum Commands {
         format: String,
     },
 
+    /// Generates radial or orthogonal grid framing IfcBeam elements for slabs and roofs
+    Frame {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output manifest path (overwrites input if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+
+        /// Framing target: floor, roof, or both
+        #[arg(long = "target", default_value = "both")]
+        target: String,
+
+        /// Floor framing mode: grid or radial
+        #[arg(long = "floor-mode", default_value = "grid")]
+        floor_mode: String,
+
+        /// Roof framing mode: radial or grid
+        #[arg(long = "roof-mode", default_value = "radial")]
+        roof_mode: String,
+
+        /// Orthogonal grid spacing in meters
+        #[arg(long = "spacing", default_value_t = 1.0)]
+        spacing: f64,
+
+        /// Radial spoke/rafter count
+        #[arg(long = "spokes", default_value_t = 12)]
+        spokes: usize,
+
+        /// Concentric ring/purlin step in meters
+        #[arg(long = "ring-step", default_value_t = 1.5)]
+        ring_step: f64,
+
+        /// Output format: text or json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+    },
+
+    /// Starts the zero-dependency pure-Rust stdio MCP (Model Context Protocol) server
+    Mcp,
+
     /// Computes Quantitative Take-Off (QTO) for concrete, rebar, and formwork
     Qto {
         /// Path to the project manifest
