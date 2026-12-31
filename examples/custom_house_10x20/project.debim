@@ -5992,6 +5992,35 @@ elements:
   # ============================================================================
   # 32. FRONT GABLE INFILL (PAINTED HORIZONTAL WOOD PLANKS AT FRONT EDGE Y=1.80)
   # ============================================================================
+  # Cantilevered steel eave support frame from Y2_7 columns (Y=2.70) out to front eave (Y=1.80)
+  - class: IfcBeam
+    tag: CB-EAVE-FRONT-X2
+    name: "Cantilever Steel Eave Outrigger X2 (Y2_7 -> Y1.80)"
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.10, depth: 0.15 }
+    placement: { storey: FL2, from_grid: ["X2", "Y2_7"], to_grid: ["X2", "Y2_7 - 0.90"], offset_z: 0.00 }
+
+  - class: IfcBeam
+    tag: CB-EAVE-FRONT-X5
+    name: "Cantilever Steel Eave Outrigger X5 (Y2_7 -> Y1.80)"
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.10, depth: 0.15 }
+    placement: { storey: FL2, from_grid: ["X5", "Y2_7"], to_grid: ["X5", "Y2_7 - 0.90"], offset_z: 0.00 }
+
+  - class: IfcBeam
+    tag: CB-EAVE-FRONT-X8
+    name: "Cantilever Steel Eave Outrigger X8 (Y2_7 -> Y1.80)"
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.10, depth: 0.15 }
+    placement: { storey: FL2, from_grid: ["X8", "Y2_7"], to_grid: ["X8", "Y2_7 - 0.90"], offset_z: 0.00 }
+
+  - class: IfcBeam
+    tag: B-EAVE-FRONT
+    name: "Front Gable Steel Eave Support Beam (Y=1.80, X2 -> X8)"
+    material: STEEL_SS400
+    profile: { shape: BOX, width: 0.15, depth: 0.15 }
+    placement: { storey: FL2, from_grid: ["X2", "Y2_7 - 0.90"], to_grid: ["X8", "Y2_7 - 0.90"], offset_z: 0.00 }
+
   - class: IfcWall
     tag: GABLE-BACKING-FRONT
     name: "Front Gable Painted Wood Backing Board at Front Eave (Y=1.825, Auto-Trimmed to ROOF-FRONT-GABLE)"

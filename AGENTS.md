@@ -172,20 +172,22 @@ The CLI tool exposes the binary command `debim`:
 | `debim qto -m <file>` | Deterministic raw QTO (concrete, formwork, rebar, slab, wall) |
 | `debim boq -m <file>` | Cost estimation & Bill of Quantities with Thai Factor F (ว480) |
 | `debim calc -m <file> --config <yaml>` | Physical engineering calculations (use `src/debim/templates/calc_electrical.yaml` or `calc_structural.yaml`) |
+| `debim frame -m <file> [-o out.debim] [--target roof\|floor\|both] [--floor-mode radial\|grid] [--roof-mode radial\|grid]` | Generate radial or orthogonal grid framing for circular/annular slabs and roofs |
+| `debim spec ...` | Material specification management & auditing |
+| `debim compile -m <file> -o model.ifc` | Zero-defect native Rust IFC4 STEP compiler (Zero-Python) |
+| `debim dxf -m <file> -o <dir>` | Native Rust DXF R2010 UTF-8 floor-plan exporter (1 storey = 1 `.dxf`, Zero-Python) |
+| `debim dxf-read <file.dxf>` | Pure-Rust ASCII DXF reader & summary (zero `ezdxf` dependency) |
+| `debim view -m <file> -o viewer.html` | Native Rust standalone Three.js `InstancedMesh` 3D HTML viewer (Zero-Python; Python CLI also supports `-e`, `--screenshot`, `--camera`, `--target`, `--view`, `--no-browser`) |
+| `debim draw dxf -m <file> [--style dxf_style_v2.yaml] [--sheet ID \| --sheets A-101,S-101] [--discipline A,S,E,SN,AC] -o <out>` | Production 2D DXF Compiler v2.3.0 (42 ISO-layered sheets, Paper Space, Annotative Scale; requires `debim[cad]`) |
+| `debim draw sheets [--discipline A,S,E,SN,AC] [--format text\|json]` | List all 42 supported Production DXF sheets |
+| `debim diff <v1.debim> <v2.debim>` | Git-native element + QTO + BOQ cost diff |
+| `debim import <model.ifc> -o <project.debim>` | Convert incoming IFC4/IFC2X3/IFC4X3 into declarative `.debim` |
+| `debim mcp` | Launch zero-dependency pure-Rust stdio Model Context Protocol (MCP) server for AI coding agents |
 
 > **Schema Notes for AI Authors:**
 > - `IfcSlab` uses `placement.boundary:` (while `IfcSpace`, `IfcSoil`, and `IfcCovering` use `placement.boundary_points:`).
 > - `IfcWall` does not use `from_offset` / `to_offset`; use inline grid-offset arithmetic on `from_grid` / `to_grid` (e.g. `["X0 + 0.075", "Y0"]`). `IfcWall.layers` (`WallLayer[]`) is rendered per-layer in `debim view`.
 > - `IfcColumn` uses `placement.offset_base: [0, 0, z]` (not `offset_z`) and supports `placement.rotation_deg` for Z-axis yaw orientation.
-| `debim frame -m <file> [-o out.debim] [--target roof\|floor\|both] [--floor-mode radial\|grid] [--roof-mode radial\|grid]` | Generate radial or orthogonal grid framing for circular/annular slabs and roofs |
-| `debim spec ...` | Material specification management & auditing |
-| `debim compile -m <file> -o model.ifc` | Zero-defect native Rust IFC4 STEP compiler (~2–4 ms) |
-| `debim view -m <file> [-e viewer.html \| --screenshot out.png] [--camera x,y,z] [--target x,y,z] [--view iso\|top\|front\|side] [--no-browser]` | 3D HTML viewer & headless PNG screenshot with camera controls |
-| `debim draw dxf -m <file> [--style dxf_style_v2.yaml] [--sheet ID \| --sheets A-101,S-101] [--discipline A,S,E,SN,AC] -o <out>` | Production 2D DXF Compiler v2.3.0 (42 ISO-layered sheets, Paper Space, Annotative Scale) |
-| `debim draw sheets [--discipline A,S,E,SN,AC] [--format text\|json]` | List all 42 supported Production DXF sheets |
-| `debim diff <v1.debim> <v2.debim>` | Git-native element + QTO + BOQ cost diff |
-| `debim import <model.ifc> -o <project.debim>` | Convert incoming IFC4/IFC2X3 into declarative `.debim` |
-| `debim mcp` | Launch Model Context Protocol (MCP) server for AI coding agents |
 
 ---
 
