@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from debim.cost import PriceCatalog, calculate_factor_f, load_price_catalog
 from debim.formulas import (
+    ComputedIndirects,
     FormulasConfig,
     ResolvedAssembly,
     load_formulas,
@@ -453,11 +454,12 @@ def write_final_boq_csv(
     in_rows: List[FinalBoqRow],
     out_rows: List[FinalBoqRow],
     factor_f: float,
+    indirects: Optional[ComputedIndirects] = None,
 ) -> None:
     subtotal_mat = sum(r.mat_total for r in in_rows)
     subtotal_lab = sum(r.lab_total for r in in_rows)
     direct_cost = subtotal_mat + subtotal_lab
-    grand_total = direct_cost * factor_f
+    grand_total = indirects.grand_total if indirects else (direct_cost * factor_f)
 
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
@@ -487,8 +489,15 @@ def write_final_boq_csv(
             ])
         w.writerow([])
         w.writerow(["SUMMARY", "SUBTOTAL", "Direct Cost Subtotal", "", "", "", "", "", f"{subtotal_mat:.2f}", "", f"{subtotal_lab:.2f}", f"{direct_cost:.2f}", "IN_SCOPE", ""])
-        w.writerow(["SUMMARY", "FACTOR-F", "Factor F", "", "", "", f"{factor_f:.4f}", "", "", "", "", f"{grand_total - direct_cost:.2f}", "IN_SCOPE", ""])
-        w.writerow(["SUMMARY", "GRAND-TOTAL", "Grand Total (incl. Factor F)", "", "", "", "", "", "", "", "", f"{grand_total:.2f}", "IN_SCOPE", ""])
+        if indirects and indirects.mode == "markups":
+            for label, pct, amt in indirects.lines:
+                w.writerow(["SUMMARY", "MARKUP", label, "%", "", "", f"{pct:.2f}", "", "", "", "", f"{amt:.2f}", "IN_SCOPE", ""])
+            if indirects.tax_pct > 0:
+                w.writerow(["SUMMARY", "TAX", f"{indirects.tax_label} ({indirects.tax_pct:.2f}%)", "%", "", "", f"{indirects.tax_pct:.2f}", "", "", "", "", f"{indirects.tax_amount:.2f}", "IN_SCOPE", ""])
+            w.writerow(["SUMMARY", "GRAND-TOTAL", f"Grand Total (incl. Markups & {indirects.tax_label or 'Tax'})", "", "", "", "", "", "", "", "", f"{grand_total:.2f}", "IN_SCOPE", ""])
+        else:
+            w.writerow(["SUMMARY", "FACTOR-F", "Factor F", "", "", "", f"{factor_f:.4f}", "", "", "", "", f"{grand_total - direct_cost:.2f}", "IN_SCOPE", ""])
+            w.writerow(["SUMMARY", "GRAND-TOTAL", "Grand Total (incl. Factor F)", "", "", "", "", "", "", "", "", f"{grand_total:.2f}", "IN_SCOPE", ""])
         w.writerow([])
         for r in out_rows:
             w.writerow([
@@ -510,11 +519,12 @@ def write_final_boq_md(
     prices_path: Optional[Path] = None,
     specs_path: Optional[Path] = None,
     currency: str = "THB",
+    indirects: Optional[ComputedIndirects] = None,
 ) -> None:
     subtotal_mat = sum(r.mat_total for r in in_rows)
     subtotal_lab = sum(r.lab_total for r in in_rows)
     direct_cost = subtotal_mat + subtotal_lab
-    grand_total = direct_cost * factor_f
+    grand_total = indirects.grand_total if indirects else (direct_cost * factor_f)
     gfa = float(meta["space_area_m2"])
 
     by_sec: Dict[str, List[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
@@ -522,6 +532,13 @@ def write_final_boq_md(
         by_sec[r.section][0] += r.mat_total
         by_sec[r.section][1] += r.lab_total
         by_sec[r.section][2] += r.total
+
+    if indirects and indirects.mode == "markups":
+        indirect_label = f"Markups + {indirects.tax_label} (effective x{indirects.factor_f:.4f})"
+        total_note = f"incl. Markups & {indirects.tax_label}"
+    else:
+        indirect_label = f"Factor F {factor_f:.4f} (`{formulas.boq.factor_f}`)"
+        total_note = f"x Factor F {factor_f:.4f}"
 
     lines: List[str] = [
         f"# Final BOQ — {manifest.project.name} (`{manifest.project.id}`)",
@@ -538,12 +555,12 @@ def write_final_boq_md(
         "",
         f"- **Gross Space Area (`IfcSpace`, {meta['space_count']} zones):** {gfa:,.2f} m2",
         f"- **Direct Cost Subtotal:** {direct_cost:,.2f} {currency} *(Material {subtotal_mat:,.2f} + Labor {subtotal_lab:,.2f})*",
-        f"- **Factor F:** {factor_f:.4f} *(`{formulas.boq.factor_f}`)*",
+        f"- **Indirects / Tax:** {indirect_label}",
         f"- **Grand Total:** **{grand_total:,.2f} {currency}**",
     ]
     if gfa > 0:
         lines.append(f"- **Unit Cost per m2 (Direct Cost):** {direct_cost / gfa:,.2f} {currency}/m2")
-        lines.append(f"- **Unit Cost per m2 (incl. Factor F):** **{grand_total / gfa:,.2f} {currency}/m2**")
+        lines.append(f"- **Unit Cost per m2 ({total_note}):** **{grand_total / gfa:,.2f} {currency}/m2**")
     lines.append(f"- **Model Coverage Audit:** Accounted `{meta['accounted_elements']}/{meta['total_qto_elements']}` elements (unmatched: {len(meta['unmatched_tags'])})")
     lines.append("")
 
@@ -559,7 +576,14 @@ def write_final_boq_md(
         pct = (tot / direct_cost * 100.0) if direct_cost > 0 else 0.0
         lines.append(f"| {sec} | {m_tot:,.2f} | {l_tot:,.2f} | {tot:,.2f} | {pct:.1f}% |")
     lines.append(f"| **Direct Cost Subtotal** | **{subtotal_mat:,.2f}** | **{subtotal_lab:,.2f}** | **{direct_cost:,.2f}** | **100.0%** |")
-    lines.append(f"| **Grand Total (x Factor F {factor_f:.4f})** | — | — | **{grand_total:,.2f}** | — |")
+    if indirects and indirects.mode == "markups":
+        for label, pct, amt in indirects.lines:
+            lines.append(f"| {label} ({pct:.2f}%) | — | — | {amt:,.2f} | — |")
+        if indirects.tax_pct > 0:
+            lines.append(f"| {indirects.tax_label} ({indirects.tax_pct:.2f}%) | — | — | {indirects.tax_amount:,.2f} | — |")
+        lines.append(f"| **Grand Total ({total_note})** | — | — | **{grand_total:,.2f}** | — |")
+    else:
+        lines.append(f"| **Grand Total ({total_note})** | — | — | **{grand_total:,.2f}** | — |")
     lines.append("")
 
     # Itemized BOQ
@@ -697,12 +721,14 @@ def generate_final_boq(
     subtotal_lab = sum(r.lab_total for r in in_rows)
     direct_cost = subtotal_mat + subtotal_lab
 
-    if factor_f_override is not None:
-        factor_f = float(factor_f_override)
-    else:
-        factor_f = formulas.boq.resolve_factor_f(direct_cost, calculate_factor_f)
-
-    grand_total = direct_cost * factor_f
+    indirects = formulas.boq.compute_indirects(
+        direct_cost=direct_cost,
+        calculate_auto_fn=calculate_factor_f,
+        factor_f_override=factor_f_override,
+    )
+    factor_f = indirects.factor_f
+    grand_total = indirects.grand_total
+    meta["indirects_mode"] = indirects.mode
 
     output_files: List[Path] = []
     if out_dir is not None:
@@ -710,7 +736,7 @@ def generate_final_boq(
         out_p.mkdir(parents=True, exist_ok=True)
         boq_csv = out_p / "boq_final.csv"
         boq_md = out_p / "boq_final.md"
-        write_final_boq_csv(boq_csv, in_rows, out_rows, factor_f)
+        write_final_boq_csv(boq_csv, in_rows, out_rows, factor_f, indirects=indirects)
         write_final_boq_md(
             boq_md,
             manifest,
@@ -723,6 +749,7 @@ def generate_final_boq(
             prices_path=p_path,
             specs_path=s_path,
             currency=catalog.currency or "THB",
+            indirects=indirects,
         )
         output_files.extend([boq_csv, boq_md])
 

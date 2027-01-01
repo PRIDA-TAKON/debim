@@ -60,13 +60,41 @@ class AssemblyRecipe(BaseModel):
     components: List[AssemblyComponent] = Field(default_factory=list)
 
 
+class MarkupItem(BaseModel):
+    """Flexible indirect cost line (e.g. Overhead, Profit, Contingency, Preliminaries)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    pct: float = 0.0
+    amount: Optional[float] = None  # Optional fixed lump-sum instead of percentage
+
+
+@dataclass
+class ComputedIndirects:
+    mode: str                       # "factor_f" | "markups"
+    factor_f: float
+    lines: List[Tuple[str, float, float]]  # (label, pct_or_factor, amount)
+    total_indirects: float
+    tax_label: str
+    tax_pct: float
+    tax_amount: float
+    grand_total: float
+
+
 class BoqRules(BaseModel):
     """Company-specific Final BOQ rules applied on top of deterministic QTO."""
 
     model_config = ConfigDict(extra="allow")
 
-    # "auto" uses Thai CGD v480 Factor F table; or pass an explicit float (e.g. 1.25).
+    # Mode A (Thai Public Works): "auto" uses CGD v480 Factor F table, or explicit float e.g. 1.25.
+    # Mode B (Private / International): define `markups:` and/or `tax_pct:`; Factor F is skipped
+    # unless explicitly set to a number.
     factor_f: Union[str, float] = "auto"
+    markups: List[MarkupItem] = Field(default_factory=list)
+    tax_pct: Optional[float] = None
+    tax_label: str = "VAT"
+    compound_markups: bool = False  # False = all % apply to Direct Cost; True = compound sequentially
     exclude_classes: List[str] = Field(
         default_factory=lambda: ["IfcFurniture", "IfcRoad", "IfcSoil"]
     )
@@ -88,6 +116,64 @@ class BoqRules(BaseModel):
         if val in ("", "auto", "v480", "cg-v480"):
             return float(calculate_auto_fn(direct_cost))
         return float(val)
+
+    def compute_indirects(
+        self,
+        direct_cost: float,
+        calculate_auto_fn,
+        factor_f_override: Optional[float] = None,
+    ) -> ComputedIndirects:
+        """Compute either Thai Factor F or flexible Overhead/Profit/Contingency + Tax."""
+        use_markups = factor_f_override is None and (
+            bool(self.markups) or self.tax_pct is not None
+        )
+        if use_markups:
+            running = direct_cost
+            lines: List[Tuple[str, float, float]] = []
+            markup_total = 0.0
+            for m in self.markups:
+                if m.amount is not None:
+                    amt = float(m.amount)
+                    pct_disp = (amt / direct_cost * 100.0) if direct_cost > 0 else 0.0
+                else:
+                    base = running if self.compound_markups else direct_cost
+                    amt = base * (m.pct / 100.0)
+                    pct_disp = float(m.pct)
+                markup_total += amt
+                running += amt
+                lines.append((m.name, pct_disp, amt))
+            subtotal_before_tax = direct_cost + markup_total
+            tax_pct = float(self.tax_pct) if self.tax_pct is not None else 0.0
+            tax_amt = subtotal_before_tax * (tax_pct / 100.0) if tax_pct > 0 else 0.0
+            grand_total = subtotal_before_tax + tax_amt
+            eff_factor = (grand_total / direct_cost) if direct_cost > 0 else 1.0
+            return ComputedIndirects(
+                mode="markups",
+                factor_f=eff_factor,
+                lines=lines,
+                total_indirects=markup_total,
+                tax_label=self.tax_label,
+                tax_pct=tax_pct,
+                tax_amount=tax_amt,
+                grand_total=grand_total,
+            )
+
+        ff = (
+            float(factor_f_override)
+            if factor_f_override is not None
+            else self.resolve_factor_f(direct_cost, calculate_auto_fn)
+        )
+        grand_total = direct_cost * ff
+        return ComputedIndirects(
+            mode="factor_f",
+            factor_f=ff,
+            lines=[("Factor F", ff, grand_total - direct_cost)],
+            total_indirects=grand_total - direct_cost,
+            tax_label="",
+            tax_pct=0.0,
+            tax_amount=0.0,
+            grand_total=grand_total,
+        )
 
 
 class FormulasConfig(BaseModel):
