@@ -203,7 +203,7 @@ pub enum Commands {
         formulas: Option<PathBuf>,
     },
 
-    /// Computes Bill of Quantities (BOQ) with pricing catalog and Thai Factor F
+    /// Computes Bill of Quantities (BOQ) with pricing catalog, formulas, assemblies, FX, markups/tax & Thai Factor F
     Boq {
         /// Path to the project manifest
         #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
@@ -213,12 +213,20 @@ pub enum Commands {
         #[arg(short = 'p', long = "prices")]
         prices: Option<PathBuf>,
 
-        /// Custom Factor F multiplier (defaults to Thai CGD standard table)
+        /// Path to customizable formulas.yaml / formulas.json (waste, FX, assemblies, markups, scope rules)
+        #[arg(long = "formulas")]
+        formulas: Option<PathBuf>,
+
+        /// Path to specs.yaml / spec_map.yaml (CSI MasterFormat specification book)
+        #[arg(short = 's', long = "specs")]
+        specs: Option<PathBuf>,
+
+        /// Custom Factor F multiplier (defaults to formulas.yaml or Thai CGD v480 table)
         #[arg(long = "factor-f")]
         factor_f: Option<f64>,
 
-        /// Output CSV file path (prints table to stdout if omitted)
-        #[arg(short = 'o', long = "output")]
+        /// Output directory (for Final BOQ bundle) or CSV file path (legacy mode)
+        #[arg(short = 'o', long = "output", alias = "out-dir")]
         output: Option<PathBuf>,
 
         /// Output format: table or json

@@ -75,6 +75,558 @@ pub fn load_qto_formulas<P: AsRef<Path>>(path: P) -> Result<QtoFormulas, String>
     }
 }
 
+// ============================================================================
+// Final BOQ Formulas, FX Conversion, Composite Assemblies & Flexible Markups
+// (100% parity with Python src/debim/formulas.py)
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssemblyComponent {
+    #[serde(rename = "ref")]
+    pub item_ref: String,
+    #[serde(default = "default_one")]
+    pub qty_per_unit: f64,
+    #[serde(default)]
+    pub waste_pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub note: String,
+}
+
+fn default_one() -> f64 {
+    1.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AssemblyRecipe {
+    pub unit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_cost: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labor_cost: Option<f64>,
+    #[serde(default)]
+    pub components: Vec<AssemblyComponent>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarkupItem {
+    pub name: String,
+    #[serde(default)]
+    pub pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FactorFSpec {
+    Fixed(f64),
+    Label(String),
+}
+
+impl Default for FactorFSpec {
+    fn default() -> Self {
+        FactorFSpec::Label("auto".to_string())
+    }
+}
+
+impl std::fmt::Display for FactorFSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FactorFSpec::Fixed(v) => write!(f, "{}", v),
+            FactorFSpec::Label(s) => write!(f, "{}", s),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComputedIndirects {
+    /// "factor_f" | "markups"
+    pub mode: String,
+    pub factor_f: f64,
+    /// (label, pct_or_factor, amount)
+    pub lines: Vec<(String, f64, f64)>,
+    pub total_indirects: f64,
+    pub tax_label: String,
+    pub tax_pct: f64,
+    pub tax_amount: f64,
+    pub grand_total: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoqRules {
+    pub factor_f: FactorFSpec,
+    pub markups: Vec<MarkupItem>,
+    pub tax_pct: Option<f64>,
+    pub tax_label: String,
+    pub compound_markups: bool,
+    pub exclude_classes: Vec<String>,
+    pub exclude_materials: Vec<String>,
+    pub treat_slab_materials_as_screed: Vec<String>,
+    pub out_of_scope_note: String,
+}
+
+impl Default for BoqRules {
+    fn default() -> Self {
+        Self {
+            factor_f: FactorFSpec::Label("auto".to_string()),
+            markups: Vec::new(),
+            tax_pct: None,
+            tax_label: "VAT".to_string(),
+            compound_markups: false,
+            exclude_classes: vec![
+                "IfcFurniture".to_string(),
+                "IfcRoad".to_string(),
+                "IfcSoil".to_string(),
+            ],
+            exclude_materials: vec![
+                "CONCRETE_ROAD".to_string(),
+                "GROUND_SOIL".to_string(),
+            ],
+            treat_slab_materials_as_screed: vec!["FLOOR_FINISH".to_string()],
+            out_of_scope_note: "Excluded from construction cost total (listed to confirm 100% BIM element coverage with no dropped items)".to_string(),
+        }
+    }
+}
+
+impl BoqRules {
+    pub fn resolve_factor_f<F>(&self, direct_cost: f64, calculate_auto_fn: F) -> f64
+    where
+        F: Fn(f64) -> f64,
+    {
+        match &self.factor_f {
+            FactorFSpec::Fixed(v) => *v,
+            FactorFSpec::Label(s) => {
+                let val = s.trim().to_lowercase();
+                if val.is_empty() || matches!(val.as_str(), "auto" | "v480" | "cg-v480") {
+                    calculate_auto_fn(direct_cost)
+                } else {
+                    val.parse::<f64>().unwrap_or_else(|_| calculate_auto_fn(direct_cost))
+                }
+            }
+        }
+    }
+
+    pub fn compute_indirects<F>(
+        &self,
+        direct_cost: f64,
+        calculate_auto_fn: F,
+        factor_f_override: Option<f64>,
+    ) -> ComputedIndirects
+    where
+        F: Fn(f64) -> f64,
+    {
+        let use_markups = factor_f_override.is_none()
+            && (!self.markups.is_empty() || self.tax_pct.is_some());
+        if use_markups {
+            let mut running = direct_cost;
+            let mut lines: Vec<(String, f64, f64)> = Vec::new();
+            let mut markup_total = 0.0;
+            for m in &self.markups {
+                let (amt, pct_disp) = if let Some(fixed) = m.amount {
+                    let pd = if direct_cost > 0.0 {
+                        fixed / direct_cost * 100.0
+                    } else {
+                        0.0
+                    };
+                    (fixed, pd)
+                } else {
+                    let base = if self.compound_markups {
+                        running
+                    } else {
+                        direct_cost
+                    };
+                    let a = base * (m.pct / 100.0);
+                    (a, m.pct)
+                };
+                markup_total += amt;
+                running += amt;
+                lines.push((m.name.clone(), pct_disp, amt));
+            }
+            let subtotal_before_tax = direct_cost + markup_total;
+            let tax_pct = self.tax_pct.unwrap_or(0.0);
+            let tax_amount = if tax_pct > 0.0 {
+                subtotal_before_tax * (tax_pct / 100.0)
+            } else {
+                0.0
+            };
+            let grand_total = subtotal_before_tax + tax_amount;
+            let eff_factor = if direct_cost > 0.0 {
+                grand_total / direct_cost
+            } else {
+                1.0
+            };
+            return ComputedIndirects {
+                mode: "markups".to_string(),
+                factor_f: eff_factor,
+                lines,
+                total_indirects: markup_total,
+                tax_label: self.tax_label.clone(),
+                tax_pct,
+                tax_amount,
+                grand_total,
+            };
+        }
+
+        let ff = factor_f_override
+            .unwrap_or_else(|| self.resolve_factor_f(direct_cost, calculate_auto_fn));
+        let grand_total = direct_cost * ff;
+        ComputedIndirects {
+            mode: "factor_f".to_string(),
+            factor_f: ff,
+            lines: vec![("Factor F".to_string(), ff, grand_total - direct_cost)],
+            total_indirects: grand_total - direct_cost,
+            tax_label: String::new(),
+            tax_pct: 0.0,
+            tax_amount: 0.0,
+            grand_total,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FormulasConfig {
+    pub concrete_waste_pct: f64,
+    pub formwork_waste_pct: f64,
+    pub rebar_waste_pct: f64,
+    pub rebar_ratio_kg_per_m3: HashMap<String, f64>,
+    pub roof_steel_kg_per_m2: f64,
+    pub stair_formwork_m2_per_m3: f64,
+    pub wall_masonry: WallMasonryFormulas,
+    pub exchange_rates: std::collections::BTreeMap<String, f64>,
+    pub assemblies: std::collections::BTreeMap<String, AssemblyRecipe>,
+    pub boq: BoqRules,
+}
+
+impl Default for FormulasConfig {
+    fn default() -> Self {
+        Self {
+            concrete_waste_pct: 0.0,
+            formwork_waste_pct: 0.0,
+            rebar_waste_pct: 0.0,
+            rebar_ratio_kg_per_m3: HashMap::new(),
+            roof_steel_kg_per_m2: 18.0,
+            stair_formwork_m2_per_m3: 8.5,
+            wall_masonry: WallMasonryFormulas::default(),
+            exchange_rates: std::collections::BTreeMap::new(),
+            assemblies: std::collections::BTreeMap::new(),
+            boq: BoqRules::default(),
+        }
+    }
+}
+
+impl FormulasConfig {
+    pub fn concrete_multiplier(&self) -> f64 {
+        1.0 + self.concrete_waste_pct.max(0.0) / 100.0
+    }
+    pub fn formwork_multiplier(&self) -> f64 {
+        1.0 + self.formwork_waste_pct.max(0.0) / 100.0
+    }
+    pub fn rebar_multiplier(&self) -> f64 {
+        1.0 + self.rebar_waste_pct.max(0.0) / 100.0
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedComponentLine {
+    #[serde(rename = "ref")]
+    pub item_ref: String,
+    pub name: String,
+    pub unit: String,
+    pub qty_per_unit: f64,
+    pub waste_pct: f64,
+    pub effective_qty: f64,
+    pub source_currency: String,
+    pub fx_rate: f64,
+    pub mat_rate: f64,
+    pub mat_cost: f64,
+    pub lab_rate: f64,
+    pub lab_cost: f64,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedAssembly {
+    pub code: String,
+    pub description: String,
+    pub unit: String,
+    pub target_currency: String,
+    pub material_cost: f64,
+    pub labor_cost: f64,
+    pub total_unit_cost: f64,
+    pub components: Vec<ResolvedComponentLine>,
+}
+
+/// Compute multiplier to convert 1 unit of `source_currency` into `target_currency`.
+pub fn get_fx_rate(
+    source_currency: &str,
+    target_currency: &str,
+    exchange_rates: &std::collections::BTreeMap<String, f64>,
+) -> Result<f64, String> {
+    let tgt = if target_currency.trim().is_empty() {
+        "THB".to_string()
+    } else {
+        target_currency.trim().to_uppercase()
+    };
+    let src = if source_currency.trim().is_empty() {
+        tgt.clone()
+    } else {
+        source_currency.trim().to_uppercase()
+    };
+    if src == tgt {
+        return Ok(1.0);
+    }
+    let norm: HashMap<String, f64> = exchange_rates
+        .iter()
+        .map(|(k, &v)| (k.trim().to_uppercase(), v))
+        .collect();
+    let src_val = *norm.get(&src).ok_or_else(|| {
+        format!(
+            "Missing exchange_rates entry for currency '{}' (needed to convert {} -> {}).",
+            src, src, tgt
+        )
+    })?;
+    let tgt_val = norm.get(&tgt).copied().unwrap_or(1.0);
+    if tgt_val <= 0.0 {
+        return Err(format!(
+            "Invalid exchange rate for target currency '{}': {}",
+            tgt, tgt_val
+        ));
+    }
+    Ok(src_val / tgt_val)
+}
+
+/// Convert any foreign-currency PriceItems into `catalog.currency`, then recursively
+/// resolve all `formulas.assemblies` into `catalog.items` (with cycle detection).
+pub fn resolve_assemblies(
+    catalog: &mut crate::cost::PriceCatalog,
+    formulas: &FormulasConfig,
+) -> Result<Vec<ResolvedAssembly>, String> {
+    use std::collections::BTreeSet;
+
+    let target_cur = if catalog.currency.trim().is_empty() {
+        "THB".to_string()
+    } else {
+        catalog.currency.trim().to_uppercase()
+    };
+    let fx_map = &formulas.exchange_rates;
+
+    // 1. Convert raw PriceItems priced in foreign currency into target_cur.
+    //    Skip unused foreign-currency raw items when no FX rate is supplied.
+    let referenced_refs: BTreeSet<&str> = formulas
+        .assemblies
+        .values()
+        .flat_map(|r| r.components.iter().map(|c| c.item_ref.as_str()))
+        .collect();
+    let fx_norm: BTreeSet<String> = fx_map.keys().map(|k| k.trim().to_uppercase()).collect();
+
+    let mut codes: Vec<String> = catalog.items.keys().cloned().collect();
+    codes.sort();
+    for code in codes {
+        let should_convert = if let Some(item) = catalog.items.get(&code) {
+            if let Some(ref cur) = item.currency {
+                let src_cur = cur.trim().to_uppercase();
+                !src_cur.is_empty()
+                    && src_cur != target_cur
+                    && (fx_norm.contains(&src_cur) || referenced_refs.contains(code.as_str()))
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if should_convert {
+            let src_cur = catalog.items[&code]
+                .currency
+                .clone()
+                .unwrap_or_default()
+                .trim()
+                .to_uppercase();
+            let rate = get_fx_rate(&src_cur, &target_cur, fx_map)?;
+            if let Some(item) = catalog.items.get_mut(&code) {
+                item.material_cost *= rate;
+                item.labor_cost *= rate;
+                item.currency = Some(target_cur.clone());
+            }
+        }
+    }
+
+    if formulas.assemblies.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    fn resolve_one(
+        code: &str,
+        catalog: &mut crate::cost::PriceCatalog,
+        formulas: &FormulasConfig,
+        target_cur: &str,
+        resolved_map: &mut HashMap<String, ResolvedAssembly>,
+        visiting: &mut BTreeSet<String>,
+    ) -> Result<ResolvedAssembly, String> {
+        if let Some(existing) = resolved_map.get(code) {
+            return Ok(existing.clone());
+        }
+        if visiting.contains(code) {
+            return Err(format!(
+                "Circular assembly dependency detected involving '{}'.",
+                code
+            ));
+        }
+        let recipe = formulas.assemblies.get(code).ok_or_else(|| {
+            format!("Unknown assembly recipe '{}'.", code)
+        })?;
+        visiting.insert(code.to_string());
+
+        let mut comp_lines: Vec<ResolvedComponentLine> = Vec::new();
+        let mut mat_sum = 0.0;
+        let mut lab_sum = 0.0;
+
+        for comp in &recipe.components {
+            let (ref_name, ref_unit, ref_mat, ref_lab, src_cur) =
+                if formulas.assemblies.contains_key(&comp.item_ref) {
+                    let sub = resolve_one(
+                        &comp.item_ref,
+                        catalog,
+                        formulas,
+                        target_cur,
+                        resolved_map,
+                        visiting,
+                    )?;
+                    (
+                        sub.description,
+                        sub.unit,
+                        sub.material_cost,
+                        sub.labor_cost,
+                        sub.target_currency,
+                    )
+                } else if let Some(it) = catalog.items.get(&comp.item_ref) {
+                    let sc = it
+                        .currency
+                        .as_deref()
+                        .unwrap_or(target_cur)
+                        .trim()
+                        .to_uppercase();
+                    let sc = if sc.is_empty() {
+                        target_cur.to_string()
+                    } else {
+                        sc
+                    };
+                    (it.name.clone(), it.unit.clone(), it.material_cost, it.labor_cost, sc)
+                } else {
+                    visiting.remove(code);
+                    return Err(format!(
+                        "Assembly '{}' references unknown price/assembly item '{}'.",
+                        code, comp.item_ref
+                    ));
+                };
+
+            let fx = if src_cur != target_cur {
+                get_fx_rate(&src_cur, target_cur, &formulas.exchange_rates)?
+            } else {
+                1.0
+            };
+            let eff_qty = comp.qty_per_unit * (1.0 + comp.waste_pct.max(0.0) / 100.0);
+            let c_mat_rate = ref_mat * fx;
+            let c_lab_rate = ref_lab * fx;
+            let c_mat_cost = eff_qty * c_mat_rate;
+            let c_lab_cost = eff_qty * c_lab_rate;
+            mat_sum += c_mat_cost;
+            lab_sum += c_lab_cost;
+
+            comp_lines.push(ResolvedComponentLine {
+                item_ref: comp.item_ref.clone(),
+                name: ref_name,
+                unit: ref_unit,
+                qty_per_unit: comp.qty_per_unit,
+                waste_pct: comp.waste_pct,
+                effective_qty: eff_qty,
+                source_currency: src_cur,
+                fx_rate: fx,
+                mat_rate: c_mat_rate,
+                mat_cost: c_mat_cost,
+                lab_rate: c_lab_rate,
+                lab_cost: c_lab_cost,
+                note: comp.note.clone(),
+            });
+        }
+
+        let final_mat = recipe.material_cost.unwrap_or(mat_sum);
+        let final_lab = recipe.labor_cost.unwrap_or(lab_sum);
+        let existing_item = catalog.items.get(code).cloned();
+        let desc = recipe
+            .description
+            .clone()
+            .or_else(|| existing_item.as_ref().map(|e| e.name.clone()))
+            .unwrap_or_else(|| code.to_string());
+        let standards = existing_item.and_then(|e| e.standards);
+
+        catalog.items.insert(
+            code.to_string(),
+            crate::cost::PriceItem {
+                name: desc.clone(),
+                unit: recipe.unit.clone(),
+                material_cost: final_mat,
+                labor_cost: final_lab,
+                currency: Some(target_cur.to_string()),
+                standards,
+            },
+        );
+
+        let rec = ResolvedAssembly {
+            code: code.to_string(),
+            description: desc,
+            unit: recipe.unit.clone(),
+            target_currency: target_cur.to_string(),
+            material_cost: final_mat,
+            labor_cost: final_lab,
+            total_unit_cost: final_mat + final_lab,
+            components: comp_lines,
+        };
+        visiting.remove(code);
+        resolved_map.insert(code.to_string(), rec.clone());
+        Ok(rec)
+    }
+
+    let mut resolved_map: HashMap<String, ResolvedAssembly> = HashMap::new();
+    let mut visiting: BTreeSet<String> = BTreeSet::new();
+    let mut ordered: Vec<ResolvedAssembly> = Vec::new();
+    for code in formulas.assemblies.keys() {
+        ordered.push(resolve_one(
+            code,
+            catalog,
+            formulas,
+            &target_cur,
+            &mut resolved_map,
+            &mut visiting,
+        )?);
+    }
+    Ok(ordered)
+}
+
+#[cfg(feature = "native")]
+pub fn load_formulas<P: AsRef<Path>>(path: Option<P>) -> Result<FormulasConfig, String> {
+    let Some(path) = path else {
+        return Ok(FormulasConfig::default());
+    };
+    let path = path.as_ref();
+    let content = fs::read_to_string(path)
+        .map_err(|e| format!("Failed to read formulas file '{}': {}", path.display(), e))?;
+    if path.extension().and_then(|s| s.to_str()) == Some("json") {
+        serde_json::from_str(&content)
+            .map_err(|e| format!("Invalid JSON in formulas file '{}': {}", path.display(), e))
+    } else {
+        serde_yaml::from_str(&content)
+            .map_err(|e| format!("Invalid YAML in formulas file '{}': {}", path.display(), e))
+    }
+}
+
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct QtoItem {
     pub tag: String,

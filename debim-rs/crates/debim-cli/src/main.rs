@@ -80,8 +80,16 @@ fn main() {
         Commands::Qto { manifest, format, formulas } => {
             commands::execute_qto(&manifest, &format, formulas.as_deref())
         }
-        Commands::Boq { manifest, prices, factor_f, output, format } => {
-            commands::execute_boq(&manifest, prices.as_deref(), factor_f, output.as_deref(), &format)
+        Commands::Boq { manifest, prices, formulas, specs, factor_f, output, format } => {
+            commands::execute_boq(
+                &manifest,
+                prices.as_deref(),
+                formulas.as_deref(),
+                specs.as_deref(),
+                factor_f,
+                output.as_deref(),
+                &format,
+            )
         }
         Commands::Compile { manifest, output, backend, strict } => {
             commands::execute_compile(&manifest, &output, &backend, strict)

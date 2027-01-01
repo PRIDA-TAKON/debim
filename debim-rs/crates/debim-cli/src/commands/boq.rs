@@ -1,5 +1,9 @@
 use colored::Colorize;
-use debim_core::{calculate_qto, generate_boq, export_boq_csv, load_manifest, load_price_catalog, resolve_manifest};
+use debim_core::{
+    calculate_qto, compile_spec_yaml_auto, export_boq_csv, generate_boq,
+    generate_final_boq_from_models, load_formulas, load_manifest, load_price_catalog,
+    resolve_manifest, write_final_boq_outputs,
+};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
@@ -7,6 +11,8 @@ use std::time::Instant;
 pub fn execute_boq(
     manifest_path: &Path,
     prices_path: Option<&Path>,
+    formulas_path: Option<&Path>,
+    specs_path: Option<&Path>,
     factor_f: Option<f64>,
     output_path: Option<&Path>,
     format: &str,
@@ -19,6 +25,109 @@ pub fn execute_boq(
 
     let manifest = load_manifest(manifest_path).map_err(|e| format!("Failed to parse manifest: {}", e))?;
     let resolved = resolve_manifest(&manifest);
+
+    // Final BOQ mode when --formulas, --specs, or a directory output is given
+    let out_is_dir = output_path
+        .map(|p| p.extension().is_none() || p.is_dir())
+        .unwrap_or(false);
+    let use_final_mode = formulas_path.is_some() || specs_path.is_some() || (prices_path.is_some() && out_is_dir);
+
+    if use_final_mode {
+        let p_path = prices_path.ok_or_else(|| "Final BOQ mode requires -p/--prices <prices.yaml>".to_string())?;
+        let mut catalog = load_price_catalog(p_path)?;
+        let formulas = load_formulas(formulas_path)?;
+        let result = generate_final_boq_from_models(&manifest, &resolved, &mut catalog, &formulas, factor_f)?;
+        let elapsed = t0.elapsed();
+
+        if format.eq_ignore_ascii_case("json") {
+            let json = serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?;
+            if let Some(out_p) = output_path {
+                if out_is_dir {
+                    fs::create_dir_all(out_p).map_err(|e| e.to_string())?;
+                    fs::write(out_p.join("boq_final.json"), &json).map_err(|e| e.to_string())?;
+                } else {
+                    fs::write(out_p, &json).map_err(|e| e.to_string())?;
+                }
+            } else {
+                println!("{}", json);
+            }
+            return Ok(());
+        }
+
+        if let Some(out_dir) = output_path {
+            let mut written = write_final_boq_outputs(
+                out_dir,
+                &manifest,
+                &result,
+                &formulas,
+                formulas_path,
+                Some(p_path),
+                specs_path,
+            )?;
+            if let Some(s_path) = specs_path {
+                if s_path.exists() {
+                    let s_content = fs::read_to_string(s_path)
+                        .map_err(|e| format!("Failed to read specs file '{}': {}", s_path.display(), e))?;
+                    let title = format!("Material Specifications — {}", manifest.project.name);
+                    let spec_md = compile_spec_yaml_auto(&manifest, &resolved, &s_content, &title)?;
+                    let spec_out = out_dir.join("specifications.md");
+                    fs::write(&spec_out, spec_md)
+                        .map_err(|e| format!("Failed to write '{}': {}", spec_out.display(), e))?;
+                    written.push(spec_out);
+                }
+            }
+            println!(
+                "{} Final BOQ compiled in {} ({}/{} elements accounted)",
+                "✓".green().bold(),
+                format!("{:.2?}", elapsed).bold().green(),
+                result.meta.accounted_elements,
+                result.meta.total_qto_elements
+            );
+            println!(
+                "  • Direct Cost : {:.2} {} (Material {:.2} + Labor {:.2})",
+                result.direct_cost, result.currency, result.subtotal_material, result.subtotal_labor
+            );
+            if result.indirects.mode == "markups" {
+                println!(
+                    "  • Indirects   : Markups {:.2} + {} ({:.2}%) {:.2} (eff. x{:.4})",
+                    result.indirects.total_indirects,
+                    result.indirects.tax_label,
+                    result.indirects.tax_pct,
+                    result.indirects.tax_amount,
+                    result.factor_f
+                );
+            } else {
+                println!("  • Factor F    : {:.4}", result.factor_f);
+            }
+            println!("  • Grand Total : {:.2} {}", result.grand_total, result.currency);
+            for f in written {
+                println!("  • Wrote {}", f.display().to_string().cyan());
+            }
+            return Ok(());
+        }
+
+        println!("{}", "=========================================================================================".dimmed());
+        println!("{} FINAL BILL OF QUANTITIES : {}", "💰".yellow().bold(), result.project_name.bold().cyan());
+        println!("{}", "=========================================================================================".dimmed());
+        println!(
+            "  • Coverage    : {}/{} elements (unmatched: {})",
+            result.meta.accounted_elements,
+            result.meta.total_qto_elements,
+            result.meta.unmatched_tags.len()
+        );
+        println!("  • Direct Cost : {:>18.2} {}", result.direct_cost, result.currency);
+        if result.indirects.mode == "markups" {
+            println!("  • Markups     : {:>18.2} {}", result.indirects.total_indirects, result.currency);
+            println!("  • {} ({:.2}%): {:>14.2} {}", result.indirects.tax_label, result.indirects.tax_pct, result.indirects.tax_amount, result.currency);
+        } else {
+            println!("  • Factor F    : {:>18.4}", result.factor_f);
+        }
+        println!("  • GRAND TOTAL : {:>18} {}", format!("{:.2}", result.grand_total).bold().green(), result.currency.bold());
+        println!("Calculated in {} (Rust Micro-Core)", format!("{:.2?}", elapsed).bold().green());
+        return Ok(());
+    }
+
+    // Legacy summary BOQ mode
     let qto = calculate_qto(&resolved);
 
     let catalog_opt = if let Some(p_path) = prices_path {

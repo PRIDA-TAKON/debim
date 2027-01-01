@@ -1,12 +1,14 @@
 use debim_core::{
     calculate_qto, calculate_qto_with_formulas, compile_alignment_yaml_to_ifc4x3,
-    compile_spec_markdown, compile_to_native_ifc4, diff_manifests, evaluate_alignment_station,
-    export_qto_csv, format_diff_markdown, generate_boq, generate_framing_yaml,
-    generate_walls_from_spaces_yaml, ifc_import::csg_tess, import_ifc_file, parse_dxf_file,
-    parse_dxf_str, physics_check_yaml, resolve_manifest, run_calc, run_full_audit,
+    compile_spec_markdown, compile_spec_yaml_auto, compile_to_native_ifc4, diff_manifests,
+    evaluate_alignment_station, export_final_boq_csv, export_final_boq_md, export_qto_csv,
+    export_unit_rates_md, format_diff_markdown, generate_boq, generate_final_boq_from_models,
+    generate_framing_yaml, generate_walls_from_spaces_yaml, ifc_import::csg_tess, import_ifc_file,
+    parse_dxf_file, parse_dxf_str, physics_check_yaml, resolve_manifest, run_calc, run_full_audit,
     run_full_audit_with_rules, to_json_ir_string, validate_manifest_with_options,
-    validate_yaml_str, AlignmentSpec, CalcConfig, ComplianceRules, FrameOptions, ImportOptions,
-    PhysicsOptions, PriceCatalog, ProjectManifest, QtoFormulas, SpaceToWallsOptions, SpecMap,
+    validate_yaml_str, AlignmentSpec, CalcConfig, ComplianceRules, FormulasConfig, FrameOptions,
+    ImportOptions, PhysicsOptions, PriceCatalog, ProjectManifest, QtoFormulas, SpaceToWallsOptions,
+    SpecMap,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -180,9 +182,78 @@ fn calc_yaml(yaml_str: &str, config_yaml: &str) -> PyResult<String> {
 fn spec_compile_yaml(yaml_str: &str, spec_map_yaml: &str) -> PyResult<String> {
     let manifest = parse_manifest_str(yaml_str)?;
     let resolved = resolve_manifest(&manifest);
-    let spec_map: SpecMap = serde_yaml::from_str(spec_map_yaml)
-        .map_err(|e| PyValueError::new_err(format!("Invalid spec_map YAML: {}", e)))?;
-    Ok(compile_spec_markdown(&manifest, &resolved, &spec_map))
+    let title = format!("Material Specifications — {}", manifest.project.name);
+    compile_spec_yaml_auto(&manifest, &resolved, spec_map_yaml, &title).map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+#[pyo3(signature = (yaml_str, prices_yaml, formulas_yaml=None, specs_yaml=None, factor_f=None, formulas_name=None, prices_name=None, specs_name=None))]
+fn final_boq_yaml(
+    yaml_str: &str,
+    prices_yaml: &str,
+    formulas_yaml: Option<&str>,
+    specs_yaml: Option<&str>,
+    factor_f: Option<f64>,
+    formulas_name: Option<&str>,
+    prices_name: Option<&str>,
+    specs_name: Option<&str>,
+) -> PyResult<String> {
+    let manifest = parse_manifest_str(yaml_str)?;
+    let resolved = resolve_manifest(&manifest);
+    let mut catalog: PriceCatalog = serde_yaml::from_str(prices_yaml)
+        .map_err(|e| PyValueError::new_err(format!("Invalid prices YAML: {}", e)))?;
+    let formulas: FormulasConfig = if let Some(f_str) = formulas_yaml {
+        serde_yaml::from_str(f_str)
+            .map_err(|e| PyValueError::new_err(format!("Invalid formulas YAML: {}", e)))?
+    } else {
+        FormulasConfig::default()
+    };
+    let result = generate_final_boq_from_models(&manifest, &resolved, &mut catalog, &formulas, factor_f)
+        .map_err(PyValueError::new_err)?;
+    let csv = export_final_boq_csv(
+        &result.in_scope_rows,
+        &result.out_of_scope_rows,
+        result.factor_f,
+        Some(&result.indirects),
+    );
+    let md = export_final_boq_md(
+        &manifest,
+        &result.in_scope_rows,
+        &result.out_of_scope_rows,
+        &result.meta,
+        &formulas,
+        result.factor_f,
+        formulas_name,
+        prices_name,
+        specs_name,
+        &result.currency,
+        Some(&result.indirects),
+    );
+    let unit_rates_md = if !result.resolved_assemblies.is_empty() {
+        Some(export_unit_rates_md(
+            &manifest,
+            &result.resolved_assemblies,
+            &formulas.exchange_rates,
+            &result.currency,
+        ))
+    } else {
+        None
+    };
+    let specifications_md = if let Some(s_str) = specs_yaml {
+        let title = format!("Material Specifications — {}", manifest.project.name);
+        Some(compile_spec_yaml_auto(&manifest, &resolved, s_str, &title).map_err(PyValueError::new_err)?)
+    } else {
+        None
+    };
+    let payload = serde_json::json!({
+        "result": result,
+        "boq_final_csv": csv,
+        "boq_final_md": md,
+        "unit_rates_md": unit_rates_md,
+        "specifications_md": specifications_md,
+    });
+    serde_json::to_string(&payload)
+        .map_err(|e| PyValueError::new_err(format!("JSON serialization error: {}", e)))
 }
 
 #[pyfunction]
@@ -375,6 +446,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(qto_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(qto_csv_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(boq_yaml, m)?)?;
+    m.add_function(wrap_pyfunction!(final_boq_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(audit_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(physics_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(space_to_walls_yaml, m)?)?;

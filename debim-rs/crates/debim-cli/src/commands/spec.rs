@@ -1,5 +1,5 @@
 use colored::Colorize;
-use debim_core::{compile_spec_markdown, load_manifest, load_spec_map, resolve_manifest};
+use debim_core::{compile_spec_yaml_auto, load_manifest, resolve_manifest};
 use std::fs;
 use std::path::Path;
 
@@ -18,8 +18,10 @@ pub fn execute_spec_compile(
     let manifest =
         load_manifest(manifest_path).map_err(|e| format!("Failed to parse manifest: {}", e))?;
     let resolved = resolve_manifest(&manifest);
-    let spec_map = load_spec_map(map_path)?;
-    let md = compile_spec_markdown(&manifest, &resolved, &spec_map);
+    let spec_yaml = fs::read_to_string(map_path)
+        .map_err(|e| format!("Failed to read spec file '{}': {}", map_path.display(), e))?;
+    let title = format!("Material Specifications — {}", manifest.project.name);
+    let md = compile_spec_yaml_auto(&manifest, &resolved, &spec_yaml, &title)?;
 
     if let Some(out) = output_path {
         if let Some(parent) = out.parent() {
