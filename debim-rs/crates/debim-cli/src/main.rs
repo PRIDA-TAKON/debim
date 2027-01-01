@@ -141,6 +141,30 @@ fn main() {
             args::SpecCommands::Compile { manifest, map, output } => {
                 commands::execute_spec_compile(&manifest, &map, output.as_deref())
             }
+            args::SpecCommands::Audit { manifest, map, format } => {
+                commands::execute_spec_audit(&manifest, &map, &format)
+            }
+            args::SpecCommands::List { map, format } => {
+                commands::execute_spec_list(&map, &format)
+            }
+        },
+        Commands::Cost { subcmd } => match subcmd {
+            args::CostCommands::Template { manifest, output, currency, format } => {
+                commands::execute_cost_template(&manifest, output.as_deref(), &currency, &format)
+            }
+        },
+        Commands::Ingest { input, output, name, format } => {
+            commands::execute_ingest(&input, output.as_deref(), name.as_deref(), &format)
+        }
+        Commands::Ci { subcmd } => match subcmd {
+            args::CiCommands::Report { base, head, prices, output, format } => {
+                commands::execute_ci_report(&base, &head, prices.as_deref(), output.as_deref(), &format)
+            }
+        },
+        Commands::Schedule { subcmd } => match subcmd {
+            args::ScheduleCommands::Solve { input, output, format } => {
+                commands::execute_schedule_solve(&input, output.as_deref(), &format)
+            }
         },
         Commands::View { manifest, output, template } => {
             commands::execute_view(&manifest, &output, template.as_deref())
@@ -149,6 +173,15 @@ fn main() {
             commands::execute_import(&input, &output, &engine, strict_geometry)
         }
         Commands::Ir { manifest, output, pretty } => commands::execute_ir(&manifest, output.as_deref(), pretty),
+        Commands::Summary { manifest, prices, format } => {
+            commands::execute_summary(&manifest, prices.as_deref(), &format)
+        }
+        Commands::Split { manifest, output_dir, by, backup, dry_run } => {
+            commands::execute_split(&manifest, output_dir.as_deref(), &by, backup, dry_run)
+        }
+        Commands::Bundle { manifest, output } => {
+            commands::execute_bundle(&manifest, output.as_deref())
+        }
         Commands::Ext { subcmd } => commands::execute_ext(subcmd),
         Commands::External(args) => {
             if args.is_empty() {

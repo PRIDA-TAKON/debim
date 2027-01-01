@@ -415,6 +415,93 @@ pub enum Commands {
         strict_geometry: bool,
     },
 
+    /// Prints a high-level project summary (grid footprint, storeys, IFC counts, QTO, optional budget)
+    #[command(alias = "info")]
+    Summary {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Optional price catalog (YAML/JSON) to include estimated budget
+        #[arg(short = 'p', long = "prices")]
+        prices: Option<PathBuf>,
+
+        /// Output format: text or json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+    },
+
+    /// Splits a monolithic .debim manifest into modular files under models/
+    Split {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output directory (defaults to manifest's parent directory)
+        #[arg(short = 'o', long = "output-dir")]
+        output_dir: Option<PathBuf>,
+
+        /// Grouping strategy: storey or class
+        #[arg(long = "by", default_value = "storey")]
+        by: String,
+
+        /// Create a .bak backup before overwriting the root manifest
+        #[arg(long = "backup", default_value_t = false)]
+        backup: bool,
+
+        /// Preview split modules without writing files
+        #[arg(long = "dry-run", default_value_t = false)]
+        dry_run: bool,
+    },
+
+    /// Bundles a modular .debim manifest (with includes) into a single self-contained YAML file
+    Bundle {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output YAML file path (prints to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+    },
+
+    /// Price catalog utilities (e.g. generate project-scoped prices.template.yaml)
+    Cost {
+        #[command(subcommand)]
+        subcmd: CostCommands,
+    },
+
+    /// Ingests an ASCII DXF drawing into a starter .debim manifest with extracted grids (pure Rust, zero ezdxf)
+    Ingest {
+        /// Path to the input ASCII .dxf file
+        #[arg(short = 'i', long = "input")]
+        input: PathBuf,
+
+        /// Output .debim / YAML file path (prints to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+
+        /// Optional project name override
+        #[arg(long = "name")]
+        name: Option<String>,
+
+        /// Output format: yaml or json
+        #[arg(short = 'f', long = "format", default_value = "yaml")]
+        format: String,
+    },
+
+    /// GitHub Actions & PR compliance/cost diff reporting
+    Ci {
+        #[command(subcommand)]
+        subcmd: CiCommands,
+    },
+
+    /// 4D BIM scheduling, CPM crashing, milestones, and S-Curve calculation (pure Rust, zero numpy/scipy)
+    Schedule {
+        #[command(subcommand)]
+        subcmd: ScheduleCommands,
+    },
+
     /// Manages debim community extensions and plugins
     Ext {
         #[command(subcommand)]
@@ -424,6 +511,72 @@ pub enum Commands {
     /// External subcommand fallback: dispatches to debim-<name> extension
     #[command(external_subcommand)]
     External(Vec<String>),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum CiCommands {
+    /// Generates a PR compliance and QTO/Cost diff report (Markdown or JSON)
+    Report {
+        /// Base branch manifest path
+        #[arg(long = "base")]
+        base: PathBuf,
+
+        /// Head / PR branch manifest path
+        #[arg(long = "head")]
+        head: PathBuf,
+
+        /// Optional price catalog (YAML/JSON)
+        #[arg(short = 'p', long = "prices")]
+        prices: Option<PathBuf>,
+
+        /// Optional output file path (prints to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+
+        /// Output format: markdown or json
+        #[arg(short = 'f', long = "format", default_value = "markdown")]
+        format: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ScheduleCommands {
+    /// Solves CPM time-cost crashing, evaluates milestones, and computes S-curves
+    Solve {
+        /// Path to schedule.yaml / schedule.json
+        #[arg(short = 'i', long = "input", default_value = "schedule.yaml")]
+        input: PathBuf,
+
+        /// Optional output JSON file path
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+
+        /// Output format: text or json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum CostCommands {
+    /// Generates a project-scoped price catalog template with only active BOQ items
+    Template {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Output template file path (prints to stdout if omitted)
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+
+        /// Currency code (default THB)
+        #[arg(long = "currency", default_value = "THB")]
+        currency: String,
+
+        /// Output format: yaml or json
+        #[arg(short = 'f', long = "format", default_value = "yaml")]
+        format: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -441,6 +594,32 @@ pub enum SpecCommands {
         /// Output Markdown file path (prints to stdout if omitted)
         #[arg(short = 'o', long = "output")]
         output: Option<PathBuf>,
+    },
+
+    /// Audits manifest materials and classes against spec_map.yaml / specs.yaml
+    Audit {
+        /// Path to the project manifest
+        #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
+        manifest: PathBuf,
+
+        /// Path to spec_map.yaml or specs.yaml
+        #[arg(long = "map", default_value = "spec_map.yaml")]
+        map: PathBuf,
+
+        /// Output format: text or json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
+    },
+
+    /// Lists all specification entries defined in spec_map.yaml / specs.yaml
+    List {
+        /// Path to spec_map.yaml or specs.yaml
+        #[arg(long = "map", default_value = "spec_map.yaml")]
+        map: PathBuf,
+
+        /// Output format: text or json
+        #[arg(short = 'f', long = "format", default_value = "text")]
+        format: String,
     },
 }
 

@@ -24,3 +24,10 @@ thiserror = "1.0"
 walkdir = "2.5"
 which = "6.0"
 colored = "2.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
