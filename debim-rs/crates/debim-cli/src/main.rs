@@ -13,6 +13,7 @@ fn main() {
     let result = match cli.command {
         Commands::Init { dir, template, force } => commands::execute_init(&dir, &template, force),
         Commands::Schema { format } => commands::execute_schema(&format),
+        Commands::Guide { topic } => commands::execute_guide(topic.as_deref()),
         Commands::Validate { manifest, format, strict } => {
             commands::execute_validate(&manifest, &format, strict)
         }

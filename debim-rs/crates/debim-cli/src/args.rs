@@ -37,6 +37,12 @@ pub enum Commands {
         format: String,
     },
 
+    /// Prints authoring guides for YAML templates (rules, prices, formulas, calc, spec, extras, all)
+    Guide {
+        /// Guide topic: rules, prices, formulas, calc, spec, extras, or all (omit to list topics)
+        topic: Option<String>,
+    },
+
     /// Validates a .debim or project.yaml manifest for structural and schema integrity
     Validate {
         /// Path to the project manifest (e.g. project.yaml or house.debim)

@@ -67,6 +67,9 @@ Install optional Python extras only for:
 - `debim[scan]` (`numpy`, `scipy`, `plyfile`) — point-cloud / 3D scan processing
 - `debim[civil]` (`numpy`, `shapely`, `scipy`, `pyproj`) — civil/GIS coordinate transforms
 - `5-Layer Python Audit` (`debim audit` without `-r` on Python CLI) — adds Furniture SAT, MEP slope/vent/DB checks, pipe-vs-footing clash, and `--fix` proposals
+
+## Template Authoring Guides
+Run `debim guide` to list topics, or `debim guide <rules|prices|formulas|calc|spec|extras|all>`.
 "#;
 
 pub fn execute_schema(format: &str) -> Result<(), String> {

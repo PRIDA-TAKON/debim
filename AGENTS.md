@@ -166,6 +166,7 @@ The CLI tool exposes the binary command `debim`:
 | `debim init <dir>` | Scaffold a new project workspace |
 | `debim space-to-walls -m <file> [-o out.debim] [--auto-doors] [--with-stairs]` | Generate deduplicated exterior/interior `IfcWall`, `IfcDoor` (from `must_connect`), and optional `IfcStair` from settled `IfcSpace` boxes (no `grids` required) |
 | `debim schema [--compact] [-o schema.json]` | Print compact zero-shot AI `.debim` spec or export JSON Schema |
+| `debim guide [rules\|prices\|formulas\|calc\|spec\|extras\|all]` | Print authoring guides for YAML templates and optional Python extras (Zero-Python) |
 | `debim validate -m <file> [--bsdd \| --no-bsdd] [--strict-psets]` | Validate manifest schema, grid topology, and bSDD Psets |
 | `debim physics -m <file> [--format text\|json] [--tol 0.005] [--ground-z <m>] [--anchors <sel>] [--allow-lateral \| --no-allow-lateral]` | 3D load-path & floating/unsupported element check (`E501`, `W501`, `W502`) |
 | `debim audit -m <file> [-r <template\|yaml>] [--list-rules] [-f text\|json] [--physics]` | Swappable building-code & zoning audit (FAR/BCR/OSR, setbacks, envelope, spaces, stairs, doors, ventilation, bath drop, clashes). Built-in templates: `th_mr55_full`, `bma_ordinance_2544`, `bkk_zone_y3`, `bkk_zone_y5`, `bkk_zone_p3`, `bkk_zone_k1` *(sample templates — verify against official regulations)*. Without `-r` on Python CLI, runs 5-Layer Audit Matrix + optional `--physics`. |
