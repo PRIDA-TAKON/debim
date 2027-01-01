@@ -1,0 +1,128 @@
+# รายการประกอบแบบบริษัท B (ภาษาไทย) — ใช้สาธิตการสลับไฟล์สเปกกับ project.debim เดียวกัน
+
+specifications:
+  - id: CONC_STR_240
+    name: "คอนกรีตผสมเสร็จโครงสร้าง 240 ksc (มอก. 213-2560)"
+    masterformat: "03 30 00 - Cast-in-Place Concrete"
+    standards: { tis: "มอก. 213-2560" }
+    general_properties:
+      - "กำลังอัดประลัยทรงกระบอกไม่น้อยกว่า 240 ksc ที่อายุ 28 วัน (Slump 100 ± 25 มม.)"
+    application_system:
+      - "เทต่อเนื่อง จี้คอนกรีตให้แน่น และบ่มชุ่มชื้นอย่างน้อย 7 วัน"
+  - id: CONC_PILE
+    name: "เสาเข็มคอนกรีตอัดแรงรูปหกเหลี่ยม 0.20 ม. ยาว 6.00 ม."
+    masterformat: "03 41 00 - Precast Structural Concrete"
+    standards: { tis: "มอก. 396-2549" }
+    general_properties:
+      - "คอนกรีตเสาเข็มกำลังอัดไม่น้อยกว่า 350 ksc พร้อมสกัดหัวเสาเข็มเชื่อมฐานราก"
+  - id: WALL_EXT_BRICK
+    name: "ผนังก่ออิฐภายนอก หนา 15 ซม. ฉาบปูนเรียบ 2 ด้าน"
+    masterformat: "04 22 00 - Concrete Unit Masonry"
+    standards: { tis: "มอก. 77-2545 / มอก. 1505-2541" }
+  - id: WALL_INT_BLOCK
+    name: "ผนังก่ออิฐมวลเบาภายใน หนา 10 ซม. ฉาบปูนเรียบ 2 ด้าน"
+    masterformat: "04 22 00 - Concrete Unit Masonry"
+    standards: { tis: "มอก. 1505-2541" }
+  - id: STEEL_SS400
+    name: "เหล็กรูปพรรณโครงสร้าง SS400 ทาสีกันสนิม"
+    masterformat: "05 12 00 - Structural Steel Framing"
+    standards: { tis: "มอก. 1227-2558" }
+  - id: STAINLESS_STEEL
+    name: "ราวกันตกสแตนเลส เกรด 304"
+    masterformat: "05 52 13 - Pipe and Tube Railings"
+    standards: { tis: "SUS 304" }
+  - id: PLYWOOD_MARINE
+    name: "ไม้อัดกันชื้น หนา 18 มม."
+    masterformat: "06 16 00 - Sheathing"
+  - id: WOOD_PAINTED_SIDING
+    name: "ไม้ฝาตีแนวนอนหน้าจั่วทาสี"
+    masterformat: "06 42 00 - Wood Paneling"
+  - id: WOOD_POLE
+    name: "เสาไฟฟ้าไม้กลมอาบน้ำยา Ø0.20 ม."
+    masterformat: "06 13 00 - Heavy Timber Construction"
+  - id: ROOF_TILE
+    name: "กระเบื้องหลังคาคอนกรีต (CPAC Monier)"
+    masterformat: "07 32 16 - Concrete Roof Tiles"
+    standards: { tis: "มอก. 535-2556" }
+  - id: WOOD_DOOR
+    name: "ประตูไม้สำเร็จรูปพร้อมวงกบและอุปกรณ์"
+    masterformat: "08 14 00 - Wood Doors"
+  - id: ALUM_GLASS
+    name: "ประตู-หน้าต่างอลูมิเนียมกระจกใส 6 มม."
+    masterformat: "08 51 13 - Aluminum Windows"
+  - id: MIRROR_GLASS
+    name: "กระจกเงาเจียรริม หนา 6 มม."
+    masterformat: "08 83 00 - Mirrors"
+  - id: FLOOR_FINISH
+    name: "งานเทปูนทรายปรับระดับพื้นหนา 5 ซม."
+    masterformat: "09 05 61 - Common Work Results for Flooring"
+  - id: GRANITO_TILE_60X60
+    name: "กระเบื้องแกรนิตโต้พื้น 60x60 ซม."
+    masterformat: "09 30 13 - Ceramic Tiling"
+  - id: GRANITO_TILE_30X60
+    name: "กระเบื้องแกรนิตโต้ผนัง 30x60 ซม."
+    masterformat: "09 30 13 - Ceramic Tiling"
+  - id: GYPSUM_CEILING_9MM
+    name: "ฝ้าเพดานยิปซั่มบอร์ด 9 มม. โครงเหล็กชุบสังกะสี"
+    masterformat: "09 29 00 - Gypsum Board"
+  - id: GYPSUM_CEILING_9MM_MR
+    name: "ฝ้าเพดานยิปซั่มบอร์ดทนชื้น 9 มม."
+    masterformat: "09 29 00 - Gypsum Board"
+  - id: WPC_CEILING_SLAT
+    name: "ฝ้าระแนงไม้เทียม WPC สำเร็จรูป"
+    masterformat: "09 54 26 - Suspended Wood Ceilings"
+  - id: PVC_PIPE
+    name: "ท่อ PVC แข็ง ชั้น 13.5/8.5"
+    masterformat: "22 11 16 - Domestic Water Piping"
+  - id: CONCRETE_PIPE
+    name: "ท่อระบายน้ำ คสล. พร้อมบ่อพัก"
+    masterformat: "33 41 00 - Subdrainage"
+  - id: CERAMIC_SANITARY
+    name: "สุขภัณฑ์เซรามิกเคลือบขาว"
+    masterformat: "22 41 00 - Residential Plumbing Fixtures"
+  - id: CHROME_BRASS
+    name: "ก๊อกน้ำ ฝักบัว สายฉีดชำระชุบโครเมียม"
+    masterformat: "22 41 00 - Residential Plumbing Fixtures"
+  - id: BRASS_BRONZE
+    name: "วาล์วทองเหลือง มิเตอร์น้ำ และปั๊มน้ำอัตโนมัติ"
+    masterformat: "22 11 23 - Domestic Water Pumps & Valves"
+  - id: STAINLESS_SINK
+    name: "ซิงค์ล้างจานสแตนเลส 1 หลุม 1 ที่พักจาน"
+    masterformat: "22 41 16 - Commercial/Residential Sinks"
+  - id: PE_WATER_TANK
+    name: "ถังเก็บน้ำ PE 1,500 ล. และถังบำบัด 1,600 ล."
+    masterformat: "22 12 16 - Facility Potable-Water Storage Tanks"
+  - id: HVAC_UNIT
+    name: "เครื่องปรับอากาศแยกส่วน Inverter และพัดลมดูดอากาศ"
+    masterformat: "23 81 26 - Split-System Air-Conditioners"
+  - id: COPPER_PIPE
+    name: "ท่อทองแดงส่งน้ำยาแอร์หุ้มฉนวน"
+    masterformat: "23 23 00 - Refrigerant Piping"
+  - id: CONDUIT_PVC
+    name: "ท่อร้อยสายไฟ uPVC ชั้น 8.5"
+    masterformat: "26 05 33 - Raceway and Boxes for Electrical Systems"
+  - id: LED_DOWNLIGHT
+    name: "โคมไฟดาวน์ไลท์ LED ฝังฝ้าเพดาน"
+    masterformat: "26 51 19 - LED Interior Lighting"
+  - id: PLASTIC_PVC
+    name: "สวิตช์ เต้ารับมีกราวด์ และตู้ควบคุมไฟฟ้า"
+    masterformat: "26 27 26 - Wiring Devices"
+  - id: ELEC_CABLE_TBD
+    name: "มิเตอร์ไฟฟ้าและสายเมนเข้าอาคาร [needs_review]"
+    masterformat: "26 05 19 - Low-Voltage Electrical Power Conductors and Cables"
+    needs_review: true
+  - id: WOOD_FURNITURE
+    name: "เฟอร์นิเจอร์ไม้ลอยตัว (นอกเหนือขอบเขต)"
+    masterformat: "12 50 00 - Furniture"
+  - id: UPHOLSTERY_FABRIC
+    name: "เฟอร์นิเจอร์บุผ้า (นอกเหนือขอบเขต)"
+    masterformat: "12 52 00 - Seating & Bedding"
+  - id: KITCHEN_COUNTER_MAT
+    name: "เคาน์เตอร์ครัวรูปตัวแอล (นอกเหนือขอบเขต)"
+    masterformat: "12 35 30 - Residential Casework"
+  - id: GROUND_SOIL
+    name: "แผ่นระดับดินเดิม +0.00 ม. (นอกเหนือขอบเขต)"
+    masterformat: "31 20 00 - Earth Moving"
+  - id: CONCRETE_ROAD
+    name: "ถนนคอนกรีตสาธารณะหน้าบ้าน (นอกเหนือขอบเขต)"
+    masterformat: "32 13 13 - Concrete Paving"

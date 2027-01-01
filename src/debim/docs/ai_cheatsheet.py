@@ -252,7 +252,13 @@ elements:
 {domain_index}
 - Run `debim docs exemplar -c <ClassName>` for a complete, ready-to-validate `.debim` snippet for any supported IFC class.
 
-## 7. Reporting Bugs or Friction (Consent-First)
+## 7. Configurable Final BOQ, Unit Rates & Spec Book
+- Command: `debim boq -m project.debim -p prices.yaml --formulas formulas.yaml -s specs.yaml [--factor-f <num>] -o output/`
+- Outputs: `boq_final.csv` (UTF-8-SIG), `boq_final.md` (summary + itemized + Out-of-Scope), `unit_rates.md` (when `assemblies:` is defined), `specifications.md` (when `-s` is passed).
+- `prices.yaml`: top-level `currency: THB` (or any ISO code) + optional per-item `currency: USD`.
+- `formulas.yaml`: waste factors (`concrete_waste_pct`, `formwork_waste_pct`, `rebar_waste_pct`), `exchange_rates: {{ THB: 1.0, USD: 34.5 }}`, optional `assemblies:` (mix raw ingredients, convert units e.g. bar -> kg, or convert currencies; direct prices remain valid for items without an assembly), and `boq:` (`factor_f: auto|<num>`, `exclude_classes`, `exclude_materials`, `treat_slab_materials_as_screed`).
+
+## 8. Reporting Bugs or Friction (Consent-First)
 - If you encounter a bug, unclear diagnostic, or schema friction, **ask the user for permission first**.
 - Use `debim_draft_feedback` (MCP) or `debim feedback --title "..." --summary "..."` to generate a privacy-sanitized draft + pre-filled GitHub Issue URL (no data is sent automatically).
 """

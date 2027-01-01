@@ -1,0 +1,354 @@
+# Benchmark Price Catalog (THB) for Custom Design Residence 10m x 20m (PRJ-CUSTOM-10X20)
+# Note: Estimated Thailand market benchmark rates for end-to-end BOQ pipeline verification.
+# Users can replace these values with contractor quotes or regional catalogs and re-run.
+
+currency: THB
+items:
+  # --- 1. Substructure & Foundation ---
+  MAT-CONC-STR-240:
+    name: "Ready-Mix Structural Concrete 240 ksc (Footing/Column/Beam/Slab/Stair)"
+    unit: "m3"
+    material_cost: 2150.0
+    labor_cost: 395.0
+    standards: { masterformat: "03 30 00", uniformat: "A10/B10" }
+  MAT-FORMWORK:
+    name: "Concrete Formwork (Net of Reuse Allowance)"
+    unit: "m2"
+    material_cost: 320.0
+    labor_cost: 135.0
+    standards: { masterformat: "03 11 00", uniformat: "B10" }
+  MAT-REBAR-DB16:
+    name: "Deformed Rebar DB16 (SD40) incl. Tie Wire"
+    unit: "kg"
+    material_cost: 28.5
+    labor_cost: 4.5
+    standards: { masterformat: "03 21 00", uniformat: "B10" }
+  MAT-REBAR-DB12:
+    name: "Deformed Rebar DB12 (SD40) incl. Tie Wire"
+    unit: "kg"
+    material_cost: 28.5
+    labor_cost: 4.5
+    standards: { masterformat: "03 21 00", uniformat: "B10" }
+  MAT-REBAR-DB12_20:
+    name: "Deformed Rebar DB12/20 (SD40) incl. Tie Wire"
+    unit: "kg"
+    material_cost: 28.5
+    labor_cost: 4.5
+    standards: { masterformat: "03 21 00", uniformat: "B10" }
+  MAT-REBAR-DB10_12:
+    name: "Deformed Rebar DB10/12 (SD40) incl. Tie Wire"
+    unit: "kg"
+    material_cost: 28.5
+    labor_cost: 4.5
+    standards: { masterformat: "03 21 00", uniformat: "B10" }
+  MAT-REBAR-RB9:
+    name: "Round Rebar RB9 (SR24) incl. Tie Wire"
+    unit: "kg"
+    material_cost: 27.5
+    labor_cost: 4.5
+    standards: { masterformat: "03 21 00", uniformat: "B10" }
+  MAT-REBAR-RB6_9:
+    name: "Round Rebar RB6/9 (SR24) Stirrups & Tie Wire"
+    unit: "kg"
+    material_cost: 27.5
+    labor_cost: 4.8
+    standards: { masterformat: "03 21 00", uniformat: "B10" }
+  MAT-LEAN-CONC:
+    name: "Lean Concrete Blinding under Footings (1:3:5)"
+    unit: "m3"
+    material_cost: 1650.0
+    labor_cost: 320.0
+    standards: { masterformat: "03 30 00", uniformat: "A10" }
+  MAT-SAND-BEDDING:
+    name: "Compacted Coarse Sand Bedding under Footings & Slabs"
+    unit: "m3"
+    material_cost: 480.0
+    labor_cost: 140.0
+    standards: { masterformat: "31 23 23", uniformat: "A10" }
+  MAT-PILE-HEX20:
+    name: "Precast Hexagonal Concrete Pile 0.20m x 6.00m"
+    unit: "m"
+    material_cost: 260.0
+    labor_cost: 0.0
+    standards: { masterformat: "03 41 00", uniformat: "A10" }
+  MAT-PILE-DRIVE:
+    name: "Pile Driving / Hydraulic Pressing (incl. Rig Mobilization)"
+    unit: "ea"
+    material_cost: 0.0
+    labor_cost: 650.0
+    standards: { masterformat: "31 62 13", uniformat: "A10" }
+  MAT-PILE-CHIP:
+    name: "Pile Head Cutting, Chipping & Disposal"
+    unit: "ea"
+    material_cost: 0.0
+    labor_cost: 180.0
+    standards: { masterformat: "31 62 13", uniformat: "A10" }
+
+  # --- Structural Steel & Metal ---
+  MAT-STEEL-SS400:
+    name: "Structural Steel SS400 (Columns/Beams/Stair Rail) with Primer"
+    unit: "kg"
+    material_cost: 36.0
+    labor_cost: 18.0
+    standards: { masterformat: "05 12 00", uniformat: "B10" }
+  MAT-SS-304:
+    name: "Stainless Steel Grade 304 Round Tube Railing"
+    unit: "kg"
+    material_cost: 135.0
+    labor_cost: 45.0
+    standards: { masterformat: "05 52 13", uniformat: "C10" }
+  MAT-GATE-FRONT:
+    name: "Front Sliding Steel Gate (incl. Rollers & Track)"
+    unit: "m2"
+    material_cost: 2400.0
+    labor_cost: 650.0
+    standards: { masterformat: "32 31 13", uniformat: "G20" }
+
+  # --- Masonry & Finishes ---
+  MAT-WALL-EXT:
+    name: "Exterior Masonry Wall 15cm (incl. 2-Side Plaster, Lintels & Stiffeners)"
+    unit: "m2"
+    material_cost: 420.0
+    labor_cost: 220.0
+    standards: { masterformat: "04 22 00", uniformat: "B20" }
+  MAT-WALL-INT:
+    name: "Interior AAC Block Wall 10cm (incl. 2-Side Plaster, Lintels & Stiffeners)"
+    unit: "m2"
+    material_cost: 310.0
+    labor_cost: 190.0
+    standards: { masterformat: "04 22 00", uniformat: "C10" }
+  MAT-FLOOR-FIN:
+    name: "Cement-Sand Floor Screed Topping (5cm Avg.)"
+    unit: "m2"
+    material_cost: 145.0
+    labor_cost: 95.0
+    standards: { masterformat: "09 05 61", uniformat: "C30" }
+  MAT-TILE-GRANITO-60X60:
+    name: "Granitto Floor Tile 60x60cm (incl. Adhesive & Grout)"
+    unit: "m2"
+    material_cost: 420.0
+    labor_cost: 220.0
+    standards: { masterformat: "09 30 13", uniformat: "C30" }
+  MAT-TILE-GRANITO-30X60:
+    name: "Granitto Wall Tile 30x60cm (incl. Adhesive & Grout)"
+    unit: "m2"
+    material_cost: 390.0
+    labor_cost: 240.0
+    standards: { masterformat: "09 30 13", uniformat: "C30" }
+  MAT-CEILING-GYPSUM-9MM:
+    name: "Gypsum Board Ceiling 9mm on Galvanized Steel Frame (Painted)"
+    unit: "m2"
+    material_cost: 240.0
+    labor_cost: 140.0
+    standards: { masterformat: "09 29 00", uniformat: "C30" }
+  MAT-CEILING-GYPSUM-MR-9MM:
+    name: "Moisture-Resistant Gypsum Ceiling 9mm on Galvanized Steel Frame (Painted)"
+    unit: "m2"
+    material_cost: 290.0
+    labor_cost: 150.0
+    standards: { masterformat: "09 29 00", uniformat: "C30" }
+  MAT-CEILING-WPC-SLAT:
+    name: "Prefabricated WPC Wood Slat Ceiling on Box Steel Frame"
+    unit: "m2"
+    material_cost: 780.0
+    labor_cost: 280.0
+    standards: { masterformat: "09 54 26", uniformat: "B20" }
+  MAT-WOOD-SIDING:
+    name: "Painted Horizontal Wood Plank Gable Siding (incl. Backing)"
+    unit: "m2"
+    material_cost: 460.0
+    labor_cost: 210.0
+    standards: { masterformat: "06 42 00", uniformat: "B20" }
+  MAT-PLYWOOD-18MM:
+    name: "Moisture-Resistant Plywood Backing 18mm (Bathroom Mirrors)"
+    unit: "set"
+    material_cost: 850.0
+    labor_cost: 350.0
+    standards: { masterformat: "06 16 00", uniformat: "C10" }
+  MAT-WOOD-POLE:
+    name: "Treated Round Timber Utility Pole 0.20m x 6.50m (incl. Footing)"
+    unit: "set"
+    material_cost: 3200.0
+    labor_cost: 1200.0
+    standards: { masterformat: "06 13 00", uniformat: "G40" }
+
+  # --- Roofing ---
+  MAT-ROOF-TILE:
+    name: "Concrete Roof Tile (CPAC Monier)"
+    unit: "m2"
+    material_cost: 360.0
+    labor_cost: 150.0
+    standards: { masterformat: "07 32 16", uniformat: "B30" }
+  MAT-RIDGE-CAP:
+    name: "Ridge & Hip Cap Tiles (Dry Ridge System)"
+    unit: "m"
+    material_cost: 280.0
+    labor_cost: 120.0
+    standards: { masterformat: "07 32 16", uniformat: "B30" }
+  MAT-FASCIA:
+    name: "Fiber-Cement Fascia Board (Painted)"
+    unit: "m"
+    material_cost: 210.0
+    labor_cost: 110.0
+    standards: { masterformat: "07 71 00", uniformat: "B30" }
+  MAT-INSULATION:
+    name: "Reflective Aluminum Foil Roof Insulation"
+    unit: "m2"
+    material_cost: 110.0
+    labor_cost: 45.0
+    standards: { masterformat: "07 21 00", uniformat: "B30" }
+
+  # --- Doors, Windows & Mirrors ---
+  MAT-DOOR-WOOD:
+    name: "Solid Wood Door Assembly (Frame, Leaf, Hinges & Lockset)"
+    unit: "m2"
+    material_cost: 2900.0
+    labor_cost: 650.0
+    standards: { masterformat: "08 14 00", uniformat: "C10" }
+  MAT-DOOR-ALUM-GLASS:
+    name: "Powder-Coated Aluminum & 6mm Clear Glass Door/Window"
+    unit: "m2"
+    material_cost: 3600.0
+    labor_cost: 600.0
+    standards: { masterformat: "08 51 13", uniformat: "B20" }
+  MAT-MIRROR-6MM:
+    name: "Silvered Mirror Glass 6mm (Polished Edge)"
+    unit: "set"
+    material_cost: 1450.0
+    labor_cost: 350.0
+    standards: { masterformat: "08 83 00", uniformat: "C10" }
+  MAT-LOUVER-PVC:
+    name: "PVC Exhaust Fan Wall Opening & Louver Grille"
+    unit: "set"
+    material_cost: 380.0
+    labor_cost: 180.0
+    standards: { masterformat: "08 91 00", uniformat: "D30" }
+
+  # --- Plumbing & Sanitary ---
+  MAT-PVC-PIPE:
+    name: "Rigid PVC Water & Drainage Pipe Class 13.5/8.5 (incl. Fittings)"
+    unit: "m"
+    material_cost: 110.0
+    labor_cost: 65.0
+    standards: { masterformat: "22 11 16", uniformat: "D20" }
+  MAT-RC-PIPE-600:
+    name: "Reinforced Concrete Drainage Pipe Dia 0.30-0.60m (incl. Excavation)"
+    unit: "m"
+    material_cost: 620.0
+    labor_cost: 280.0
+    standards: { masterformat: "33 41 00", uniformat: "G30" }
+  MAT-MANHOLE-RC:
+    name: "Precast RC Drainage Manhole with Cover"
+    unit: "set"
+    material_cost: 1400.0
+    labor_cost: 600.0
+    standards: { masterformat: "33 41 00", uniformat: "G30" }
+  MAT-SANITARY-CERAMIC:
+    name: "Vitreous China Sanitary Ware (WC / Wash Basin)"
+    unit: "set"
+    material_cost: 3800.0
+    labor_cost: 750.0
+    standards: { masterformat: "22 41 00", uniformat: "D20" }
+  MAT-CHROME-FIXTURE:
+    name: "Chrome-Plated Brass Plumbing Fixture (Shower/Bidet/Faucet/Drain)"
+    unit: "set"
+    material_cost: 950.0
+    labor_cost: 300.0
+    standards: { masterformat: "22 41 00", uniformat: "D20" }
+  MAT-SINK-SS:
+    name: "Stainless Steel Drop-In Kitchen Sink (1 Bowl, 1 Drainer)"
+    unit: "set"
+    material_cost: 3200.0
+    labor_cost: 650.0
+    standards: { masterformat: "22 41 16", uniformat: "D20" }
+  MAT-BRASS-FIT:
+    name: "Brass Valve, Water Meter & Fittings"
+    unit: "set"
+    material_cost: 1200.0
+    labor_cost: 400.0
+    standards: { masterformat: "22 11 23", uniformat: "D20" }
+  MAT-PUMP-AUTO:
+    name: "Automatic Domestic Water Pump with Base Pad"
+    unit: "set"
+    material_cost: 7500.0
+    labor_cost: 1500.0
+    standards: { masterformat: "22 11 23", uniformat: "D20" }
+  MAT-TANK-PE-1500L:
+    name: "PE Water Storage Tank 1,500L / Septic Tank 1,600L"
+    unit: "set"
+    material_cost: 9800.0
+    labor_cost: 2200.0
+    standards: { masterformat: "22 12 16", uniformat: "D20" }
+
+  # --- HVAC ---
+  MAT-HVAC-UNIT:
+    name: "Split-Type Inverter Air Conditioner / Exhaust Fan"
+    unit: "set"
+    material_cost: 11500.0
+    labor_cost: 2200.0
+    standards: { masterformat: "23 81 26", uniformat: "D30" }
+  MAT-COPPER-REF:
+    name: "Insulated Copper Refrigerant Pipe"
+    unit: "m"
+    material_cost: 260.0
+    labor_cost: 120.0
+    standards: { masterformat: "23 23 00", uniformat: "D30" }
+
+  # --- Electrical ---
+  MAT-CONDUIT-PVC:
+    name: "Electrical uPVC Conduit Class 8.5 (incl. Fittings & Clamps)"
+    unit: "m"
+    material_cost: 38.0
+    labor_cost: 28.0
+    standards: { masterformat: "26 05 33", uniformat: "D50" }
+  MAT-ELEC-DOWNLIGHT:
+    name: "Recessed LED Downlight Fixture (incl. Branch Wiring)"
+    unit: "ea"
+    material_cost: 280.0
+    labor_cost: 220.0
+    standards: { masterformat: "26 51 19", uniformat: "D50" }
+  MAT-ELEC-PVC:
+    name: "Switches, Grounded Outlets & Main Consumer Unit"
+    unit: "ea"
+    material_cost: 260.0
+    labor_cost: 240.0
+    standards: { masterformat: "26 27 26", uniformat: "D50" }
+  MAT-ELEC-TBD:
+    name: "Electric Meter & Main Feeder Cable [needs_review: cable size TBD]"
+    unit: "set"
+    material_cost: 4500.0
+    labor_cost: 2000.0
+    standards: { masterformat: "26 05 19", uniformat: "D50" }
+
+  # --- Raw Ingredients & Foreign-Currency Items (used by formulas.yaml assemblies) ---
+  RAW-CEMENT-BAG-50KG:
+    name: "Blended Portland Cement (50 kg bag)"
+    unit: "bag"
+    material_cost: 145.0
+    labor_cost: 0.0
+  RAW-SAND-FINE:
+    name: "Fine River Sand (Masonry / Plaster / Screed)"
+    unit: "m3"
+    material_cost: 520.0
+    labor_cost: 0.0
+  RAW-WATER:
+    name: "Clean Mixing Water"
+    unit: "m3"
+    material_cost: 20.0
+    labor_cost: 0.0
+  RAW-AAC-BLOCK-75MM:
+    name: "AAC Lightweight Block 7.5cm (20x60cm)"
+    unit: "block"
+    material_cost: 26.0
+    labor_cost: 0.0
+  RAW-DB12-10M-BAR:
+    name: "Deformed Rebar DB12 (SD40) 10m Bar (8.88 kg/bar)"
+    unit: "bar"
+    material_cost: 253.0
+    labor_cost: 0.0
+  RAW-HVAC-IMPORT-USD:
+    name: "Imported Air Conditioner Unit (USD Reference Price)"
+    unit: "set"
+    currency: USD
+    material_cost: 335.0
+    labor_cost: 0.0

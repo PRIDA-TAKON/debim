@@ -1,0 +1,486 @@
+# Material Specifications for Custom Design Residence 10m x 20m (PRJ-CUSTOM-10X20)
+# Covers all active materials in project.debim, organized by CSI MasterFormat.
+# Provisional/uncertain items are flagged with needs_review: true.
+
+specifications:
+  # ============================================================================
+  # Division 03 — Concrete & Precast Piles
+  # ============================================================================
+  - id: CONC_STR_240
+    name: "Cast-in-Place Structural Concrete 240 ksc (24 MPa)"
+    category: "concrete"
+    masterformat: "03 30 00 - Cast-in-Place Concrete"
+    standards:
+      tis: "TIS 213-2560 (Ready-Mixed Concrete)"
+      astm: "ASTM C94 / ACI 318"
+    general_properties:
+      - "Ready-mixed structural concrete with minimum 28-day cylinder compressive strength fc' = 240 ksc (24 MPa)."
+      - "Slump 100 +/- 25 mm for footings, columns, beams, slabs, and stairs."
+      - "Deformed reinforcing bars DB (SD40, TIS 24-2559) and round bars RB (SR24, TIS 20-2559)."
+    surface_preparation:
+      - "Verify formwork alignment, rebar placement, and concrete cover per structural drawings."
+      - "Clean formwork interior free of debris, soil, and standing water before placement."
+    application_system:
+      - "Place continuously and consolidate with mechanical vibrators to eliminate honeycombing."
+      - "Cure continuously for minimum 7 days after stripping formwork."
+
+  - id: CONC_PILE
+    name: "Precast Hexagonal Prestressed Concrete Pile (0.20m x 6.00m)"
+    category: "substructure"
+    masterformat: "03 41 00 - Precast Structural Concrete"
+    standards:
+      tis: "TIS 396-2549 (Prestressed Concrete Piles)"
+    general_properties:
+      - "Precast prestressed hexagonal pile, nominal size 0.20m x 6.00m per segment."
+      - "Minimum concrete cylinder strength 350 ksc."
+    surface_preparation:
+      - "Survey and stake exact pile centerlines per foundation layout."
+    application_system:
+      - "Drive or hydraulically press to target depth or last-10-blows set approved by the structural engineer."
+      - "Cut and chip pile heads and embed dowel bars into RC footings."
+
+  - id: CONCRETE_ROAD
+    name: "Public Concrete Pavement 280 ksc (Out of Scope)"
+    category: "civil"
+    masterformat: "32 13 13 - Concrete Paving"
+    out_of_scope: true
+    standards:
+      tis: "TIS 213-2560"
+    general_properties:
+      - "Adjacent 6.00m-wide public concrete road modeled for site context only (excluded from house construction cost)."
+
+  # ============================================================================
+  # Division 04 — Masonry
+  # ============================================================================
+  - id: WALL_EXT_BRICK
+    name: "Exterior Masonry Wall 15cm (Plastered Both Sides)"
+    category: "masonry"
+    masterformat: "04 22 00 - Concrete Unit Masonry"
+    standards:
+      tis: "TIS 77-2545 / TIS 1505-2541"
+    general_properties:
+      - "Nominal 150mm plastered exterior masonry wall with RC lintels and stiffener columns at all openings and max 3.00m spacing."
+      - "Waterproofed cement-sand plaster, average 15mm thickness per face."
+    surface_preparation:
+      - "Pre-dampen masonry units before laying; roughen and dampen RC column/beam contact faces before plastering."
+    application_system:
+      - "Lay plumb and level in running bond; apply 2-coat plaster finish and allow curing before alkali-resistant primer."
+
+  - id: WALL_INT_BLOCK
+    name: "Interior AAC Lightweight Block Wall 10cm (Plastered Both Sides)"
+    category: "masonry"
+    masterformat: "04 22 00 - Concrete Unit Masonry"
+    standards:
+      tis: "TIS 1505-2541 (Autoclaved Aerated Concrete)"
+    general_properties:
+      - "75mm AAC blocks laid with thin-bed polymer-modified mortar and plastered 12.5mm per side (100mm nominal total)."
+    surface_preparation:
+      - "Brush dust off blocks and install steel wall ties into RC columns every 400-500mm."
+    application_system:
+      - "Lay with approved thin-bed adhesive, plaster both sides with AAC-compatible render, and reinforce column-wall joints with fiberglass mesh."
+
+  # ============================================================================
+  # Division 05 — Metals & Structural Steel
+  # ============================================================================
+  - id: STEEL_SS400
+    name: "Structural Steel SS400 (Roof Framing, Stair Rail & Sliding Gate)"
+    category: "steel"
+    masterformat: "05 12 00 - Structural Steel Framing"
+    standards:
+      tis: "TIS 1227-2558 / JIS G3101 SS400"
+      astm: "ASTM A36"
+    general_properties:
+      - "Hot-rolled/cold-formed structural steel sections and hollow tubes, minimum yield strength Fy = 235 MPa (2,400 ksc)."
+    surface_preparation:
+      - "Wire-brush and degrease all steel surfaces; grind weld spatter smooth before priming."
+    application_system:
+      - "Weld continuously per structural drawings; apply 2 coats zinc-phosphate/red-oxide primer and 2 coats enamel topcoat."
+
+  - id: STAINLESS_STEEL
+    name: "Stainless Steel Grade 304 Round Tube Railing"
+    category: "steel"
+    masterformat: "05 52 13 - Pipe and Tube Railings"
+    standards:
+      tis: "TIS 262-2521 / ASTM A554 (SUS 304)"
+    general_properties:
+      - "Grade 304 stainless steel round tube railings for second-floor balconies, minimum height 0.90m."
+    surface_preparation:
+      - "Check anchor baseplate alignment against RC slab/beam edges."
+    application_system:
+      - "TIG-weld all joints continuously, polish welds to match finish, and seal baseplate penetrations."
+
+  # ============================================================================
+  # Division 06 — Wood & Plywood
+  # ============================================================================
+  - id: PLYWOOD_MARINE
+    name: "Moisture-Resistant Plywood Backing 18mm"
+    category: "wood"
+    masterformat: "06 16 00 - Sheathing"
+    standards:
+      tis: "TIS 178-2549"
+    general_properties:
+      - "18mm moisture-resistant plywood backing panel for bathroom mirrors and wall-mounted accessories."
+    surface_preparation:
+      - "Seal all cut edges against moisture prior to installation."
+    application_system:
+      - "Fix plumb to masonry wall using stainless steel screws and anchors."
+
+  - id: WOOD_PAINTED_SIDING
+    name: "Painted Horizontal Wood Plank Gable Siding"
+    category: "wood"
+    masterformat: "06 42 00 - Wood Paneling"
+    standards:
+      tis: "TIS 2475-2552 (Fiber-Cement / Engineered Siding Equivalent)"
+    general_properties:
+      - "Exterior-grade horizontal lap siding planks installed on the front roof gable."
+    surface_preparation:
+      - "Install backing panel and galvanized steel furring frame level and true."
+    application_system:
+      - "Fix planks overlapping from bottom up; fill fastener heads and apply 2 coats exterior acrylic paint."
+
+  - id: WOOD_POLE
+    name: "Treated Round Timber Utility Pole (0.20m x 6.50m)"
+    category: "wood"
+    masterformat: "06 13 00 - Heavy Timber Construction"
+    standards:
+      tis: "TIS 199-2520"
+    general_properties:
+      - "Pressure-treated round timber utility pole, 0.20m dia x 6.50m length, supporting incoming electrical service drop."
+    surface_preparation:
+      - "Excavate pole socket and pour concrete collar footing."
+    application_system:
+      - "Plumb pole vertically and mount electrical rack, insulators, and underground riser conduit."
+
+  # ============================================================================
+  # Division 07 — Thermal & Moisture Protection (Roofing)
+  # ============================================================================
+  - id: ROOF_TILE
+    name: "Concrete Roof Tile (CPAC Monier)"
+    category: "roofing"
+    masterformat: "07 32 16 - Concrete Roof Tiles"
+    standards:
+      tis: "TIS 535-2556 (Concrete Roof Tiles)"
+    general_properties:
+      - "Interlocking concrete roof tiles complete with dry ridge/hip caps, fiber-cement fascia boards, and reflective foil insulation."
+    surface_preparation:
+      - "Verify steel purlin spacing and alignment per manufacturer installation manual."
+    application_system:
+      - "Lay tiles from eaves to ridge in staggered bond, screw-fasten per wind-uplift schedule, and install dry ridge system."
+
+  # ============================================================================
+  # Division 08 — Openings (Doors, Windows, Mirrors)
+  # ============================================================================
+  - id: WOOD_DOOR
+    name: "Solid Wood Door Assembly (Frame, Leaf & Hardware)"
+    category: "doors"
+    masterformat: "08 14 00 - Wood Doors"
+    standards:
+      tis: "TIS 192-2549"
+    general_properties:
+      - "Single/double swing solid wood door with hardwood/WPC frame, 3 stainless hinges, and lever lockset."
+    surface_preparation:
+      - "Verify rough opening width, height, plumb, and square."
+    application_system:
+      - "Anchor frame securely, fill perimeter gap with PU foam or mortar, and adjust leaf for smooth latching."
+
+  - id: ALUM_GLASS
+    name: "Aluminum & Glazed Doors/Windows (6mm Clear Glass)"
+    category: "glazing"
+    masterformat: "08 51 13 - Aluminum Windows"
+    standards:
+      tis: "TIS 218-2520 / TIS 965-2560"
+    general_properties:
+      - "Powder-coated aluminum frames (1.5mm min wall thickness) glazed with 6mm clear tempered/tinted glass and hardware."
+    surface_preparation:
+      - "Inspect plaster reveals and sills for levelness and drainage slope."
+    application_system:
+      - "Fasten outer frame plumb and seal entire exterior perimeter with neutral-cure silicone sealant."
+
+  - id: MIRROR_GLASS
+    name: "Silvered Mirror Glass 6mm (Polished Edge)"
+    category: "glazing"
+    masterformat: "08 83 00 - Mirrors"
+    standards:
+      tis: "TIS 1979-2543"
+    general_properties:
+      - "Copper-free silvered mirror glass, 6mm thick with flat polished edges, mounted above bathroom basins."
+    surface_preparation:
+      - "Ensure moisture-resistant plywood backing is clean, dry, and flat."
+    application_system:
+      - "Mount using neutral mirror adhesive and stainless steel retainer clips."
+
+  # ============================================================================
+  # Division 09 — Finishes (Floor, Tile, Ceiling)
+  # ============================================================================
+  - id: FLOOR_FINISH
+    name: "Cement-Sand Floor Screed Topping (5cm Avg.)"
+    category: "finishes"
+    masterformat: "09 05 61 - Common Work Results for Flooring"
+    standards:
+      tis: "TIS 15 Part 1-2555 (Portland Cement)"
+    general_properties:
+      - "Non-structural cement-sand screed topping, average 50mm thickness, to receive floor finishes (no structural rebar)."
+    surface_preparation:
+      - "Clean RC slab substrate and apply bonding agent before pouring screed."
+    application_system:
+      - "Screed to finished floor level and slope wet areas, balconies, and parking bay toward floor drains."
+
+  - id: GRANITO_TILE_60X60
+    name: "Granitto Floor Tile 60x60cm"
+    category: "finishes"
+    masterformat: "09 30 13 - Ceramic Tiling"
+    standards:
+      tis: "TIS 2508-2555 (Ceramic Tiles)"
+    general_properties:
+      - "Rectified porcelain/granitto floor tile, 600x600mm, slip-resistant finish (R10+) for bathrooms and rear yard."
+    surface_preparation:
+      - "Apply flexible waterproofing membrane in wet areas and verify flood test before tiling."
+    application_system:
+      - "Set with polymer-modified tile adhesive, 2mm joint spacing, and anti-fungal cementitious grout."
+
+  - id: GRANITO_TILE_30X60
+    name: "Granitto Wall Tile 30x60cm"
+    category: "finishes"
+    masterformat: "09 30 13 - Ceramic Tiling"
+    standards:
+      tis: "TIS 2508-2555"
+    general_properties:
+      - "Low-absorption granitto wall tile, 300x600mm, for bathroom wet walls."
+    surface_preparation:
+      - "Verify wall plaster is plumb and square; apply waterproofing up to 1.80m in shower zones."
+    application_system:
+      - "Fix with vertical-grade tile adhesive, finish external corners with trim strips, and grout with anti-fungal grout."
+
+  - id: GYPSUM_CEILING_9MM
+    name: "Gypsum Board Ceiling 9mm on Galvanized Steel Frame"
+    category: "finishes"
+    masterformat: "09 29 00 - Gypsum Board"
+    standards:
+      tis: "TIS 219-2552 (Gypsum Board)"
+    general_properties:
+      - "9mm standard recessed-edge gypsum board suspended on galvanized C-line steel framing."
+    surface_preparation:
+      - "Complete and test all MEP services above ceiling before boarding."
+    application_system:
+      - "Screw-fix panels, tape and skim joints in 3 coats, sand smooth, prime, and apply 2 coats matte ceiling paint."
+
+  - id: GYPSUM_CEILING_9MM_MR
+    name: "Moisture-Resistant Gypsum Board Ceiling 9mm"
+    category: "finishes"
+    masterformat: "09 29 00 - Gypsum Board"
+    standards:
+      tis: "TIS 219-2552 (Moisture-Resistant Type)"
+    general_properties:
+      - "9mm green moisture-resistant gypsum board for ground- and second-floor bathrooms."
+    surface_preparation:
+      - "Inspect exhaust ducting and access hatches above ceiling before closing."
+    application_system:
+      - "Install on galvanized steel framing, finish joints with MR compound, prime, and apply 2 coats anti-fungal paint."
+
+  - id: WPC_CEILING_SLAT
+    name: "Prefabricated WPC Wood Slat Ceiling on Box Steel Frame"
+    category: "finishes"
+    masterformat: "09 54 26 - Suspended Wood Ceilings"
+    standards:
+      tis: "Exterior WPC Manufacturer Standard"
+    general_properties:
+      - "Weather- and termite-resistant WPC wood slat soffit panels mounted on painted box-steel framing."
+    surface_preparation:
+      - "Install steel sub-frame at specified centers with insect mesh behind ventilation gaps."
+    application_system:
+      - "Fasten slats with uniform shadow gaps and cap perimeters with matching trim."
+
+  # ============================================================================
+  # Division 12 — Furnishings (Out of Scope)
+  # ============================================================================
+  - id: WOOD_FURNITURE
+    name: "Loose Wood Furniture (Out of Scope)"
+    category: "furniture"
+    masterformat: "12 50 00 - Furniture"
+    out_of_scope: true
+    general_properties:
+      - "Coffee table, dining table, and chairs (excluded from construction cost total)."
+
+  - id: UPHOLSTERY_FABRIC
+    name: "Upholstered Sofa & Beds (Out of Scope)"
+    category: "furniture"
+    masterformat: "12 52 00 - Seating & Bedding"
+    out_of_scope: true
+    general_properties:
+      - "Living room sofa and bedroom beds (excluded from construction cost total)."
+
+  - id: KITCHEN_COUNTER_MAT
+    name: "L-Shaped Kitchen Counter & Granite Top (Out of Scope)"
+    category: "furniture"
+    masterformat: "12 35 30 - Residential Casework"
+    out_of_scope: true
+    general_properties:
+      - "Built-in kitchen counter casework (excluded from base construction cost; priced separately as interior fit-out)."
+
+  # ============================================================================
+  # Division 22 — Plumbing & Sanitary
+  # ============================================================================
+  - id: PVC_PIPE
+    name: "Rigid PVC Water & Drainage Pipe Class 13.5 / 8.5"
+    category: "plumbing"
+    masterformat: "22 11 16 - Domestic Water Piping"
+    standards:
+      tis: "TIS 17-2561 (Rigid PVC Pipes)"
+    general_properties:
+      - "Supply lines: PVC Class 13.5; waste/soil lines: PVC Class 8.5 with solvent-weld fittings."
+    surface_preparation:
+      - "Cut square, deburr ends, and clean surfaces prior to solvent cementing."
+    application_system:
+      - "Lay drainage pipes at min 1:100 slope and perform hydrostatic pressure test before concealing."
+
+  - id: CONCRETE_PIPE
+    name: "Reinforced Concrete Drainage Pipe & Precast Manholes"
+    category: "plumbing"
+    masterformat: "33 41 00 - Subdrainage"
+    standards:
+      tis: "TIS 128-2560 (RC Drainage Pipes)"
+    general_properties:
+      - "RC drainage pipes Dia 0.30m (site storm drains) and Dia 0.60m (public connection) with precast RC manholes."
+    surface_preparation:
+      - "Excavate trench, compact 100mm sand bedding, and verify invert elevations."
+    application_system:
+      - "Joint pipes with cement-sand mortar collars and connect neatly into precast manholes."
+
+  - id: CERAMIC_SANITARY
+    name: "Vitreous China Sanitary Ware (WC & Wash Basin)"
+    category: "plumbing"
+    masterformat: "22 41 00 - Residential Plumbing Fixtures"
+    standards:
+      tis: "TIS 792-2554 (Ceramic Sanitary Ware)"
+    general_properties:
+      - "Water-saving white vitreous china toilets and wash basins complete with traps and pop-up wastes."
+    application_system:
+      - "Install with wax ring / stainless anchors, seal edges with anti-fungal silicone, and leak-test."
+
+  - id: CHROME_BRASS
+    name: "Chrome-Plated Brass Plumbing Fixtures"
+    category: "plumbing"
+    masterformat: "22 41 00 - Residential Plumbing Fixtures"
+    standards:
+      tis: "TIS 2067-2552 (Water-Saving Faucets)"
+    general_properties:
+      - "Chrome-plated brass shower heads, bidet sprays, faucets, and floor drains."
+    application_system:
+      - "Install with PTFE thread tape and verify zero leaks under operating pressure."
+
+  - id: BRASS_BRONZE
+    name: "Brass Valves, Water Meter & Automatic Pump"
+    category: "plumbing"
+    masterformat: "22 11 23 - Domestic Water Pumps & Valves"
+    standards:
+      tis: "TIS 1021-2534"
+    general_properties:
+      - "Brass gate/ball valves, potable water meter, and automatic domestic booster pump."
+    application_system:
+      - "Mount pump on vibration-isolating pad with bypass valves and electrical grounding."
+
+  - id: STAINLESS_SINK
+    name: "Stainless Steel Drop-In Kitchen Sink (1 Bowl, 1 Drainer)"
+    category: "plumbing"
+    masterformat: "22 41 16 - Commercial/Residential Sinks"
+    standards:
+      tis: "SUS 304 (0.8-1.0mm)"
+    general_properties:
+      - "SUS 304 drop-in kitchen sink complete with strainer waste and odor trap. (Note: refrigerator modeled in IfcFurniture is listed under Out of Scope.)"
+    application_system:
+      - "Seal drop-in rim watertight to countertop with neutral silicone."
+
+  - id: PE_WATER_TANK
+    name: "PE Water Storage Tank 1,500L & Septic Tank 1,600L"
+    category: "plumbing"
+    masterformat: "22 12 16 - Facility Potable-Water Storage Tanks"
+    standards:
+      tis: "TIS 1379-2551 / TIS 1363"
+    general_properties:
+      - "Food-grade opaque PE above-ground water tank (1,500L) and underground anaerobic septic tank (1,600L)."
+    application_system:
+      - "Place water tank on flat RC pad; bury septic tank on RC base slab with sand backfill and vent pipe."
+
+  # ============================================================================
+  # Division 23 — HVAC
+  # ============================================================================
+  - id: HVAC_UNIT
+    name: "Split-Type Inverter Air Conditioner & Exhaust Fans"
+    category: "hvac"
+    masterformat: "23 81 26 - Split-System Air-Conditioners"
+    standards:
+      tis: "TIS 2134-2553 / EGAT No. 5 Energy Label"
+    general_properties:
+      - "Inverter split-type indoor/outdoor AC units and bathroom/kitchen exhaust fans."
+    application_system:
+      - "Install outdoor units on anti-vibration brackets, insulate condensate drains, and commission cooling performance."
+
+  - id: COPPER_PIPE
+    name: "Insulated Copper Refrigerant Piping"
+    category: "hvac"
+    masterformat: "23 23 00 - Refrigerant Piping"
+    standards:
+      astm: "ASTM B280"
+    general_properties:
+      - "Seamless copper refrigerant tubing wrapped in closed-cell elastomeric foam insulation."
+    application_system:
+      - "Bend with tube benders (no kinking), vacuum-evacuate lines, and leak-test before charging refrigerant."
+
+  # ============================================================================
+  # Division 26 — Electrical
+  # ============================================================================
+  - id: CONDUIT_PVC
+    name: "Electrical uPVC Conduit Class 8.5"
+    category: "electrical"
+    masterformat: "26 05 33 - Raceway and Boxes for Electrical Systems"
+    standards:
+      tis: "TIS 216-2524 / EIT 022001"
+    general_properties:
+      - "Flame-retardant uPVC electrical conduits with junction boxes and mounting clamps."
+    application_system:
+      - "Run conduits plumb/level with clamp spacing not exceeding 1.20m."
+
+  - id: LED_DOWNLIGHT
+    name: "Recessed LED Downlight Fixture"
+    category: "electrical"
+    masterformat: "26 51 19 - LED Interior Lighting"
+    standards:
+      tis: "TIS 1955-2551"
+    general_properties:
+      - "9-12W recessed LED downlight with integrated driver."
+    application_system:
+      - "Cut ceiling openings cleanly, terminate wiring inside enclosed connectors, and test switching circuits."
+
+  - id: PLASTIC_PVC
+    name: "Wiring Devices & Main Consumer Unit (Switches, Outlets, DB)"
+    category: "electrical"
+    masterformat: "26 27 26 - Wiring Devices"
+    standards:
+      tis: "TIS 824-2551 / TIS 166-2549 / EIT"
+    general_properties:
+      - "Main consumer unit with MCB/RCBO protection, light switches, and grounded duplex outlets."
+    application_system:
+      - "Mount at standard EIT heights; verify polarity and ground resistance <= 5 Ohms."
+
+  - id: ELEC_CABLE_TBD
+    name: "Electric Meter & Main Feeder Cable [needs_review: cable size TBD]"
+    category: "electrical"
+    masterformat: "26 05 19 - Low-Voltage Electrical Power Conductors and Cables"
+    needs_review: true
+    standards:
+      tis: "TIS 11-2553 / EIT 022001"
+    general_properties:
+      - "Provisional allowance for utility meter and main feeder cable pending final load calculation by the electrical engineer."
+    application_system:
+      - "Confirm main breaker and feeder sizing with MEA/PEA before procurement."
+
+  # ============================================================================
+  # Division 31 — Earthwork / Site Plane (Out of Scope)
+  # ============================================================================
+  - id: GROUND_SOIL
+    name: "Existing Site Ground Plane +0.00m (Out of Scope)"
+    category: "earthworks"
+    masterformat: "31 20 00 - Earth Moving"
+    out_of_scope: true
+    general_properties:
+      - "Reference 200 m2 parcel ground plane modeled for site context only (excluded from construction cost total)."

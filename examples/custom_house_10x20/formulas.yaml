@@ -1,0 +1,98 @@
+# Customizable Final BOQ Formulas, FX Rates, Unit-Rate Assemblies & Scope Rules
+# Pair with: project.debim (deterministic raw quantities) + prices.yaml + specs.yaml
+
+# Material waste factors (%) applied on top of raw QTO quantities
+concrete_waste_pct: 5.0
+formwork_waste_pct: 5.0
+rebar_waste_pct: 10.0
+
+# Fallback rebar ratios (kg/m3) when reinforcing bars are not detailed in the manifest
+rebar_ratio_kg_per_m3:
+  IfcColumn: 140.0
+  IfcBeam: 120.0
+  IfcSlab: 85.0
+  IfcWall: 60.0
+  IfcStair: 120.0
+
+roof_steel_kg_per_m2: 18.0
+stair_formwork_m2_per_m3: 8.5
+
+wall_masonry:
+  bricks_per_sqm: 140
+  mortar_m3_per_sqm: 0.025
+  plaster_sides: 2
+  paint_coats: 2
+  paint_m2_per_liter: 10.0
+
+# Final BOQ scope & Factor F rules
+boq:
+  factor_f: auto            # "auto" = Thai CGD v480 table, or explicit float e.g. 1.25
+  exclude_classes:          # Listed in Out-of-Scope table with quantities, NOT priced
+    - IfcFurniture
+    - IfcRoad
+    - IfcSoil
+  exclude_materials:
+    - CONCRETE_ROAD
+    - GROUND_SOIL
+  treat_slab_materials_as_screed:  # Billed as area (m2), no structural rebar/formwork
+    - FLOOR_FINISH
+  out_of_scope_note: "Excluded from construction cost total (listed to confirm 100% BIM element coverage with no dropped items)"
+
+# Exchange rates relative to base catalog currency (THB)
+exchange_rates:
+  THB: 1.0
+  USD: 34.50
+
+# Optional composite unit-rate recipes (mix raw ingredients, convert units, or convert FX).
+# Items NOT listed here keep their direct unit prices from prices.yaml.
+assemblies:
+  MAT-WALL-INT:
+    unit: "m2"
+    description: "Interior AAC Block Wall 10cm (Plastered Both Sides — Computed from Raw Materials)"
+    labor_cost: 190.0
+    components:
+      - ref: "RAW-AAC-BLOCK-75MM"
+        qty_per_unit: 8.33        # blocks / m2
+        waste_pct: 5.0
+        note: "AAC block 20x60cm"
+      - ref: "RAW-CEMENT-BAG-50KG"
+        qty_per_unit: 0.34        # bags / m2 (laying + 2-side plaster)
+        waste_pct: 5.0
+      - ref: "RAW-SAND-FINE"
+        qty_per_unit: 0.042       # m3 / m2
+        waste_pct: 10.0
+      - ref: "RAW-WATER"
+        qty_per_unit: 0.015       # m3 / m2
+
+  MAT-FLOOR-FIN:
+    unit: "m2"
+    description: "Cement-Sand Floor Screed Topping 5cm (Computed from Raw Materials)"
+    labor_cost: 95.0
+    components:
+      - ref: "RAW-CEMENT-BAG-50KG"
+        qty_per_unit: 0.48        # bags / m2 (5cm thickness)
+        waste_pct: 5.0
+      - ref: "RAW-SAND-FINE"
+        qty_per_unit: 0.06        # m3 / m2
+        waste_pct: 10.0
+      - ref: "RAW-WATER"
+        qty_per_unit: 0.02        # m3 / m2
+
+  MAT-REBAR-DB12:
+    unit: "kg"
+    description: "Deformed Rebar DB12 (SD40) — Converted from Price per 10m Bar to THB/kg"
+    labor_cost: 4.5
+    components:
+      - ref: "RAW-DB12-10M-BAR"
+        qty_per_unit: 0.112613    # 1 / 8.88 kg per 10m bar
+        note: "Unit conversion: 10m bar (8.88 kg/bar) -> kg"
+
+  MAT-HVAC-UNIT:
+    unit: "set"
+    description: "Split-Type Air Conditioner / Exhaust Fan (Converted from USD -> THB)"
+    labor_cost: 2200.0
+    components:
+      - ref: "RAW-HVAC-IMPORT-USD"
+        qty_per_unit: 1.0
+        currency: USD
+        note: "FX conversion USD -> THB via exchange_rates"

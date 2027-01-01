@@ -19,3 +19,17 @@ wall_masonry:
   plaster_sides: 2
   paint_coats: 2
   paint_m2_per_liter: 10.0
+
+# Optional Final BOQ Rules (Python debim boq --formulas / final_boq)
+boq:
+  factor_f: auto            # "auto" = Thai CGD v480 table, or explicit float e.g. 1.25
+  exclude_classes:          # Listed in Out-of-Scope table with quantities, NOT priced
+    - IfcFurniture
+    - IfcRoad
+    - IfcSoil
+  exclude_materials:        # Additional material IDs treated as Out-of-Scope
+    - CONCRETE_ROAD
+    - GROUND_SOIL
+  treat_slab_materials_as_screed:  # Billed as area (m2), no structural rebar/formwork
+    - FLOOR_FINISH
+

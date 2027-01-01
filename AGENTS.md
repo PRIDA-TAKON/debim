@@ -170,7 +170,7 @@ The CLI tool exposes the binary command `debim`:
 | `debim physics -m <file> [--format text\|json] [--tol 0.005] [--ground-z <m>] [--anchors <sel>] [--allow-lateral \| --no-allow-lateral]` | 3D load-path & floating/unsupported element check (`E501`, `W501`, `W502`) |
 | `debim audit -m <file> [--physics]` | Structural continuity, AABB clash, building code compliance & optional physics audit |
 | `debim qto -m <file>` | Deterministic raw QTO (concrete, formwork, rebar, slab, wall) |
-| `debim boq -m <file>` | Cost estimation & Bill of Quantities with Thai Factor F (ว480) |
+| `debim boq -m <file> [-p prices.yaml] [--formulas formulas.yaml] [-s specs.yaml] [--factor-f <num>] [-o out_dir]` | Configurable Final BOQ (`boq_final.csv`, `boq_final.md`), Unit Rate Analysis (`unit_rates.md` with composite mixes, unit conversions & FX), and Spec Book (`specifications.md`) with Factor F (ว480) & Out-of-Scope accounting |
 | `debim calc -m <file> --config <yaml>` | Physical engineering calculations (use `src/debim/templates/calc_electrical.yaml` or `calc_structural.yaml`) |
 | `debim frame -m <file> [-o out.debim] [--target roof\|floor\|both] [--floor-mode radial\|grid] [--roof-mode radial\|grid]` | Generate radial or orthogonal grid framing for circular/annular slabs and roofs |
 | `debim spec ...` | Material specification management & auditing |

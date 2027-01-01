@@ -1,0 +1,60 @@
+﻿Section,Code,Description,Unit,Raw Quantity,Waste (%),Final Quantity,Material Rate (THB),Material Total (THB),Labor Rate (THB),Labor Total (THB),Total Cost (THB),Scope,Notes
+1. Substructure & Foundation,MAT-LEAN-CONC,คอนกรีตหยาบรองก้นฐานราก (1:3:5),m3,1.44,0.0,1.44,1600.00,2310.40,300.00,433.20,2743.60,IN_SCOPE,From foundation QTO
+1. Substructure & Foundation,MAT-PILE-CHIP,ตัดและสกัดหัวเสาเข็ม,ต้น,30.00,0.0,30.00,0.00,0.00,170.00,5100.00,5100.00,IN_SCOPE,
+1. Substructure & Foundation,MAT-PILE-DRIVE,ค่าแรงตอก/กดเสาเข็ม,ต้น,30.00,0.0,30.00,0.00,0.00,620.00,18600.00,18600.00,IN_SCOPE,Incl. rig mobilization
+1. Substructure & Foundation,MAT-PILE-HEX20,เสาเข็มหกเหลี่ยม 0.20 ม. ยาว 6.00 ม.,m,180.00,0.0,180.00,250.00,45000.00,0.00,0.00,45000.00,IN_SCOPE,30 piles
+1. Substructure & Foundation,MAT-SAND-BEDDING,ทรายหยาบรองก้นฐานรากบดอัด,m3,5.28,0.0,5.28,460.00,2429.72,130.00,686.66,3116.38,IN_SCOPE,From foundation QTO
+2. Structural Concrete,MAT-CONC-STR-240,คอนกรีตผสมเสร็จโครงสร้าง 240 ksc,m3,51.54,3.0,53.09,2080.00,110426.41,380.00,20174.06,130600.46,IN_SCOPE,"Waste +3.0% (raw 51.54) — F1-X2-Y2_7, F1-X4_5-Y2_7, F1-X8-Y2_7, F1-X4_5-Y5, F1-X8-Y5 (+173)"
+2. Structural Concrete,MAT-FORMWORK,ไม้แบบหล่อคอนกรีต (หักใช้ซ้ำ),m2,485.06,3.0,499.61,300.00,149884.07,125.00,62451.70,212335.77,IN_SCOPE,Excl. out-of-scope/screed formwork (214.05 m2) — Waste +3.0% (raw 485.06)
+2. Structural Concrete,MAT-REBAR-DB12,เหล็กเส้นข้ออ้อย DB12 (SD40) แปลงจากราคาต่อเส้น (10 ม.) เป็นบาท/กก.,kg,2217.69,7.0,2372.93,27.70,65736.79,4.20,9966.30,75703.09,IN_SCOPE,"Building RC structure only — Waste +7.0% (raw 2,217.69)"
+2. Structural Concrete,MAT-REBAR-DB12_20,เหล็กข้ออ้อย DB12/20 (SD40) รวมลวดผูก,kg,120.12,7.0,128.53,27.80,3573.09,4.20,539.82,4112.91,IN_SCOPE,Building RC structure only — Waste +7.0% (raw 120.12)
+2. Structural Concrete,MAT-REBAR-DB16,เหล็กข้ออ้อย DB16 (SD40) รวมลวดผูก,kg,50.18,7.0,53.69,27.80,1492.67,4.20,225.51,1718.18,IN_SCOPE,Building RC structure only — Waste +7.0% (raw 50.18)
+2. Structural Concrete,MAT-REBAR-RB6_9,เหล็กเส้นกลม RB6/9 (SR24) ปลอก/ลวดผูก,kg,21.84,7.0,23.37,26.80,626.28,4.50,105.16,731.44,IN_SCOPE,Building RC structure only — Waste +7.0% (raw 21.84)
+2. Structural Concrete,MAT-REBAR-RB9,เหล็กเส้นกลม RB9 (SR24) รวมลวดผูก,kg,3622.39,7.0,3875.96,26.80,103875.64,4.20,16279.02,120154.66,IN_SCOPE,"Building RC structure only — Waste +7.0% (raw 3,622.39)"
+3. Structural Steel & Metals,MAT-GATE-FRONT,ประตูรั้วหน้าบ้านเหล็กบานเลื่อน,m2,3.50,0.0,3.50,2250.00,7875.00,600.00,2100.00,9975.00,IN_SCOPE,GATE-FRONT-SLIDING
+3. Structural Steel & Metals,MAT-SS-304,ราวกันตกสแตนเลส เกรด 304,kg,286.69,0.0,286.69,130.00,37269.70,42.00,12040.98,49310.67,IN_SCOPE,"RL-FL2-BALC1, RL-FL2-BALC2, RL-FL2-BALC3, RL-FL2-BALC4"
+3. Structural Steel & Metals,MAT-STEEL-SS400,เหล็กรูปพรรณโครงสร้าง SS400 ทาสีกันสนิม,kg,4790.73,0.0,4790.73,34.50,165280.27,17.00,81442.45,246722.72,IN_SCOPE,"RL-FL2-STAIR, SC-FRONT-X2-Y2_7, SC-FRONT-X5-Y2_7, SC-FRONT-X8-Y2_7, SC-FRONT-X5-Y5 (+40)"
+4. Architecture & Finishes,MAT-CEILING-GYPSUM-9MM,ฝ้าเพดานยิปซั่มบอร์ด 9 มม. ทาสี,m2,79.35,0.0,79.35,225.00,17854.59,130.00,10315.99,28170.58,IN_SCOPE,"CEIL-FL1-LIVING, CEIL-FL1-HALL1, CEIL-FL1-DINING, CEIL-FL1-KITCHEN, CEIL-FL2-BED1 (+5)"
+4. Architecture & Finishes,MAT-CEILING-GYPSUM-MR-9MM,ฝ้าเพดานยิปซั่มบอร์ดทนชื้น 9 มม. ทาสี,m2,12.70,0.0,12.70,275.00,3493.36,140.00,1778.44,5271.80,IN_SCOPE,"CEIL-FL1-BATH1, CEIL-FL2-BATH2"
+4. Architecture & Finishes,MAT-CEILING-WPC-SLAT,ฝ้าระแนงไม้เทียม WPC โครงเหล็กกล่อง,m2,63.62,0.0,63.62,740.00,47078.80,260.00,16541.20,63620.00,IN_SCOPE,"CEIL-EAVE-MAIN-WEST, CEIL-EAVE-MAIN-EAST, CEIL-EAVE-MAIN-SOUTH, CEIL-EAVE-MAIN-NORTH, CEIL-EAVE-FRONT-WEST (+2)"
+4. Architecture & Finishes,MAT-FLOOR-FIN,เทปูนทรายปรับระดับพื้นหนา 5 ซม.,m2,154.05,0.0,154.05,135.00,20796.75,90.00,13864.50,34661.25,IN_SCOPE,"Screed topping (no structural rebar/formwork) — SLAB-FL1-PARK, SLAB-FL1-PORCH, SLAB-FL1-PORCH-STEP-TOP, SLAB-FL1-LIVING, SLAB-FL1-MAIN-FRONT (+12)"
+4. Architecture & Finishes,MAT-PLYWOOD-18MM,ไม้อัดกันชื้น 18 มม. เสริมหลังกระจกเงา,set,2.00,0.0,2.00,800.00,1600.00,320.00,640.00,2240.00,IN_SCOPE,"PLY-FL1-BATH1-BACKING, PLY-FL2-BATH2-BACKING"
+4. Architecture & Finishes,MAT-TILE-GRANITO-60X60,ปูกระเบื้องแกรนิตโต้พื้น 60x60 ซม.,m2,30.70,0.0,30.70,390.00,11974.22,210.00,6447.66,18421.87,IN_SCOPE,"COV-FL1-BATH1-FLOOR, COV-FL1-REAR-YARD-FLOOR, COV-FL2-BATH2-FLOOR"
+4. Architecture & Finishes,MAT-WALL-EXT,ผนังก่ออิฐภายนอก 15 ซม. ฉาบ 2 ด้าน,m2,175.01,0.0,175.01,400.00,70005.91,205.00,35878.03,105883.93,IN_SCOPE,"W-FL1-EXT-HALL-FRONT, W-FL1-EXT-LIV-LEFT, W-FL1-EXT-LIV-FRONT, W-FL2-EXT-LIV-GABLE, W-FL1-EXT-LIV-RIGHT (+7)"
+4. Architecture & Finishes,MAT-WALL-INT,งานผนังก่ออิฐมวลเบาภายใน 10 ซม. ฉาบปูน 2 ด้าน (สูตรบริษัท B),m2,173.96,0.0,173.96,282.33,49113.34,175.00,30443.00,79556.34,IN_SCOPE,"W-FL1-INT-Y11, W-FL1-INT-X4, W-FL1-INT-X6, W-FL2-INT-X5-FRONT, W-FL2-INT-Y11 (+7)"
+4. Architecture & Finishes,MAT-WOOD-SIDING,ไม้ฝาตีแนวนอนหน้าจั่วทาสี,m2,18.04,0.0,18.04,440.00,7936.98,200.00,3607.72,11544.70,IN_SCOPE,"GABLE-BACKING-FRONT, GABLE-SIDING-FRONT-01, GABLE-SIDING-FRONT-02, GABLE-SIDING-FRONT-03, GABLE-SIDING-FRONT-04 (+5)"
+5. Roofing & Accessories,MAT-FASCIA,เชิงชายไม้สังเคราะห์ทาสี,m,69.40,0.0,69.40,195.00,13533.00,105.00,7287.00,20820.00,IN_SCOPE,Perimeter eaves
+5. Roofing & Accessories,MAT-INSULATION,ฉนวนสะท้อนความร้อนใต้หลังคา,m2,168.18,0.0,168.18,100.00,16817.69,40.00,6727.07,23544.76,IN_SCOPE,Under-roof foil insulation
+5. Roofing & Accessories,MAT-RIDGE-CAP,ครอบสันหลังคาและตะเข้สัน (Dry Ridge),m,35.31,0.0,35.31,265.00,9357.85,115.00,4060.96,13418.81,IN_SCOPE,Ridge 9.70 m + Hip 25.61 m
+5. Roofing & Accessories,MAT-ROOF-TILE,มุงกระเบื้องหลังคาคอนกรีต (CPAC),m2,168.18,0.0,168.18,345.00,58021.02,145.00,24385.65,82406.66,IN_SCOPE,"ROOF-MAIN-HIP, ROOF-FRONT-GABLE"
+"6. Doors, Windows & Glazing",MAT-DOOR-ALUM-GLASS,ชุดประตู-หน้าต่างอลูมิเนียมกระจกใส 6 มม.,m2,24.00,0.0,24.00,3400.00,81600.00,550.00,13200.00,94800.00,IN_SCOPE,"WIN-FL1-LIV-LEFT, WIN-FL1-DIN-RIGHT, D-FL2-BALC1, D-FL2-BALC3, D-FL2-BALC2 (+1)"
+"6. Doors, Windows & Glazing",MAT-DOOR-WOOD,ชุดประตูไม้พร้อมวงกบและอุปกรณ์,m2,17.01,0.0,17.01,2750.00,46777.50,600.00,10206.00,56983.50,IN_SCOPE,"D-FL1-PARK-HALL, D-FL1-LIVING, D-FL1-REAR, D-FL1-BATH1, D-FL1-KITCHEN (+4)"
+"6. Doors, Windows & Glazing",MAT-LOUVER-PVC,ช่องเปิดบานเกล็ดพัดลมดูดอากาศ,set,3.00,0.0,3.00,350.00,1050.00,160.00,480.00,1530.00,IN_SCOPE,"OPEN-FAN-FL1-BATH1, OPEN-FAN-FL1-KITCHEN, OPEN-FAN-FL2-BATH2"
+"6. Doors, Windows & Glazing",MAT-MIRROR-6MM,กระจกเงาเจียรริม หนา 6 มม.,set,2.00,0.0,2.00,1350.00,2700.00,320.00,640.00,3340.00,IN_SCOPE,"MIR-FL1-BATH1-MIRROR, MIR-FL2-BATH2-MIRROR"
+"7. Plumbing, Sanitary & Drainage",MAT-BRASS-FIT,วาล์วทองเหลืองและมิเตอร์น้ำ,set,2.00,0.0,2.00,1100.00,2200.00,380.00,760.00,2960.00,IN_SCOPE,"WTR-VALVE-2IN, WTR-METER-01"
+"7. Plumbing, Sanitary & Drainage",MAT-CHROME-FIXTURE,ก๊อก/ฝักบัว/สายฉีดชำระทองเหลืองชุบโครเมียม,set,10.00,0.0,10.00,880.00,8800.00,280.00,2800.00,11600.00,IN_SCOPE,"SAN-FL1-BATH1-BIDET, SAN-FL1-BATH1-SHOWER, SAN-FL2-BATH2-BIDET, SAN-FL2-BATH2-SHOWER, SAN-FL1-BATH1-FD (+5)"
+"7. Plumbing, Sanitary & Drainage",MAT-MANHOLE-RC,บ่อพักระบายน้ำ คสล. สำเร็จรูป,set,8.00,0.0,8.00,1300.00,10400.00,550.00,4400.00,14800.00,IN_SCOPE,"DRAIN-MH-01, RW-MH-WEST-NW, RW-MH-WEST-MID, RW-MH-WEST-Y2_7, RW-MH-EAST-NE (+3)"
+"7. Plumbing, Sanitary & Drainage",MAT-PUMP-AUTO,ชุดปั๊มน้ำอัตโนมัติพร้อมแท่นรอง,set,1.00,0.0,1.00,7200.00,7200.00,1400.00,1400.00,8600.00,IN_SCOPE,PUMP-GND-AUTO-01
+"7. Plumbing, Sanitary & Drainage",MAT-PVC-PIPE,ท่อ PVC ชั้น 13.5/8.5 รวมข้อต่อ,m,214.52,0.0,214.52,105.00,22525.11,60.00,12871.49,35396.60,IN_SCOPE,"WTR-MAIN-4IN, WTR-TEE-4X2, WTR-BR-2IN-01, WTR-STUB-2IN, PIPE-CW-MAIN-DROP (+58)"
+"7. Plumbing, Sanitary & Drainage",MAT-RC-PIPE-600,ท่อระบายน้ำ คสล. Ø0.30-0.60 ม.,m,57.11,0.0,57.11,590.00,33694.50,260.00,14848.43,48542.93,IN_SCOPE,"DRAIN-PUB-600, RW-DRAIN-WEST-NW-TO-MID, RW-DRAIN-WEST-MID-TO-Y2_7, RW-DRAIN-WEST-Y2_7-TO-MH01, RW-DRAIN-EAST-NE-TO-MID (+3)"
+"7. Plumbing, Sanitary & Drainage",MAT-SANITARY-CERAMIC,ชุดสุขภัณฑ์เซรามิก (โถ/อ่างล้างหน้า),set,4.00,0.0,4.00,3500.00,14000.00,700.00,2800.00,16800.00,IN_SCOPE,"SAN-FL1-BATH1-BASIN, SAN-FL1-BATH1-WC, SAN-FL2-BATH2-BASIN, SAN-FL2-BATH2-WC"
+"7. Plumbing, Sanitary & Drainage",MAT-SINK-SS,อ่างล้างจานสแตนเลส 1 หลุม 1 ที่พักจาน,set,1.00,0.0,1.00,3000.00,3000.00,600.00,600.00,3600.00,IN_SCOPE,SAN-FL1-KIT-SINK-1_BOWL_1_DRAINER
+"7. Plumbing, Sanitary & Drainage",MAT-TANK-PE-1500L,"ถังเก็บน้ำ PE 1,500 ล. / ถังบำบัด 1,600 ล.",set,2.00,0.0,2.00,9200.00,18400.00,2000.00,4000.00,22400.00,IN_SCOPE,"TANK-GND-WATER-1500L, TANK-GND-SEPTIC-1600L"
+8. HVAC & Ventilation,MAT-COPPER-REF,ท่อทองแดงส่งน้ำยาแอร์หุ้มฉนวน,m,7.33,0.0,7.33,245.00,1795.85,115.00,842.95,2638.80,IN_SCOPE,"REF-FL1-LIVING, REF-FL2-BED1, REF-FL2-BED3, REF-FL2-BED4"
+8. HVAC & Ventilation,MAT-HVAC-UNIT,เครื่องปรับอากาศแยกส่วน / พัดลมดูดอากาศ,set,11.00,0.0,11.00,10900.00,119900.00,2000.00,22000.00,141900.00,IN_SCOPE,"AC-FL1-LIVING-IN, AC-FL1-LIVING-OUT, AC-FL2-BED1-IN, AC-FL2-BED1-OUT, AC-FL2-BED3-IN (+6)"
+9. Electrical Systems,MAT-CONDUIT-PVC,ท่อร้อยสายไฟ uPVC ชั้น 8.5,m,248.37,0.0,248.37,35.00,8693.08,26.00,6457.72,15150.80,IN_SCOPE,"ELEC-MAIN-POLE-DROP, ELEC-MAIN-UG-FRONT, ELEC-MAIN-UG-WEST, ELEC-MAIN-UG-ENTRY, ELEC-MAIN-WALL-RISER (+131)"
+9. Electrical Systems,MAT-ELEC-DOWNLIGHT,โคมไฟดาวน์ไลท์ LED ฝังฝ้า (รวมสายไฟย่อย),จุด,34.00,0.0,34.00,260.00,8840.00,200.00,6800.00,15640.00,IN_SCOPE,"LGT-FL1-LIV-01, LGT-FL1-LIV-02, LGT-FL1-LIV-03, LGT-FL1-LIV-04, LGT-FL1-HALL1-01 (+29)"
+9. Electrical Systems,MAT-ELEC-PVC,สวิตช์ เต้ารับมีกราวด์ และตู้ควบคุมไฟฟ้า,จุด,20.00,0.0,20.00,245.00,4900.00,220.00,4400.00,9300.00,IN_SCOPE,"DB-FL1-MAIN, SW-FL1-LIVING, SW-FL1-HALL1, SW-FL1-BATH1, SW-FL1-KITCHEN (+15)"
+9. Electrical Systems,MAT-ELEC-TBD,มิเตอร์ไฟฟ้าและสายเมน [needs_review: รอสรุปขนาดสาย],set,1.00,0.0,1.00,4200.00,4200.00,1800.00,1800.00,6000.00,IN_SCOPE,[needs_review] Provisional estimate — ELEC-METER-01
+9. Electrical Systems,MAT-WOOD-POLE,เสาไฟฟ้าไม้กลมอาบน้ำยา Ø0.20 ม. ยาว 6.50 ม.,set,1.00,0.0,1.00,3000.00,3000.00,1100.00,1100.00,4100.00,IN_SCOPE,POLE-ELEC-WOOD-01
+
+SUMMARY,SUBTOTAL,Direct Cost Subtotal,,,,,,1427039.59,,504528.64,1931568.24,IN_SCOPE,
+SUMMARY,FACTOR-F,Factor F,,,,1.2500,,,,,482892.06,IN_SCOPE,
+SUMMARY,GRAND-TOTAL,Grand Total (incl. Factor F),,,,,,,,,2414460.29,IN_SCOPE,
+
+Out of Scope,EXCL-IFCFURNITURE-KITCHEN_COUNTER_MAT,L-Shaped Kitchen Counter & Granite Top (IfcFurniture),ea,2.00,0.0,2.00,0.00,0.00,0.00,0.00,0.00,OUT_OF_SCOPE,"ไม่รวมในยอดราคาก่อสร้าง (แสดงไว้เพื่อยืนยันว่าตรวจสอบครบทุกรายการในโมเดล BIM ไม่มีตกหล่น) — FURN-FL1-KIT-COUNTER-L1, FURN-FL1-KIT-COUNTER-L2"
+Out of Scope,EXCL-IFCFURNITURE-STAINLESS_SINK,Kitchen Appliance / Refrigerator (IfcFurniture),ea,1.00,0.0,1.00,0.00,0.00,0.00,0.00,0.00,OUT_OF_SCOPE,ไม่รวมในยอดราคาก่อสร้าง (แสดงไว้เพื่อยืนยันว่าตรวจสอบครบทุกรายการในโมเดล BIM ไม่มีตกหล่น) — FURN-FL1-KIT-FRIDGE
+Out of Scope,EXCL-IFCFURNITURE-UPHOLSTERY_FABRIC,Upholstered Furniture — Sofa/Beds (IfcFurniture),ea,4.00,0.0,4.00,0.00,0.00,0.00,0.00,0.00,OUT_OF_SCOPE,"ไม่รวมในยอดราคาก่อสร้าง (แสดงไว้เพื่อยืนยันว่าตรวจสอบครบทุกรายการในโมเดล BIM ไม่มีตกหล่น) — FURN-FL1-LIV-SOFA, FURN-FL2-BED1-BED, FURN-FL2-BED3-BED, FURN-FL2-BED4-BED"
+Out of Scope,EXCL-IFCFURNITURE-WOOD_FURNITURE,Loose Wood Furniture — Tables/Chairs (IfcFurniture),ea,6.00,0.0,6.00,0.00,0.00,0.00,0.00,0.00,OUT_OF_SCOPE,"ไม่รวมในยอดราคาก่อสร้าง (แสดงไว้เพื่อยืนยันว่าตรวจสอบครบทุกรายการในโมเดล BIM ไม่มีตกหล่น) — FURN-FL1-LIV-COFFEE-TABLE, FURN-FL1-DIN-TABLE, FURN-FL1-DIN-CHAIR-1, FURN-FL1-DIN-CHAIR-2, FURN-FL1-DIN-CHAIR-3 (+1)"
+Out of Scope,EXCL-ROAD,Public Concrete Front Road (IfcRoad + Road Slab),m2,60.00,0.0,60.00,0.00,0.00,0.00,0.00,0.00,OUT_OF_SCOPE,"ไม่รวมในยอดราคาก่อสร้าง (แสดงไว้เพื่อยืนยันว่าตรวจสอบครบทุกรายการในโมเดล BIM ไม่มีตกหล่น) — ROAD-FRONT-6M, SLAB-ROAD-FRONT-6M"
+Out of Scope,EXCL-SOIL,Existing Site Ground Plane (IfcSoil),m2,0.00,0.0,0.00,0.00,0.00,0.00,0.00,0.00,OUT_OF_SCOPE,ไม่รวมในยอดราคาก่อสร้าง (แสดงไว้เพื่อยืนยันว่าตรวจสอบครบทุกรายการในโมเดล BIM ไม่มีตกหล่น) — SITE-GROUND-00

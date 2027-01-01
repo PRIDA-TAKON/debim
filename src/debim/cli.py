@@ -1662,6 +1662,53 @@ def cmd_boq(args):
         prov_key = province_name.upper()
         province_mult = PROVINCIAL_PRICE_INDEX.get(prov_key, PROVINCIAL_PRICE_INDEX.get(province_name, 1.05))
 
+    formulas_arg = getattr(args, "formulas", None)
+    specs_arg = getattr(args, "specs", None)
+    factor_f_arg = getattr(args, "factor_f", None)
+    out_dir_arg = getattr(args, "out_dir", None)
+    if any(x is not None for x in (formulas_arg, specs_arg, factor_f_arg, out_dir_arg)):
+        from debim.final_boq import generate_final_boq
+
+        prices_arg = getattr(args, "prices", None)
+        if not prices_arg:
+            console.print("[bold red]Error:[/bold red] Please supply -p / --prices when running configurable Final BOQ.")
+            sys.exit(1)
+        result = generate_final_boq(
+            manifest_path=manifest,
+            prices_path=prices_arg,
+            specs_path=specs_arg,
+            formulas_path=formulas_arg,
+            factor_f_override=factor_f_arg,
+            out_dir=out_dir_arg,
+            province_multiplier=province_mult,
+        )
+        if fmt == "json":
+            sys.stdout.write(json.dumps({
+                "status": "ok",
+                "project_id": result.project_id,
+                "project_name": result.project_name,
+                "direct_cost": round(result.direct_cost, 2),
+                "subtotal_material": round(result.subtotal_material, 2),
+                "subtotal_labor": round(result.subtotal_labor, 2),
+                "factor_f": round(result.factor_f, 4),
+                "grand_total": round(result.grand_total, 2),
+                "gfa_m2": round(result.gfa_m2, 2),
+                "in_scope_count": len(result.in_scope_rows),
+                "out_of_scope_count": len(result.out_of_scope_rows),
+                "accounted_elements": result.meta["accounted_elements"],
+                "total_elements": result.meta["total_qto_elements"],
+                "output_files": [str(p) for p in result.output_files],
+            }, indent=2, ensure_ascii=False) + "\n")
+        else:
+            console.print(f"[bold green]Final BOQ complete:[/bold green] {result.project_name} ({result.project_id})")
+            console.print(f"  Elements accounted : {result.meta['accounted_elements']}/{result.meta['total_qto_elements']}")
+            console.print(f"  Direct Cost        : {result.direct_cost:,.2f} THB (Mat {result.subtotal_material:,.2f} + Lab {result.subtotal_labor:,.2f})")
+            console.print(f"  Factor F           : {result.factor_f:.4f}")
+            console.print(f"  Grand Total        : [bold]{result.grand_total:,.2f} THB[/bold]" + (f" ({result.grand_total / result.gfa_m2:,.2f} THB/m²)" if result.gfa_m2 > 0 else ""))
+            for fp in result.output_files:
+                console.print(f"  -> {fp}")
+        return
+
     if fmt != "json":
         console.print(
             f"[bold blue]Generating Bill of Quantities (BOQ) for:[/bold blue] {manifest} "
@@ -4230,6 +4277,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_boq.add_argument("-j", "--jurisdiction", default="th", help="Pricing catalog jurisdiction (default: 'th', e.g. 'sg', 'us', 'uk')")
     p_boq.add_argument("--rules", default="cg-v480", help="Pricing rules standard (e.g. 'cg-v480' for Thai CGD v480)")
     p_boq.add_argument("-p", "--prices", help="Path to price catalog file")
+    p_boq.add_argument("--formulas", help="Path to custom formulas.yaml / formulas.json (waste %, Factor F, Out-of-Scope rules)")
+    p_boq.add_argument("-s", "--specs", help="Path to specs.yaml manifest to compile specifications.md alongside Final BOQ")
+    p_boq.add_argument("--factor-f", type=float, default=None, help="Explicit Factor F override (overrides formulas.yaml & CGD v480 table)")
+    p_boq.add_argument("-o", "--out-dir", help="Output directory for boq_final.csv, boq_final.md, and specifications.md")
     p_boq.add_argument("--standards", action="store_true", help="Populate unit pricing and embodied carbon from debim-standards CGD v480 catalog")
     p_boq.add_argument("--province", help="Select provincial price index multiplier")
     p_boq.add_argument("--export-excel", help="Target Excel (.xlsx) file path to export BOQ sheets")

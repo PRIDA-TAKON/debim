@@ -27,6 +27,7 @@ class PriceItem(BaseModel):
     unit: str
     material_cost: float = 0.0
     labor_cost: float = 0.0
+    currency: Optional[str] = None  # Defaults to PriceCatalog.currency (e.g. "THB", "USD")
     standards: Optional[PriceItemStandards] = None
 
 
@@ -1139,13 +1140,21 @@ def estimate_cost(
                 break
 
     if qto.total_pile_length > 0:
-        for code, item in catalog.items.items():
-            if "pile" in code.lower() or "เข็ม" in item.name or "pile" in item.name.lower():
-                if "drive" not in code.lower() and "cut" not in code.lower() and "ตอก" not in item.name and "ตัด" not in item.name:
-                    quantities_by_code[code] = (
-                        quantities_by_code.get(code, 0.0) + qto.total_pile_length
-                    )
-                    break
+        has_mapped_pile = any(
+            "pile" in c.lower()
+            and "drive" not in c.lower()
+            and "cut" not in c.lower()
+            and "chip" not in c.lower()
+            for c in quantities_by_code.keys()
+        )
+        if not has_mapped_pile:
+            for code, item in catalog.items.items():
+                if "pile" in code.lower() or "เข็ม" in item.name or "pile" in item.name.lower():
+                    if "drive" not in code.lower() and "cut" not in code.lower() and "chip" not in code.lower() and "ตอก" not in item.name and "ตัด" not in item.name:
+                        quantities_by_code[code] = (
+                            quantities_by_code.get(code, 0.0) + qto.total_pile_length
+                        )
+                        break
 
     if qto.total_pile_count > 0:
         for code, item in catalog.items.items():
@@ -1202,12 +1211,32 @@ def estimate_cost(
                     break
 
     if qto.total_wall_tile_area > 0:
-        for code, item in catalog.items.items():
-            if "tile" in code.lower() or "กระเบื้อง" in item.name:
-                quantities_by_code[code] = (
-                    quantities_by_code.get(code, 0.0) + qto.total_wall_tile_area
+        has_mapped_wall_tile = any(
+            "wall-tile" in c.lower() or ("tile" in c.lower() and "30x60" in c.lower())
+            for c in quantities_by_code.keys()
+        )
+        if not has_mapped_wall_tile:
+            # Prefer explicit wall tile items before generic tile items (never dump onto roof/floor tile)
+            wall_tile_code = None
+            for code, item in catalog.items.items():
+                c_low = code.lower()
+                if "roof" in c_low or "floor" in c_low or "60x60" in c_low:
+                    continue
+                if "wall-tile" in c_low or "กระเบื้องผนัง" in item.name or "กระเบื้องบุผนัง" in item.name:
+                    wall_tile_code = code
+                    break
+            if not wall_tile_code:
+                for code, item in catalog.items.items():
+                    c_low = code.lower()
+                    if "roof" in c_low or "floor" in c_low or "60x60" in c_low:
+                        continue
+                    if "tile" in c_low or "กระเบื้อง" in item.name:
+                        wall_tile_code = code
+                        break
+            if wall_tile_code and wall_tile_code not in quantities_by_code:
+                quantities_by_code[wall_tile_code] = (
+                    quantities_by_code.get(wall_tile_code, 0.0) + qto.total_wall_tile_area
                 )
-                break
 
     # 6. Map roof items (Structural steel truss, Roof tiles, Ridge/Hip caps, Fascia, Insulation, Purlins, Rafters)
     if qto.total_roof_purlin_length > 0:

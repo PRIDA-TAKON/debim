@@ -1,0 +1,68 @@
+# ตัวอย่างเทมเพลตบริษัท B (ภาษาไทย / THB) — ต่างจากโปรไฟล์ EN เพื่อสาธิตการสลับเทมเพลต
+# สังเกตความต่าง: เผื่อเสียหาย 3%/3%/7%, Factor F คงที่ 1.25, และใช้สูตรผสมเฉพาะของบริษัท B
+
+concrete_waste_pct: 3.0
+formwork_waste_pct: 3.0
+rebar_waste_pct: 7.0
+
+rebar_ratio_kg_per_m3:
+  IfcColumn: 140.0
+  IfcBeam: 120.0
+  IfcSlab: 85.0
+  IfcWall: 60.0
+  IfcStair: 120.0
+
+roof_steel_kg_per_m2: 18.0
+stair_formwork_m2_per_m3: 8.5
+
+wall_masonry:
+  bricks_per_sqm: 140
+  mortar_m3_per_sqm: 0.025
+  plaster_sides: 2
+  paint_coats: 2
+  paint_m2_per_liter: 10.0
+
+boq:
+  factor_f: 1.2500          # ตัวอย่างบริษัทเอกชนคิดค่าดำเนินการ+กำไรรวม 25% แทนตาราง ว480
+  exclude_classes:
+    - IfcFurniture
+    - IfcRoad
+    - IfcSoil
+  exclude_materials:
+    - CONCRETE_ROAD
+    - GROUND_SOIL
+  treat_slab_materials_as_screed:
+    - FLOOR_FINISH
+  out_of_scope_note: "ไม่รวมในยอดราคาก่อสร้าง (แสดงไว้เพื่อยืนยันว่าตรวจสอบครบทุกรายการในโมเดล BIM ไม่มีตกหล่น)"
+
+exchange_rates:
+  THB: 1.0
+  USD: 35.00                # อัตราแลกเปลี่ยนสมมติของบริษัท B
+
+# บริษัท B คำนวณราคาต่อหน่วยเฉพาะบางรายการ (ส่วนรายการที่ไม่ได้ระบุไว้จะใช้ราคาตรงจาก prices.yaml)
+assemblies:
+  MAT-WALL-INT:
+    unit: "m2"
+    description: "งานผนังก่ออิฐมวลเบาภายใน 10 ซม. ฉาบปูน 2 ด้าน (สูตรบริษัท B)"
+    labor_cost: 175.0
+    components:
+      - ref: "RAW-AAC-BLOCK-75MM"
+        qty_per_unit: 8.33
+        waste_pct: 3.0
+      - ref: "RAW-CEMENT-BAG-50KG"
+        qty_per_unit: 0.32
+        waste_pct: 3.0
+      - ref: "RAW-SAND-FINE"
+        qty_per_unit: 0.040
+        waste_pct: 8.0
+      - ref: "RAW-WATER"
+        qty_per_unit: 0.015
+
+  MAT-REBAR-DB12:
+    unit: "kg"
+    description: "เหล็กเส้นข้ออ้อย DB12 (SD40) แปลงจากราคาต่อเส้น (10 ม.) เป็นบาท/กก."
+    labor_cost: 4.2
+    components:
+      - ref: "RAW-DB12-10M-BAR"
+        qty_per_unit: 0.112613
+        note: "แปลงหน่วย: เส้น (10 ม. / 8.88 กก.) -> กก."
