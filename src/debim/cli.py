@@ -982,11 +982,76 @@ def cmd_bundle(args):
 
 
 def cmd_audit(args):
+    from debim.rules_engine import evaluate_rule_template, list_rule_templates
+
+    if getattr(args, "list_rules", False):
+        templates = list_rule_templates()
+        table = Table(title="Built-in Building Code & Zoning Rule Templates", show_header=True, header_style="bold cyan")
+        table.add_column("ID (use with -r)", style="bold green")
+        table.add_column("Jurisdiction", style="yellow")
+        table.add_column("Name", style="white")
+        for t in templates:
+            table.add_row(t["id"], t["jurisdiction"], t["name"])
+        console.print(table)
+        return
+
     manifest_target = args.manifest or getattr(args, "positional_manifest", None)
     manifest_path = resolve_default_manifest_path(manifest_target)
     if not manifest_path.exists():
         console.print(f"[bold red]Error:[/bold red] Manifest '{manifest_path}' not found.")
         sys.exit(1)
+
+    rules_arg = getattr(args, "rules", None)
+    fmt = (getattr(args, "format", "text") or "text").lower()
+    if rules_arg:
+        import json as _json
+
+        try:
+            report = evaluate_rule_template(manifest_path, rules=rules_arg)
+        except Exception as e:
+            console.print(f"[bold red]Rule Template Error:[/bold red] {e}")
+            sys.exit(1)
+
+        if fmt == "json":
+            print(_json.dumps(report.model_dump(), indent=2, ensure_ascii=False))
+            if report.error_count > 0:
+                sys.exit(1)
+            return
+
+        console.print(
+            Panel(
+                f"[bold cyan]{report.name}[/bold cyan]\n"
+                f"[dim]Profile:[/dim] [green]{report.profile}[/green] | [dim]Jurisdiction:[/dim] [yellow]{report.jurisdiction}[/yellow]\n"
+                f"[dim]Site:[/dim] {report.metrics.site_area_sqm:.1f} m² | "
+                f"[dim]Footprint:[/dim] {report.metrics.footprint_area_sqm:.1f} m² | "
+                f"[dim]GFA:[/dim] {report.metrics.gross_floor_area_sqm:.1f} m² | "
+                f"[dim]Height:[/dim] {report.metrics.building_height_m:.2f} m ({report.metrics.num_storeys}F)\n"
+                f"[dim]FAR:[/dim] [cyan]{report.metrics.far:.2f}[/cyan] | "
+                f"[dim]BCR:[/dim] [cyan]{report.metrics.bcr*100:.1f}%[/cyan] | "
+                f"[dim]OSR (site):[/dim] [cyan]{report.metrics.osr_to_site*100:.1f}%[/cyan] | "
+                f"[dim]OSR (GFA):[/dim] [cyan]{report.metrics.osr_to_gfa*100:.1f}%[/cyan]\n"
+                + (f"[yellow]{report.disclaimer}[/yellow]" if report.disclaimer else ""),
+                title="[bold green]debim Rule Template Compliance Audit[/bold green]",
+            )
+        )
+        for issue in report.issues:
+            tag_str = f" ({issue.element_tag})" if issue.element_tag else ""
+            if issue.severity == "Error":
+                console.print(f"  [bold red]✖ ERROR  [/bold red] [{issue.rule_id}]{tag_str} {issue.message}")
+            elif issue.severity == "Warning":
+                console.print(f"  [bold yellow]▲ WARNING[/bold yellow] [{issue.rule_id}]{tag_str} {issue.message}")
+            elif issue.severity == "Pass":
+                console.print(f"  [bold green]✓ PASS   [/bold green] [{issue.rule_id}]{tag_str} {issue.message}")
+            else:
+                console.print(f"  [cyan]ℹ INFO   [/cyan] [{issue.rule_id}]{tag_str} {issue.message}")
+        console.print(
+            f"\n[bold]Summary:[/bold] [green]{report.passed_count} passed[/green] | "
+            f"[yellow]{report.warning_count} warnings[/yellow] | "
+            f"[red]{report.error_count} errors[/red]"
+        )
+        if report.error_count > 0:
+            sys.exit(1)
+        return
 
     apply_fixes = getattr(args, "fix", False)
     jurisdiction = getattr(args, "jurisdiction", "th") or "th"
@@ -4169,7 +4234,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit = subparsers.add_parser("audit", help="Run 5-Layer Architectural & Engineering Audit Matrix")
     _add_manifest_args(p_audit)
     p_audit.add_argument("-j", "--jurisdiction", default="th", help="Building control regulations jurisdiction (default: 'th', e.g. 'sg', 'us', 'uk')")
-    p_audit.add_argument("-r", "--rules", help="Path to custom audit rules YAML file")
+    p_audit.add_argument("-r", "--rules", help="Path to custom audit rules YAML/JSON or built-in template name (e.g. th_mr55_full, bma_ordinance_2544, bkk_zone_y3, bkk_zone_k1)")
+    p_audit.add_argument("--list-rules", action="store_true", help="List available built-in law and zoning rule templates")
+    p_audit.add_argument("-f", "--format", default="text", help="Output format when using --rules: text or json")
     p_audit.add_argument("--fix", action="store_true", help="Apply auto-fix structured remediations")
     p_audit.add_argument("--log-dir", help="Directory path to export telemetry audit_log.json and audit_report.md")
     p_audit.add_argument("--physics", action="store_true", default=False, help="Run 3D load-path physics check for floating elements")

@@ -556,10 +556,24 @@ pub struct RepeatStoreyRule {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SiteBoundary {
+    #[serde(default)]
+    pub boundary: Option<Vec<[f64; 2]>>,
+    #[serde(default)]
+    pub bounding_box: Option<[f64; 4]>,
+    #[serde(default)]
+    pub front_road_width: Option<f64>,
+    #[serde(default)]
+    pub front_axis: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProjectManifest {
     #[serde(default)]
     pub schema: Option<String>,
     pub project: ProjectInfo,
+    #[serde(default)]
+    pub site: Option<SiteBoundary>,
     #[serde(default)]
     pub spatial_structure: SpatialStructure,
     #[serde(default)]

@@ -16,8 +16,8 @@ fn main() {
         Commands::Validate { manifest, format, strict } => {
             commands::execute_validate(&manifest, &format, strict)
         }
-        Commands::Audit { manifest, rules, format } => {
-            commands::execute_audit(&manifest, rules.as_deref(), &format)
+        Commands::Audit { manifest, rules, list_rules, format } => {
+            commands::execute_audit(&manifest, rules.as_deref(), list_rules, &format)
         }
         Commands::Physics {
             manifest,

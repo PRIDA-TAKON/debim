@@ -479,6 +479,8 @@ fn default_frame_width() -> f64 {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ResolvedManifest {
     pub project_name: String,
+    #[serde(default)]
+    pub site: Option<crate::ast::SiteBoundary>,
     pub storeys: Vec<Storey>,
     #[serde(default)]
     pub grids: Grids,
@@ -1312,6 +1314,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
 
     let mut resolved = ResolvedManifest {
         project_name: manifest.project.name.clone(),
+        site: manifest.site.clone(),
         storeys: manifest.spatial_structure.storeys.clone(),
         grids: manifest.grids.clone(),
         material_categories,

@@ -58,9 +58,13 @@ pub enum Commands {
         #[arg(short = 'm', long = "manifest", default_value = "project.yaml")]
         manifest: PathBuf,
 
-        /// Path to custom building code rules file (YAML/JSON)
+        /// Built-in rule template name (e.g. th_mr55_full, bma_ordinance_2544, bkk_zone_y3, bkk_zone_k1) or path to YAML/JSON rules file
         #[arg(short = 'r', long = "rules")]
         rules: Option<PathBuf>,
+
+        /// List available built-in law and zoning rule templates
+        #[arg(long = "list-rules", default_value_t = false)]
+        list_rules: bool,
 
         /// Output format: text or json
         #[arg(short = 'f', long = "format", default_value = "text")]
