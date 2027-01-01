@@ -45,6 +45,7 @@ struct PhysicsBody {
     p2_3d: Option<[f64; 3]>,
     profile_depth: f64,
     host_wall_tag: Option<String>,
+    layer: String,
 }
 
 impl PhysicsBody {
@@ -96,6 +97,10 @@ pub struct PhysicsReport {
     pub total_elements: usize,
     pub anchored_count: usize,
     pub supported_count: usize,
+    #[serde(default)]
+    pub anchored_elements: Vec<String>,
+    #[serde(default)]
+    pub supported_elements: Vec<String>,
     pub error_count: usize,
     pub warning_count: usize,
     pub errors: Vec<PhysicsDiagnostic>,
@@ -172,6 +177,11 @@ fn is_anchor_body(body: &PhysicsBody, ground_z: f64, tol: f64, selectors: &[Stri
                         }
                     }
                 }
+                "layer" => {
+                    if !body.layer.is_empty() && glob_match(v.trim(), &body.layer) {
+                        return true;
+                    }
+                }
                 _ => {}
             }
         } else if glob_match(s, &body.tag) || glob_match(s, &body.ifc_class) {
@@ -208,6 +218,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
             p2_3d: None,
             profile_depth: c.height,
             host_wall_tag: None,
+            layer: String::new(),
         });
     }
 
@@ -229,6 +240,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
             p2_3d: Some(b.end),
             profile_depth: b.depth,
             host_wall_tag: None,
+            layer: String::new(),
         });
     }
 
@@ -266,6 +278,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
             p2_3d: None,
             profile_depth: w.height,
             host_wall_tag: None,
+            layer: String::new(),
         });
     }
 
@@ -285,6 +298,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
             p2_3d: None,
             profile_depth: cw.height,
             host_wall_tag: None,
+            layer: String::new(),
         });
     }
 
@@ -305,6 +319,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
             p2_3d: None,
             profile_depth: s.thickness,
             host_wall_tag: None,
+            layer: String::new(),
         });
     }
 
@@ -319,14 +334,15 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
             ifc_class: "IfcFooting".to_string(),
             storey: Some(f.storey.clone()),
             polygon_2d: poly,
-            z_min: f.position[2] - f.thickness,
-            z_max: f.position[2],
+            z_min: f.position[2],
+            z_max: f.position[2] + f.thickness,
             can_support: true,
             is_linear_inclined: false,
             p1_3d: None,
             p2_3d: None,
             profile_depth: f.thickness,
             host_wall_tag: None,
+            layer: String::new(),
         });
     }
 
@@ -365,6 +381,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
             p2_3d: None,
             profile_depth: rise.max(0.2),
             host_wall_tag: None,
+            layer: String::new(),
         });
     }
 
@@ -395,6 +412,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
                 p2_3d: None,
                 profile_depth: st.waist_thickness,
                 host_wall_tag: None,
+            layer: String::new(),
             });
         } else {
             let poly = Polygon2D::from_obb(st.position[0], st.position[1], st.width, 3.0, 0.0);
@@ -411,6 +429,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
                 p2_3d: None,
                 profile_depth: st.waist_thickness,
                 host_wall_tag: None,
+            layer: String::new(),
             });
         }
     }
@@ -437,6 +456,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
             p2_3d: None,
             profile_depth: op.height,
             host_wall_tag: op.host_wall.clone(),
+            layer: String::new(),
         });
     }
 
@@ -461,6 +481,7 @@ fn build_physics_bodies(resolved: &ResolvedManifest) -> Vec<PhysicsBody> {
             p2_3d: None,
             profile_depth: fur.height,
             host_wall_tag: None,
+            layer: String::new(),
         });
     }
 
@@ -497,7 +518,21 @@ pub fn run_physics_check(
     manifest_path: Option<&str>,
     opts: &PhysicsOptions,
 ) -> PhysicsReport {
-    let bodies = build_physics_bodies(resolved);
+    run_physics_check_with_layers(resolved, manifest_path, opts, &HashMap::new())
+}
+
+fn run_physics_check_with_layers(
+    resolved: &ResolvedManifest,
+    manifest_path: Option<&str>,
+    opts: &PhysicsOptions,
+    layer_by_tag: &HashMap<String, String>,
+) -> PhysicsReport {
+    let mut bodies = build_physics_bodies(resolved);
+    for b in &mut bodies {
+        if let Some(layer) = layer_by_tag.get(&b.tag) {
+            b.layer = layer.clone();
+        }
+    }
     let n = bodies.len();
     let tol = opts.tol.max(1e-5);
 
@@ -517,12 +552,14 @@ pub fn run_physics_check(
         tag_to_idx.insert(b.tag.as_str(), i);
     }
 
-    // Build adjacency graph: adj[lower] -> Vec<upper>
+    // Build adjacency graph: adj[lower] -> Vec<upper> and reverse supporters_map[upper] -> Vec<lower>
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut supporters_map: Vec<Vec<usize>> = vec![Vec::new(); n];
     for i in 0..n {
         if let Some(host) = &bodies[i].host_wall_tag {
             if let Some(&h_idx) = tag_to_idx.get(host.as_str()) {
                 adj[h_idx].push(i);
+                supporters_map[i].push(h_idx);
                 continue;
             }
         }
@@ -548,23 +585,27 @@ pub fn run_physics_check(
                     || bodies[j].ifc_class == "IfcRoof"
                 {
                     adj[i].push(j);
+                    supporters_map[j].push(i);
                 } else if opts.allow_lateral
                     && (bodies[i].ifc_class == "IfcBeam" || bodies[i].ifc_class == "IfcWall")
                 {
                     adj[i].push(j);
+                    supporters_map[j].push(i);
                 }
             }
         }
     }
 
     // Seed BFS from physical anchors
+    let mut anchored_set: HashSet<usize> = HashSet::new();
     let mut supported: HashSet<usize> = HashSet::new();
     let mut queue: VecDeque<usize> = VecDeque::new();
-    let mut anchored_count = 0usize;
+    let mut anchored_elements: Vec<String> = Vec::new();
 
     for (i, b) in bodies.iter().enumerate() {
         if is_anchor_body(b, ground_z, tol, &opts.anchors) {
-            anchored_count += 1;
+            anchored_set.insert(i);
+            anchored_elements.push(b.tag.clone());
             supported.insert(i);
             queue.push_back(i);
         }
@@ -577,6 +618,14 @@ pub fn run_physics_check(
             }
         }
     }
+
+    let anchored_count = anchored_elements.len();
+    let supported_elements: Vec<String> = bodies
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| supported.contains(i))
+        .map(|(_, b)| b.tag.clone())
+        .collect();
 
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -617,12 +666,12 @@ pub fn run_physics_check(
         let hint = if let Some(ref nt) = best_tag {
             if best_xy <= tol && gap_mm.abs() > 0.5 {
                 format!(
-                    "Adjust placement.offset_z by {:+.0}mm to seat '{}' on '{}'",
+                    "Adjust placement.offset_z by {:+.1}mm to seat '{}' on '{}'",
                     -gap_mm, b.tag, nt
                 )
             } else {
                 format!(
-                    "Move '{}' closer to '{}' (XY distance {:.3}m, vertical gap {:+.0}mm) or add supporting column/wall",
+                    "Move '{}' closer to '{}' (XY distance {:.3}m, vertical gap {:+.1}mm) or add supporting column/wall",
                     b.tag, nt, best_xy, gap_mm
                 )
             }
@@ -688,6 +737,60 @@ pub fn run_physics_check(
         }
     }
 
+    // Check cantilevered beams/members (parity with Python _check_large_overhangs)
+    for (i, b) in bodies.iter().enumerate() {
+        if anchored_set.contains(&i) || !supported.contains(&i) {
+            continue;
+        }
+        if b.ifc_class != "IfcBeam" && b.ifc_class != "IfcMember" {
+            continue;
+        }
+        let sups = &supporters_map[i];
+        if sups.is_empty() {
+            continue;
+        }
+        let mut max_dist = 0.0_f64;
+        for pt in &b.polygon_2d.pts {
+            let mut min_to_sup = f64::INFINITY;
+            for &s_idx in sups {
+                let d = bodies[s_idx].polygon_2d.distance_to(&Polygon2D::new(vec![*pt]));
+                if d < min_to_sup {
+                    min_to_sup = d;
+                }
+            }
+            if min_to_sup.is_finite() && min_to_sup > max_dist {
+                max_dist = min_to_sup;
+            }
+        }
+        let span = match (b.p1_3d, b.p2_3d) {
+            (Some(p1), Some(p2)) => ((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2)).sqrt(),
+            _ => 0.0,
+        };
+        let limit = (0.35 * span).max(1.5);
+        if max_dist > limit {
+            warnings.push(PhysicsDiagnostic {
+                code: "W501_LARGE_OVERHANG".to_string(),
+                severity: "WARNING".to_string(),
+                tag: b.tag.clone(),
+                ifc_class: b.ifc_class.clone(),
+                storey: b.storey.clone(),
+                z_min: round_n(b.z_min, 6),
+                z_max: round_n(b.z_max, 6),
+                nearest_element: None,
+                vertical_gap_mm: 0.0,
+                xy_distance_m: Some(round_n(max_dist, 4)),
+                hint: format!(
+                    "Add column/beam support within {:.2}m of '{}' cantilever end.",
+                    max_dist, b.tag
+                ),
+                message: format!(
+                    "{} '{}' cantilevers {:.2}m beyond its nearest support (threshold {:.2}m).",
+                    b.ifc_class, b.tag, max_dist, limit
+                ),
+            });
+        }
+    }
+
     let valid = errors.is_empty();
     PhysicsReport {
         status: if valid { "ok" } else { "error" }.to_string(),
@@ -700,6 +803,8 @@ pub fn run_physics_check(
         total_elements: n,
         anchored_count,
         supported_count: supported.len(),
+        anchored_elements,
+        supported_elements,
         error_count: errors.len(),
         warning_count: warnings.len(),
         errors,
@@ -715,8 +820,21 @@ pub fn physics_check_yaml(
 ) -> Result<PhysicsReport, String> {
     let manifest: crate::ast::ProjectManifest =
         serde_yaml::from_str(yaml_str).map_err(|e| format!("YAML parse error: {e}"))?;
+    let mut layer_by_tag: HashMap<String, String> = HashMap::new();
+    if let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(yaml_str) {
+        if let Some(elems) = val.get("elements").and_then(|v| v.as_sequence()) {
+            for el in elems {
+                if let (Some(tag), Some(layer)) = (
+                    el.get("tag").and_then(|v| v.as_str()),
+                    el.get("layer").and_then(|v| v.as_str()),
+                ) {
+                    layer_by_tag.insert(tag.to_string(), layer.to_string());
+                }
+            }
+        }
+    }
     let resolved = resolve_manifest(&manifest);
-    Ok(run_physics_check(&resolved, manifest_path, opts))
+    Ok(run_physics_check_with_layers(&resolved, manifest_path, opts, &layer_by_tag))
 }
 
 #[cfg(test)]

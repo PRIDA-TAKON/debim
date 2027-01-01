@@ -2266,7 +2266,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                 } else {
                     width * depth
                 };
-                let footing_bottom_z = storey_elev + offset_z - thickness;
+                let footing_bottom_z = storey_elev + offset_z;
                 resolved.footings.push(ResolvedFooting {
                     tag: tag.clone(),
                     storey: storey_id.to_string(),
