@@ -58,11 +58,12 @@ fn tools_list() -> Value {
             },
             {
                 "name": "debim_audit",
-                "description": "Run structural continuity and building code compliance audit.",
+                "description": "Run building code, zoning (FAR/BCR/OSR), setback, and structural continuity audit. Pass optional 'rules' as a built-in template ID (th_mr55_full, bma_ordinance_2544, bkk_zone_y3, bkk_zone_y5, bkk_zone_p3, bkk_zone_k1) or raw YAML/JSON rules string.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "yaml": { "type": "string" }
+                        "yaml": { "type": "string" },
+                        "rules": { "type": "string", "description": "Optional built-in rule template ID or raw YAML/JSON rules string (supports extends)." }
                     },
                     "required": ["yaml"]
                 }
@@ -175,7 +176,11 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
             let manifest: ProjectManifest =
                 serde_yaml::from_str(yaml).map_err(|e| format!("YAML error: {e}"))?;
             let resolved = resolve_manifest(&manifest);
-            let report = run_full_audit_with_rules(&resolved, &ComplianceRules::default());
+            let rules = match args.get("rules").and_then(|v| v.as_str()) {
+                Some(r) if !r.trim().is_empty() => debim_core::load_compliance_rules_str(r)?,
+                _ => ComplianceRules::default(),
+            };
+            let report = run_full_audit_with_rules(&resolved, &rules);
             serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
         }
         "debim_space_to_walls" => {

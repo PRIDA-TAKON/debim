@@ -49,10 +49,24 @@ elements:
   - { class: IfcSpace, tag: SP1, name: Living, height: 2.8, placement: { boundary: [["1","A"],["2","A"],["2","B"],["1","B"]], storey: L1 } }
 ```
 
-## Self-Healing AI Loop
+## Self-Healing AI Loop (Zero-Python Rust Core)
 1. `debim validate -m project.debim --format json` -> inspect `code` + `hint`, fix errors
-2. `debim audit -m project.debim --rules rules.yaml` -> verify building code compliance
-3. `debim compile -m project.debim -o model.ifc` -> zero-defect IFC4 STEP output
+2. `debim audit --list-rules` -> list built-in law/zoning templates (`th_mr55_full`, `bma_ordinance_2544`, `bkk_zone_y3`, `bkk_zone_y5`, `bkk_zone_p3`, `bkk_zone_k1`)
+3. `debim audit -m project.debim -r <template_id|rules.yaml> -f json` -> check FAR/BCR/OSR, setbacks, envelope, ceiling, stairs, doors, ventilation, bath drop & clashes
+4. `debim physics -m project.debim --format json` -> verify 3D load-path & floating elements
+5. `debim compile -m project.debim -o model.ifc` -> zero-defect IFC4 STEP output
+
+## Optional Python Extras (Install Only When Needed)
+The Rust core handles `init`, `schema`, `validate`, `audit` (rule templates), `physics`, `space-to-walls`, `frame`, `qto`, `boq`, `calc`, `spec`, `compile`, `import`, `diff`, `dxf`, `dxf-read`, `view`, and `mcp` with **zero Python required**.
+Install optional Python extras only for:
+- `debim[cad]` (`ezdxf`, `shapely`) — 42-sheet Paper Space production DXF (`debim draw dxf`)
+- `debim[ifc]` (`ifcopenshell`) — IFC schema introspection, `docs`/`exemplar`, and legacy Python compiler
+- `debim[docx]` (`python-docx`) — Word/DOCX specification book export (`to-docx`)
+- `debim[excel]` (`openpyxl`) — Excel BOQ workbook export
+- `debim[mcp]` (`mcp`) — Python FastMCP server (Rust `debim mcp` needs no install)
+- `debim[scan]` (`numpy`, `scipy`, `plyfile`) — point-cloud / 3D scan processing
+- `debim[civil]` (`numpy`, `shapely`, `scipy`, `pyproj`) — civil/GIS coordinate transforms
+- `5-Layer Python Audit` (`debim audit` without `-r` on Python CLI) — adds Furniture SAT, MEP slope/vent/DB checks, pipe-vs-footing clash, and `--fix` proposals
 "#;
 
 pub fn execute_schema(format: &str) -> Result<(), String> {

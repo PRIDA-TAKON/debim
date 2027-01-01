@@ -99,7 +99,7 @@ doc.export_html_3d("pavilion_3d.html")      # Standalone Three.js InstancedMesh 
 |---|---|---|
 | `prices.yaml` | Unit material & labor rates + Factor F | `debim boq -p prices.yaml` |
 | `formulas.yaml` | Waste %, rebar `kg/m³`, brick/mortar/plaster/paint ratios | `debim qto --formulas formulas.yaml` |
-| `rules.yaml` | Building code thresholds & severity overrides (TH MR 55 / IBC) | `debim audit --rules rules.yaml` |
+| `rules.yaml` / `rules/*.yaml` | Swappable building-code & zoning templates (`th_mr55_full`, `bma_ordinance_2544`, `bkk_zone_y3`, `bkk_zone_y5`, `bkk_zone_p3`, `bkk_zone_k1`, supports `extends:`). *Sample templates — verify against official law before submission.* | `debim audit --list-rules` / `debim audit -m project.debim -r bkk_zone_y3` |
 | `calc_structural.yaml` | Factored gravity loads (`1.4DL+1.7LL`), beam L/d, column DCR | `debim calc -c calc_structural.yaml` |
 | `calc_electrical.yaml` | VA/m² by space, tiered demand factors, breaker & transformer kVA | `debim calc -c calc_electrical.yaml` |
 | `spec_map.yaml` | Material/class → CSI MasterFormat Markdown Specification Book | `debim spec compile --map spec_map.yaml` |
@@ -322,11 +322,15 @@ debim --help
 
 | Package Target | Command | Included Capabilities |
 |---|---|---|
-| **Core** | `pip install debim` | Fast CLI, Declarative YAML engine, 3D WebGL viewer generator, QTO, Thai CGD ว480 BOQ (ปร.4/ปร.5), Modular replication, Pure-Python STEP export |
-| **All (Recommended)** | `pip install "debim[all]"` | Full suite: Core + IFC4 Compiler (`ifcopenshell`) + FastMCP Server + DOCX Specification Builder |
-| **IFC only** | `pip install "debim[ifc]"` | Core + buildingSMART IFC4/IFC4X3 compiler (`ifcopenshell`) |
-| **MCP only** | `pip install "debim[mcp]"` | Core + Model Context Protocol server for Claude / Cursor / Antigravity |
-| **DOCX only** | `pip install "debim[docx]"` | Core + Specification Book compiler to Microsoft Word (`python-docx`) |
+| **Core (Rust + Minimal Python)** | `pip install debim` | Zero-Python Rust core CLI (`init`, `schema`, `validate`, `audit` rule templates, `physics`, `space-to-walls`, `frame`, `qto`, `boq`, `calc`, `spec`, `compile`, `import`, `diff`, `dxf`, `dxf-read`, `view`, `mcp`) + declarative YAML engine |
+| **All (Recommended)** | `pip install "debim[all]"` | Full suite: Core + IFC4 (`ifcopenshell`) + FastMCP + DOCX + Excel + numerical/3D libs |
+| **CAD / Production DXF** | `pip install "debim[cad]"` | 42-sheet Paper Space production DXF compiler (`debim draw dxf` via `ezdxf` + `shapely`) |
+| **IFC only** | `pip install "debim[ifc]"` | IFC schema introspection, `docs`/`exemplar`, and legacy Python `ifcopenshell` compiler |
+| **MCP only** | `pip install "debim[mcp]"` | Python FastMCP server *(not needed if using zero-dependency Rust `debim mcp`)* |
+| **DOCX only** | `pip install "debim[docx]"` | Specification Book compiler to Microsoft Word (`python-docx`) |
+| **Excel only** | `pip install "debim[excel]"` | Excel BOQ workbook export (`openpyxl`) |
+| **Scan / Point Cloud** | `pip install "debim[scan]"` | Point-cloud & 3D scan processing (`numpy`, `scipy`, `plyfile`) |
+| **Civil / GIS** | `pip install "debim[civil]"` | Civil alignment & CRS coordinate transforms (`numpy`, `shapely`, `scipy`, `pyproj`) |
 
 #### 🐳 Docker Container (Zero-Install & Sandbox)
 

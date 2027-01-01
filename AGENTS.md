@@ -168,7 +168,7 @@ The CLI tool exposes the binary command `debim`:
 | `debim schema [--compact] [-o schema.json]` | Print compact zero-shot AI `.debim` spec or export JSON Schema |
 | `debim validate -m <file> [--bsdd \| --no-bsdd] [--strict-psets]` | Validate manifest schema, grid topology, and bSDD Psets |
 | `debim physics -m <file> [--format text\|json] [--tol 0.005] [--ground-z <m>] [--anchors <sel>] [--allow-lateral \| --no-allow-lateral]` | 3D load-path & floating/unsupported element check (`E501`, `W501`, `W502`) |
-| `debim audit -m <file> [--physics]` | Structural continuity, AABB clash, building code compliance & optional physics audit |
+| `debim audit -m <file> [-r <template\|yaml>] [--list-rules] [-f text\|json] [--physics]` | Swappable building-code & zoning audit (FAR/BCR/OSR, setbacks, envelope, spaces, stairs, doors, ventilation, bath drop, clashes). Built-in templates: `th_mr55_full`, `bma_ordinance_2544`, `bkk_zone_y3`, `bkk_zone_y5`, `bkk_zone_p3`, `bkk_zone_k1` *(sample templates — verify against official regulations)*. Without `-r` on Python CLI, runs 5-Layer Audit Matrix + optional `--physics`. |
 | `debim qto -m <file>` | Deterministic raw QTO (concrete, formwork, rebar, slab, wall) |
 | `debim boq -m <file> [-p prices.yaml] [--formulas formulas.yaml] [-s specs.yaml] [--factor-f <num>] [-o out_dir]` | Configurable Final BOQ (`boq_final.csv`, `boq_final.md`), Unit Rate Analysis (`unit_rates.md` with composite mixes, unit conversions & FX), and Spec Book (`specifications.md`) with Factor F (ว480) & Out-of-Scope accounting |
 | `debim calc -m <file> --config <yaml>` | Physical engineering calculations (use `src/debim/templates/calc_electrical.yaml` or `calc_structural.yaml`) |
@@ -183,6 +183,17 @@ The CLI tool exposes the binary command `debim`:
 | `debim diff <v1.debim> <v2.debim>` | Git-native element + QTO + BOQ cost diff |
 | `debim import <model.ifc> -o <project.debim>` | Convert incoming IFC4/IFC2X3/IFC4X3 into declarative `.debim` |
 | `debim mcp` | Launch zero-dependency pure-Rust stdio Model Context Protocol (MCP) server for AI coding agents |
+
+> **Optional Python Extras (When to Install vs Rust Core):**
+> The pure-Rust core (`debim` binary) runs `init`, `schema`, `validate`, `audit` (swappable rule templates + `extends`), `physics`, `space-to-walls`, `frame`, `qto`, `boq`, `calc`, `spec`, `compile`, `import`, `diff`, `dxf`, `dxf-read`, `view`, and `mcp` with **zero Python required**. Only install Python extras when a task specifically needs them:
+> - `pip install "debim[cad]"` (`ezdxf`, `shapely`) — 42-sheet Paper Space production DXF (`debim draw dxf`)
+> - `pip install "debim[ifc]"` (`ifcopenshell`) — IFC schema introspection (`docs`/`exemplar`) or legacy Python compiler
+> - `pip install "debim[docx]"` (`python-docx`) — Word/DOCX specification book export (`to-docx`)
+> - `pip install "debim[excel]"` (`openpyxl`) — Excel BOQ workbook export
+> - `pip install "debim[mcp]"` (`mcp`) — Python FastMCP server (use Rust `debim mcp` when zero-dependency stdio MCP is preferred)
+> - `pip install "debim[scan]"` (`numpy`, `scipy`, `plyfile`) — point-cloud / 3D scan processing
+> - `pip install "debim[civil]"` (`numpy`, `shapely`, `scipy`, `pyproj`) — civil/GIS coordinate transforms
+> - **Optional 5-Layer Python Audit** (`debim audit` on Python CLI *without* `-r`) — adds Furniture SAT clearance, MEP drain slope / vent stack / DB home-run checks, pipe-vs-footing clash, and `--fix` remediation proposals.
 
 > **Schema Notes for AI Authors:**
 > - `IfcSlab` uses `placement.boundary:` (while `IfcSpace`, `IfcSoil`, and `IfcCovering` use `placement.boundary_points:`).

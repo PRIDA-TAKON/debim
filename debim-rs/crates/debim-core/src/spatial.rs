@@ -268,6 +268,8 @@ pub struct ResolvedSpace {
     pub height: f64,
     pub area: f64,
     pub volume: f64,
+    #[serde(default)]
+    pub drop_elevation: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1396,7 +1398,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                     });
                 }
             }
-            "IfcBeam" => {
+            "IfcBeam" | "IfcMember" => {
                 if let Some(placement) = &elem.placement {
                     let p1 = if let Some(fp) = &placement.from_pos {
                         [fp.first().copied().unwrap_or(0.0), fp.get(1).copied().unwrap_or(0.0)]
@@ -1436,16 +1438,30 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         (elem.width.unwrap_or(0.2), elem.depth.unwrap_or(0.4))
                     };
 
+                    let start_z = storey_elev + z1_pos + placement.offset_z;
+                    let end_storey_elev = placement
+                        .to_storey
+                        .as_deref()
+                        .and_then(|sid| storey_map.get(sid))
+                        .map(|s| s.elevation)
+                        .unwrap_or(storey_elev);
+                    let end_offset_z = placement.to_offset_z.unwrap_or(placement.offset_z);
+                    let end_z = if placement.to_storey.is_some() || placement.to_offset_z.is_some() {
+                        end_storey_elev + z2_pos + end_offset_z
+                    } else {
+                        storey_elev + z2_pos + placement.offset_z
+                    };
+
                     let dx = p2[0] - p1[0];
                     let dy = p2[1] - p1[1];
-                    let dz = z2_pos - z1_pos;
+                    let dz = end_z - start_z;
                     let length = (dx * dx + dy * dy + dz * dz).sqrt();
 
                     resolved.beams.push(ResolvedBeam {
                         tag,
                         storey: storey_id.to_string(),
-                        start: [p1[0] + placement.offset_x, p1[1] + placement.offset_y, storey_elev + z1_pos + placement.offset_z],
-                        end: [p2[0] + placement.offset_x, p2[1] + placement.offset_y, storey_elev + z2_pos + placement.offset_z],
+                        start: [p1[0] + placement.offset_x, p1[1] + placement.offset_y, start_z],
+                        end: [p2[0] + placement.offset_x, p2[1] + placement.offset_y, end_z],
                         width: w,
                         depth: d,
                         length,
@@ -1683,6 +1699,7 @@ pub fn resolve_manifest(manifest: &ProjectManifest) -> ResolvedManifest {
                         height,
                         area,
                         volume,
+                        drop_elevation: elem.drop_elevation.unwrap_or(0.0),
                     });
                 }
             }

@@ -338,6 +338,26 @@ fn parse_file_with_extends(
     }
 }
 
+/// Loads compliance rules from either a built-in template name (e.g. `bkk_zone_y3`)
+/// or a raw YAML/JSON string (resolving built-in `extends` inheritance automatically).
+pub fn load_compliance_rules_str(name_or_yaml: &str) -> Result<ComplianceRules, String> {
+    let trimmed = name_or_yaml.trim();
+    let mut seen = HashSet::new();
+    let val = if get_builtin_template_yaml(trimmed).is_some() {
+        parse_builtin_with_extends(trimmed, &mut seen)?
+    } else {
+        let parsed: serde_yaml::Value = serde_yaml::from_str(trimmed)
+            .map_err(|e| format!("Invalid rules YAML: {}", e))?;
+        if let Some(parent) = parsed.get("extends").and_then(|v| v.as_str()) {
+            let parent_val = parse_builtin_with_extends(parent, &mut seen)?;
+            merge_yaml_values(parent_val, parsed)
+        } else {
+            parsed
+        }
+    };
+    serde_yaml::from_value(val).map_err(|e| format!("Invalid rules schema: {}", e))
+}
+
 /// Loads custom compliance rules from a built-in template name (e.g. `bkk_zone_y3`)
 /// or a YAML/JSON file path, resolving `extends` inheritance automatically.
 #[cfg(feature = "native")]
@@ -624,7 +644,7 @@ pub fn compute_building_metrics(resolved: &ResolvedManifest) -> BuildingMetrics 
             let max_x = r.boundary.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
             let min_y = r.boundary.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
             let max_y = r.boundary.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
-            let half_span = ((max_x - min_x).min(max_y - min_y)) * 0.5;
+            let half_span = ((max_x - min_x).min(max_y - min_y)) * 0.5 + r.overhang;
             let rise = half_span * r.pitch_deg.to_radians().tan();
             top_z = top_z.max(r.elevation + rise);
         }
@@ -1293,6 +1313,22 @@ pub fn run_full_audit_with_rules(
                         limit: Some(min_cw),
                     });
                 }
+            }
+        }
+
+        if let Some(max_drop) = rules.bathroom_slab_drop_max_m {
+            if is_wet && sp.drop_elevation > max_drop + 1e-3 {
+                report.issues.push(AuditIssue {
+                    severity: IssueSeverity::Warning,
+                    rule_id: "BATHROOM_SLAB_DROP".to_string(),
+                    message: format!(
+                        "ห้องน้ำ '{}' มีค่าระดับลดพื้น (drop_elevation) {:.2} ม. (เกณฑ์ <= {:.2} ม.)",
+                        sp.name, sp.drop_elevation, max_drop
+                    ),
+                    element_tag: Some(sp.tag.clone()),
+                    actual: Some(sp.drop_elevation),
+                    limit: Some(max_drop),
+                });
             }
         }
 

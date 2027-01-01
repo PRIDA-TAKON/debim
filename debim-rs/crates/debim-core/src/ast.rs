@@ -323,6 +323,8 @@ pub struct Placement {
     pub offset_y: f64,
     #[serde(default)]
     pub offset_z: f64,
+    #[serde(default)]
+    pub to_offset_z: Option<f64>,
     pub height: Option<f64>,
     pub offset_base: Option<Vec<f64>>,
     #[serde(default)]
@@ -465,6 +467,8 @@ pub struct Element {
     pub predefined_type: Option<String>,
     #[serde(default)]
     pub operation_type: Option<String>,
+    #[serde(default)]
+    pub drop_elevation: Option<f64>,
     #[serde(default)]
     pub frame_width: Option<f64>,
     #[serde(default)]

@@ -91,8 +91,8 @@ fn audit_yaml(yaml_str: &str, rules_yaml: Option<&str>) -> PyResult<String> {
     let manifest = parse_manifest_str(yaml_str)?;
     let resolved = resolve_manifest(&manifest);
     let report = if let Some(r_str) = rules_yaml {
-        let rules: ComplianceRules = serde_yaml::from_str(r_str)
-            .map_err(|e| PyValueError::new_err(format!("Invalid rules YAML: {}", e)))?;
+        let rules: ComplianceRules = debim_core::load_compliance_rules_str(r_str)
+            .map_err(|e| PyValueError::new_err(format!("Invalid rules: {}", e)))?;
         run_full_audit_with_rules(&resolved, &rules)
     } else {
         run_full_audit(&resolved)
