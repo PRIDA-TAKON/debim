@@ -9,15 +9,14 @@ use std::fs;
 #[cfg(feature = "native")]
 use std::path::Path;
 
-// Embedded single-source-of-truth law templates (shared with Python!)
-const TMPL_TH_MR55_FULL: &str =
-    include_str!("../../../../src/debim/templates/rules/th_mr55_full.yaml");
-const TMPL_BMA_2544: &str =
-    include_str!("../../../../src/debim/templates/rules/bma_ordinance_2544.yaml");
-const TMPL_BKK_Y3: &str = include_str!("../../../../src/debim/templates/rules/bkk_zone_y3.yaml");
-const TMPL_BKK_Y5: &str = include_str!("../../../../src/debim/templates/rules/bkk_zone_y5.yaml");
-const TMPL_BKK_P3: &str = include_str!("../../../../src/debim/templates/rules/bkk_zone_p3.yaml");
-const TMPL_BKK_K1: &str = include_str!("../../../../src/debim/templates/rules/bkk_zone_k1.yaml");
+// Embedded law templates bundled inside the crate for crates.io packaging
+// (kept in sync with src/debim/templates/rules/*.yaml)
+const TMPL_TH_MR55_FULL: &str = include_str!("../rules/th_mr55_full.yaml");
+const TMPL_BMA_2544: &str = include_str!("../rules/bma_ordinance_2544.yaml");
+const TMPL_BKK_Y3: &str = include_str!("../rules/bkk_zone_y3.yaml");
+const TMPL_BKK_Y5: &str = include_str!("../rules/bkk_zone_y5.yaml");
+const TMPL_BKK_P3: &str = include_str!("../rules/bkk_zone_p3.yaml");
+const TMPL_BKK_K1: &str = include_str!("../rules/bkk_zone_k1.yaml");
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum IssueSeverity {
